@@ -90,6 +90,15 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_equal Plugin::SEARCHES_PER_DAY, Plugin.searches_in(Date.current)
   end
 
+  test "a search on a month's last afternoon counts for that month, not the next" do
+    travel_to Time.zone.local(2026, 11, 30, 12) do
+      Plugin.call(lead("Ghost Nuclear").id, finder: finder)
+      assert_equal 1, Plugin.searches_in(Date.current)
+      assert_equal 1, Plugin.searches_in(Date.new(2026, 11))
+      assert_equal 0, Plugin.searches_in(Date.new(2026, 12))
+    end
+  end
+
   test "Suggest a company: the typed text is read in place of the lead's name (#752)" do
     typed = Lead.sighted!(name: "suggestion", kind: "company", key: "admin:1", label: "Suggested by Tosin")
     result = DataQuality::CompanySuggestion.call("#{HOME}/about", lead_id: typed.id, finder: finder)
