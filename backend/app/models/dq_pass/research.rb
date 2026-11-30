@@ -255,8 +255,9 @@ class DqPass::Research
   def sentence?(quote) = quote.to_s.scan(/[[:alpha:]][[:alnum:]'-]*/).size >= SENTENCE_WORDS
 
   # A role's quote says what *the company* does: it names it (its name, brand, an alias or its initials) or speaks as
-  # it ("we", "our"); a tagline ("Certified UPS solutions ensuring…") does neither (DQ, 29 Nov: Gutor).
-  FIRST_PERSON = /(?<![[:alnum:]])(?:we|our|us)(?![[:alnum:]])/i
+  # it ("we", "our"); a tagline ("Certified UPS solutions ensuring…") does neither (DQ, 29 Nov: Gutor). Never "us":
+  # it's the country as often as the company (DQ, #1049).
+  FIRST_PERSON = /(?<![[:alnum:]])(?:we|our)(?![[:alnum:]])/i
   def about_company?(org, quote)
     text = quote.to_s
     return true if text.match?(FIRST_PERSON)

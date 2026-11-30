@@ -259,6 +259,8 @@ class DqPass::ResearchTest < ActiveSupport::TestCase
     assert research.about_company?(@org, "We design and build microreactors for remote sites.")
     assert research.about_company?(@org, "AF designs and builds microreactors for remote sites."), "its initials"
     assert_not research.about_company?(@org, "Fission designs and builds microreactors for remote sites.")
+    assert_not research.about_company?(@org, "Certified UPS solutions for US nuclear power plants."), "US is the country"
+    assert_not research.about_company?(@org, "Contact us about microreactors for remote mining sites.")
   end
 
   test "a role is proposed only when its quote or its own page ties the company to nuclear work (DQ, 29 Nov)" do
