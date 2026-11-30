@@ -249,6 +249,48 @@ class DqPass::ResearchTest < ActiveSupport::TestCase
     assert DqPass::Research.new.sentence?("Acme Fission designs and builds microreactors for remote sites.")
   end
 
+  test "a role quote names the company or speaks as it; a tagline doesn't (DQ, 29 Nov: Gutor)" do
+    tagline = "Certified UPS solutions ensuring critical and operational continuity for microreactors."
+    finder = FakeFinder.new(results: [ HOME ], pages: { HOME => PAGE.sub("</main>", "<p>#{tagline}</p></main>") })
+    researcher(llm: FakeLlm.new(extract: answer(role_quote: tagline)), finder:).research(@org)
+    assert_nil proposals.find { |claim| claim.kind == "organization_role" }, "a tagline says nothing about who does it"
+
+    research = DqPass::Research.new
+    assert research.about_company?(@org, "We design and build microreactors for remote sites.")
+    assert research.about_company?(@org, "AF designs and builds microreactors for remote sites."), "its initials"
+    assert_not research.about_company?(@org, "Fission designs and builds microreactors for remote sites.")
+  end
+
+  test "a role is proposed only when its quote or its own page ties the company to nuclear work (DQ, 29 Nov)" do
+    org = Organization.create!(name: "Acme Power", verification_status: "pending")
+    home = "https://www.acmepower.example"
+    plain = "<html><head><title>Acme Power | Backup power</title></head><body><main><h1>Acme Power</h1>" \
+      "<p>Acme Power designs and builds backup power systems for hospitals.</p></main></body></html>"
+    llm = FakeLlm.new(extract: answer(website: home, website_quote: "Acme Power | Backup power", role: "components",
+      role_quote: "Acme Power designs and builds backup power systems for hospitals."))
+    researcher(llm:, finder: FakeFinder.new(results: [ home ], pages: { home => plain })).research(org)
+    assert_nil proposals.find { |claim| claim.kind == "organization_role" }, "nothing on the page is nuclear"
+
+    nuclear = plain.sub("for hospitals.", "for nuclear power plants.")
+    llm = FakeLlm.new(extract: answer(website: home, website_quote: "Acme Power | Backup power", role: "components",
+      role_quote: "Acme Power designs and builds backup power systems for nuclear power plants."))
+    researcher(llm:, finder: FakeFinder.new(results: [ home ], pages: { home => nuclear })).research(org)
+    assert proposals.find { |claim| claim.kind == "organization_role" }, "said on its own page, it's proposed"
+  end
+
+  test "a company whose own page puts its headquarters outside the US, with nothing American on it, reaches no model (DQ, 29 Nov: Gutor)" do
+    swiss = PAGE.sub("</footer>", " Headquarters: Hardstrasse 74, 5430 Wettingen, Switzerland</footer>")
+    llm = FakeLlm.new(extract: answer)
+    result = researcher(llm:, finder: FakeFinder.new(results: [ HOME ], pages: { HOME => swiss })).research(@org)
+    assert_equal "not_us", result[:outcome]
+    assert_empty llm.asked
+    assert_empty proposals
+
+    american = swiss.sub("</footer>", " US office: Houston, TX</footer>")
+    result = researcher(llm:, finder: FakeFinder.new(results: [ HOME ], pages: { HOME => american })).research(@org)
+    assert_not_equal "not_us", result[:outcome], "an American office keeps it in"
+  end
+
   test "the instructions say a fusion developer is reactor_vendor and an EPC firm is reactor_services (DQ's trial)" do
     text = DqPass::Research::INSTRUCTIONS.squish
     assert_includes text, "A fusion developer"
