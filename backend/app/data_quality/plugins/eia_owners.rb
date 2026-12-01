@@ -85,6 +85,9 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
     owners.map { |_, rows| owner_candidate(rows.first) } + plants.values.flat_map { |plant| link_candidates(plant) }
   end
 
+  # Its hold reads the stored text (Plugin.holds_by_text?).
+  def self.holds_by_text? = true
+
   # A person decides a claim whose shares don't add up, one on a unit, and a
   # new owner on a plant that already has published owners.
   def hold_for_review(candidate)

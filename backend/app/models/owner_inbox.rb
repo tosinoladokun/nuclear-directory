@@ -28,7 +28,11 @@ class OwnerInbox
       # Plus open claims Data Quality approved, which may have no checker verdict yet.
       approved = Candidate.where(status: DataQuality::Recommendations::OPEN, dq_recommendation: "approve").select(:id)
       waiting = Candidate.where(id: DataQuality::Review.check_ids(category: "all")).or(Candidate.where(id: approved))
-        .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").includes(:source).order(id: :desc).to_a
+        .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").order(id: :desc).to_a
+      # Their pages without the stored text (Infra, 1 Dec): a page's text is read only for a row whose quote is checked.
+      Source.preload_light(waiting)
+      # A claim held for review by a source whose hold reads its text (Recommendations.source_hold?): those texts together.
+      Source.load_content(waiting.select { |claim| claim.status_needs_review? && holds_by_text?(claim.source.source_kind) }.map(&:source))
       @directory.prefetch(waiting) if @directory.respond_to?(:prefetch)
       actions = DataQuality::Review.live_actions(waiting.map(&:id))
       kinds = waiting.index_with { |candidate| DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
@@ -36,7 +40,7 @@ class OwnerInbox
       mine = waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) }
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
-        .where.not(subject_id: nil).includes(:source).to_a.group_by { |c| c.payload["field_of"].to_i }
+        .where.not(subject_id: nil).to_a.then { |claims| Source.preload_light(claims) }.group_by { |c| c.payload["field_of"].to_i }
       field_ids = fields.values.flatten.map(&:id).to_set
       grouped = mine.reject { |candidate| field_ids.include?(candidate.id) }
         .group_by { |candidate| [ kinds[candidate], candidate.kind, candidate.subject_type, candidate.subject_id, candidate.payload.to_h.sort ] }
@@ -256,7 +260,7 @@ class OwnerInbox
   # Decisions a person made in the last week, newest first.
   def recent(limit: 50)
     Candidate.where(status: %w[merged rejected], reviewed_at: 7.days.ago..).where("reviewed_by LIKE 'human:%'")
-      .includes(:source).order(reviewed_at: :desc).limit(limit)
+      .order(reviewed_at: :desc).limit(limit).to_a.then { |claims| Source.preload_light(claims) }
   end
 
   CREATED_TYPES = { "Organization" => Organization, "Facility" => Facility }.freeze
@@ -271,6 +275,12 @@ class OwnerInbox
   end
 
   private
+    def holds_by_text?(source_kind)
+      (@holds_by_text ||= {}).fetch(source_kind) do
+        @holds_by_text[source_kind] = "DataQuality::Plugins::#{source_kind.to_s.camelize}".safe_constantize&.holds_by_text? || false
+      end
+    end
+
     # A pending company is one Create (Data Quality, 11 Nov): its other claims (a website, a description, a
     # role from its own page) go with that row, not as Creates of their own. Those checked (the checker agreed
     # or Data Quality approved, quote still in its page, not contradicted) ride along; the rest wait.

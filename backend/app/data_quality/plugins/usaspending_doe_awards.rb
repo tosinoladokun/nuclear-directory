@@ -189,6 +189,9 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   # work, and its grants join the same link's summary as the others.
   SMALL_BUSINESS_HOLD = "Has grants from the new small-business search: check they're nuclear energy work"
 
+  # Its hold reads the stored text (Plugin.holds_by_text?).
+  def self.holds_by_text? = true
+
   def hold_for_review(candidate)
     searches = CSV.parse(candidate.source&.content_text.to_s, headers: true).filter_map { |row| row["search"] }
     SMALL_BUSINESS_HOLD if searches.include?("small_business")

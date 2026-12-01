@@ -18,6 +18,34 @@ class Source < ApplicationRecord
 
   before_validation { self.domain ||= domain_from_url }
 
+  # Everything but the page's stored text (Infra, 1 Dec: an admin page holding every
+  # waiting claim's page text was killed out of memory). Its text is read on demand.
+  def self.light_columns = column_names - %w[content_text]
+  scope :without_content, -> { select(*light_columns) }
+
+  # Sources preloaded without their text (Source.without_content, Source.preload_light).
+  def self.preload_light(records, association = :source)
+    ActiveRecord::Associations::Preloader.new(records: Array(records), associations: association, scope: without_content).call
+    records
+  end
+
+  # Reads the text of these light-loaded sources in one query, for the ones a page will read it on.
+  def self.load_content(sources)
+    light = Array(sources).compact.uniq.reject { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
+    texts = where(id: light.map(&:id)).pluck(:id, :content_text).to_h
+    light.each { |source| source.instance_variable_set(:@content_text, texts[source.id]) }
+    sources
+  end
+
+  # The page's text: read when it's first asked for if the row was loaded without it.
+  def content_text
+    return super if has_attribute?(:content_text) || new_record?
+
+    return @content_text if instance_variable_defined?(:@content_text)
+
+    @content_text = self.class.where(id:).pick(:content_text)
+  end
+
   validates :url, presence: true, uniqueness: true
   validate :url_is_a_web_address
   validates :source_kind, presence: true

@@ -99,6 +99,20 @@ class Admin::InboxQueriesTest < ActionDispatch::IntegrationTest
     assert_operator many, :<=, MAX_QUERIES
   end
 
+  # 1 Dec: Today was killed out of memory in production, holding every waiting claim's page text (Infra).
+  # Their pages are read without it; a page's text is read only where a row checks its quote, never in bulk.
+  test "Today never reads the waiting claims' page text together" do
+    add_companies(15, from: 0)
+    sql = []
+    ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload[:sql] }, "sql.active_record") { get admin_inbox_path }
+    assert_response :success
+
+    full = sql.grep(/SELECT "sources"\.\*/)
+    assert_empty full, "a page's full row, text included, was read: #{full.first}"
+    texts = sql.grep(/FROM "sources"/).grep(/"content_text"/)
+    assert_operator texts.size, :<=, 3, "page text read one page at a time: #{texts.first(2)}"
+  end
+
   # Recently decided names each created company by its name now (#1025): read in one query, not one per row.
   test "Recently decided's queries don't grow with the companies created" do
     created = lambda do |range|
