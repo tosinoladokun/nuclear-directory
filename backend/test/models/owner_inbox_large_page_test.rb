@@ -112,4 +112,13 @@ class OwnerInboxLargePageTest < ActiveSupport::TestCase
     @page.update!(content_text: "\v\v\n<html><body>#{@page.content_text}</body></html>")
     assert_not OwnerInbox.quote_in_source?(light("Acme Fission builds microreactors."))
   end
+
+  # DQ (#1057): a large plain-text page whose quote isn't found as written (a PDF's raw bytes) is left as too large to check.
+  test "a large plain-text page is one checked in the database; a large HTML page and a small page aren't" do
+    assert DataQuality::QuoteCheck.in_database?(light("x").source)
+    @page.update!(content_text: "<html><body>#{@page.content_text}</body></html>")
+    assert_not DataQuality::QuoteCheck.in_database?(light("x").source)
+    @page.update!(content_text: "small")
+    assert_not DataQuality::QuoteCheck.in_database?(light("x").source)
+  end
 end
