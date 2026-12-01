@@ -23,27 +23,49 @@ module DataQuality::QuoteCheck
     if large?(source) && default_check?(source)
       return false if html?(source)
 
-      return Source.where(id: source.id)
-        .where("strpos(regexp_replace(sources.content_text, '[[:space:]]+', ' ', 'g'), ?) > 0", claim.quote.squish).exists?
+      return quotes_in_large_page(source.id, [ claim.quote.squish ]).any?
     end
     check = DataQuality::Review.in_source(claim) || ->(quote) { source.content_text.to_s.include?(quote.to_s) }
     check.call(claim.quote)
   end
 
   # Checks these claims' quotes, each answer kept on its claim for in_source?. Small pages loaded without their text are
-  # read a slice at a time (BATCH_BYTES, at least one page) and released after their claims are checked (Copilot, #1056).
+  # read a slice at a time (with_text) and released after their claims are checked (Copilot, #1056). A large plain-text
+  # page is checked in the database once for all its claims' quotes, not once a claim (Copilot).
   def self.check_all(claims)
     claims = Array(claims).reject { |claim| claim.instance_variable_defined?(:@quote_in_source) }
-    reads, rest = claims.partition { |claim| needs_text?(claim) }
-    rest.each { |claim| remember(claim) }
-    slices(reads.group_by(&:source_id)).each do |slice|
-      sources = slice.flat_map { |_, group| group.map(&:source) }
-      Source.load_content(sources)
-      slice.each { |_, group| group.each { |claim| remember(claim) } }
-      Source.forget_content(sources)
+    large, claims_left = claims.partition { |claim| claim.quote.present? && in_database?(claim.source) }
+    large.group_by(&:source_id).each do |source_id, group|
+      found = quotes_in_large_page(source_id, group.map { |claim| claim.quote.squish }.uniq)
+      group.each { |claim| claim.instance_variable_set(:@quote_in_source, found.include?(claim.quote.squish)) }
     end
+    reads, rest = claims_left.partition { |claim| needs_text?(claim) }
+    rest.each { |claim| remember(claim) }
+    with_text(reads) { |slice| slice.each { |claim| remember(claim) } }
     claims
   end
+
+  # Yields these claims a slice at a time (BATCH_BYTES of page text, at least one page), each slice's light-loaded pages
+  # read in one uncached query and released after the block, so at most a slice of text is held at once.
+  def self.with_text(claims)
+    slices(Array(claims).group_by(&:source_id)).each do |slice|
+      group = slice.flat_map(&:last)
+      sources = group.map(&:source)
+      Source.load_content(sources)
+      yield group
+      Source.forget_content(sources)
+    end
+  end
+
+  # Which of these quotes a large page holds, whitespace runs as one space: one query, the page's text read once.
+  def self.quotes_in_large_page(source_id, quotes)
+    sql = Source.sanitize_sql_array([ "SELECT q FROM unnest(ARRAY[?]::text[]) AS q WHERE strpos((SELECT regexp_replace(content_text, " \
+      "'[[:space:]]+', ' ', 'g') FROM sources WHERE id = ?), q) > 0", quotes, source_id ])
+    Source.uncached { Source.connection.select_values(sql) }.to_set
+  end
+
+  # A large page checked in the database: plain text, read by a plug-in that reads a page's text as it is.
+  def self.in_database?(source) = large?(source) && default_check?(source) && !html?(source)
 
   def self.remember(claim) = claim.instance_variable_set(:@quote_in_source, in_source?(claim))
 

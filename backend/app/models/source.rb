@@ -25,7 +25,7 @@ class Source < ApplicationRecord
   # quote in a large page in the database instead (DataQuality::QuoteCheck).
   scope :without_content, -> {
     select(*light_columns.map { |column| arel_table[column] },
-      Arel.sql("octet_length(sources.content_text) AS content_bytes, left(ltrim(sources.content_text, E' \\t\\r\\n\\f'), 200) AS content_head"))
+      Arel.sql("octet_length(sources.content_text) AS content_bytes, left(ltrim(sources.content_text, E' \\t\\r\\n\\f\\013'), 200) AS content_head"))
   }
 
   # Sources preloaded without their text (Source.without_content, Source.preload_light).
@@ -38,7 +38,8 @@ class Source < ApplicationRecord
   # Every copy of a page gets its text (claims preloaded separately hold separate copies; Copilot).
   def self.load_content(sources)
     light = Array(sources).compact.reject { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
-    texts = light.empty? ? {} : where(id: light.map(&:id).uniq).pluck(:id, :content_text).to_h
+    # Uncached: the request's query cache would otherwise keep every slice's text after it's let go (Copilot).
+    texts = light.empty? ? {} : uncached { where(id: light.map(&:id).uniq).pluck(:id, :content_text).to_h }
     light.each { |source| source.instance_variable_set(:@content_text, texts[source.id]) }
     sources
   end
@@ -55,7 +56,7 @@ class Source < ApplicationRecord
 
     return @content_text if instance_variable_defined?(:@content_text)
 
-    @content_text = self.class.where(id:).pick(:content_text)
+    @content_text = self.class.uncached { self.class.where(id:).pick(:content_text) }
   end
 
   validates :url, presence: true, uniqueness: true

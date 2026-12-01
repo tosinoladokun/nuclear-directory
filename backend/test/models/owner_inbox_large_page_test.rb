@@ -77,4 +77,39 @@ class OwnerInboxLargePageTest < ActiveSupport::TestCase
     Source.forget_content([ claim.source, other.source ])
     assert [ claim.source, other.source ].none? { |source| source.instance_variable_defined?(:@content_text) }
   end
+
+  test "a large page's claims are checked in one query, not one each (Copilot)" do
+    claims = [ "Acme Fission builds microreactors.", "Acme Fission builds reactors.", "Filler about the utility." ].map { |quote| light(quote) }
+    sql = []
+    ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload[:sql] }, "sql.active_record") { DataQuality::QuoteCheck.check_all(claims) }
+    assert_equal 1, sql.size, sql.join("\n")
+    assert_equal [ true, false, true ], claims.map { |claim| OwnerInbox.quote_in_source?(claim) }
+  end
+
+  test "a page's text is read uncached, so the request's query cache doesn't keep it after it's let go (Copilot)" do
+    claim = light("Acme Fission builds microreactors.")
+    sql = []
+    ActiveRecord::Base.cache do
+      ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload unless payload[:name] == "SCHEMA" }, "sql.active_record") do
+        2.times { Source.load_content([ claim.source ]) && Source.forget_content([ claim.source ]) }
+      end
+    end
+    assert_equal 2, sql.count { |payload| payload[:sql].include?("content_text") && !payload[:cached] }
+  end
+
+  test "with_text yields a slice at a time and lets each slice's text go" do
+    claims = 2.times.map { |n| Candidate.create!(source: Source.create!(url: "https://example.com/slice/#{n}", source_kind: "web_page", content_text: "page #{n}"),
+      kind: "organization", payload: { "name" => "x" }, quote: "page", status: "new") }
+    claims = Candidate.where(id: claims.map(&:id)).order(:id).to_a
+    Source.preload_light(claims)
+    seen = []
+    DataQuality::QuoteCheck.with_text(claims) { |slice| seen << slice.map { |claim| claim.source.content_text } }
+    assert_equal [ [ "page 0", "page 1" ] ], seen
+    assert claims.none? { |claim| claim.source.instance_variable_defined?(:@content_text) }
+  end
+
+  test "an HTML page after vertical tabs is still HTML (Copilot)" do
+    @page.update!(content_text: "\v\v\n<html><body>#{@page.content_text}</body></html>")
+    assert_not OwnerInbox.quote_in_source?(light("Acme Fission builds microreactors."))
+  end
 end

@@ -31,14 +31,16 @@ class OwnerInbox
         .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").order(id: :desc).to_a
       # Their pages without the stored text (Infra, 1 Dec): a page's text is read only for a row whose quote is checked.
       Source.preload_light(waiting)
-      # A claim held for review by a source whose hold reads its text (Recommendations.source_hold?): those texts together.
-      Source.load_content(waiting.select { |claim| claim.status_needs_review? && holds_by_text?(claim.source.source_kind) }.map(&:source))
       @directory.prefetch(waiting) if @directory.respond_to?(:prefetch)
       actions = DataQuality::Review.live_actions(waiting.map(&:id))
-      kinds = waiting.index_with { |candidate| DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
+      kind = ->(candidate) { DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
+      # A claim held for review by a source whose hold reads its text (Recommendations.source_hold?): sorted a slice of
+      # those pages at a time, each slice's text let go after (Copilot); the rest without reading any page.
+      held, rest = waiting.partition { |claim| claim.status_needs_review? && holds_by_text?(claim.source.source_kind) }
+      sorted = rest.index_with(&kind)
+      DataQuality::QuoteCheck.with_text(held) { |slice| slice.each { |claim| sorted[claim] = kind.call(claim) } }
+      kinds = waiting.index_with { |candidate| sorted[candidate] }
       @kinds = kinds.transform_keys(&:id)
-      # The holds' pages are read; let them go (read again if a later check asks).
-      Source.forget_content(waiting.map(&:source))
       mine = waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) }
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
