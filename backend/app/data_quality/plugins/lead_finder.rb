@@ -67,8 +67,9 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
   # Brave searches made in a month (each is a recorded crawl run), for PM's cost report:
   #   DataQuality::Plugins::LeadFinder.searches_in(Date.new(2026, 11))
+  # As times, to the month's last second: a Date range ends at 00:00 on its last day.
   def self.searches_in(month) = CrawlRun.where(source_kind: "lead_finder", stage: "crawl")
-    .where("stats ? '#{USAGE}'").where(started_at: month.beginning_of_month.all_month).count
+    .where("stats ? '#{USAGE}'").where(started_at: month.in_time_zone.all_month).count
 
   def initialize(fetcher: DataQuality::Fetcher.new, directory: DataQuality::DirectoryClient.new, search: nil,
     search_key: ENV["BRAVE_SEARCH_API_KEY"], sleeper: ->(seconds) { sleep seconds }, pipeline: ->(plugin) { DataQuality::Pipeline.run("lead_finder", plugin:, only: %w[extract match]) })
