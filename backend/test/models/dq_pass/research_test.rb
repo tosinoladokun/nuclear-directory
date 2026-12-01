@@ -301,6 +301,10 @@ class DqPass::ResearchTest < ActiveSupport::TestCase
     encoded = swiss.sub("</footer>", " US office: Houston,&nbsp;TX</footer>")
     result = researcher(llm:, finder: FakeFinder.new(results: [ HOME ], pages: { HOME => encoded })).research(@org)
     assert_not_equal "not_us", result[:outcome], "an entity between the words still reads as a US office"
+    split = swiss.sub("</footer>", "<p>US office</p><span>Houston,</span><span>TX</span></footer>")
+    result = researcher(llm:, finder: FakeFinder.new(results: [ HOME ], pages: { HOME => split })).research(@org)
+    assert_not_equal "not_us", result[:outcome], "an address split across elements still reads as a US office"
+    assert_equal "US office Houston, TX", DqPass::Research.new.all_text("<p>US office</p><span>Houston,</span><span>TX</span><script>x()</script>")
   end
 
   test "the instructions say a fusion developer is reactor_vendor and an EPC firm is reactor_services (DQ's trial)" do

@@ -197,8 +197,13 @@ class DqPass::Research
     return unless finder.own_site_for?(lite, names)
 
     { url: home(lite.final_url.presence || lite.url) || url, title: lite.title.to_s.squish, text: main_text(lite.content_text),
-      # Entities decoded ("Houston,&nbsp;TX"), so the location checks see the words (Copilot, #1049).
-      all_text: Nokogiri::HTML(lite.content_text.to_s).text.squish, site_names: finder.site_names(lite), source: lite }
+      # Entities decoded ("Houston,&nbsp;TX") and text nodes joined with spaces
+      # ("<span>Houston,</span><span>TX</span>"), so the location checks see the words (Copilot, #1049).
+      all_text: all_text(lite.content_text), site_names: finder.site_names(lite), source: lite }
+  end
+
+  def all_text(html)
+    Nokogiri::HTML(html.to_s).xpath("//text()[not(ancestor::script or ancestor::style)]").map(&:text).join(" ").squish
   end
 
   def names_of(org) = [ org.name, *OrganizationAlias.where(organization_id: org.id).pluck(:alias) ]
