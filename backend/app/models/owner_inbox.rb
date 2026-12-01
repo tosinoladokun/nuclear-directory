@@ -37,13 +37,16 @@ class OwnerInbox
       actions = DataQuality::Review.live_actions(waiting.map(&:id))
       kinds = waiting.index_with { |candidate| DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
       @kinds = kinds.transform_keys(&:id)
+      # The holds' pages are read; let them go (read again if a later check asks).
+      Source.forget_content(waiting.map(&:source))
       mine = waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) }
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
         .where.not(subject_id: nil).to_a.then { |claims| Source.preload_light(claims) }.group_by { |c| c.payload["field_of"].to_i }
       field_ids = fields.values.flatten.map(&:id).to_set
-      # The pages the field and companion checks below read, together (Copilot): only claims those checks reach.
-      DataQuality::QuoteCheck.prefetch(fields.values.flatten.select { |f| f.status_matched? && f.ai_recommendation == "recommend_publish" } +
+      # The quotes the field and companion checks below ask about, checked a slice of pages at a time (Copilot): only
+      # claims those checks reach; no more than a slice of page text is held at once.
+      DataQuality::QuoteCheck.check_all(fields.values.flatten.select { |f| f.status_matched? && f.ai_recommendation == "recommend_publish" } +
         mine.select { |c| c.dq_recommendation == "approve" && !field_ids.include?(c.id) })
       grouped = mine.reject { |candidate| field_ids.include?(candidate.id) }
         .group_by { |candidate| [ kinds[candidate], candidate.kind, candidate.subject_type, candidate.subject_id, candidate.payload.to_h.sort ] }
@@ -162,7 +165,7 @@ class OwnerInbox
       by_section["new_record"] = todays_share(by_section["new_record"])
       # Checked only for the rows shown (Infra, 1 Dec): a check reads the claim's page; companies beyond today's share wait.
       claims = claims_by_id
-      DataQuality::QuoteCheck.prefetch(by_section.values.flatten.filter_map { |entry| claims[entry.item.candidate_id] }.select { |c| c.dq_recommendation == "approve" })
+      DataQuality::QuoteCheck.check_all(by_section.values.flatten.filter_map { |entry| claims[entry.item.candidate_id] }.select { |c| c.dq_recommendation == "approve" })
       by_section.transform_values { |rows| rows.map { |entry| entry.with(checked: checked?(claims.fetch(entry.item.candidate_id))) } }
     end
   end

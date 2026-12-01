@@ -25,7 +25,7 @@ class Source < ApplicationRecord
   # quote in a large page in the database instead (DataQuality::QuoteCheck).
   scope :without_content, -> {
     select(*light_columns.map { |column| arel_table[column] },
-      Arel.sql("octet_length(sources.content_text) AS content_bytes, left(ltrim(sources.content_text), 200) AS content_head"))
+      Arel.sql("octet_length(sources.content_text) AS content_bytes, left(ltrim(sources.content_text, E' \\t\\r\\n\\f'), 200) AS content_head"))
   }
 
   # Sources preloaded without their text (Source.without_content, Source.preload_light).
@@ -35,10 +35,17 @@ class Source < ApplicationRecord
   end
 
   # Reads the text of these light-loaded sources in one query, for the ones a page will read it on.
+  # Every copy of a page gets its text (claims preloaded separately hold separate copies; Copilot).
   def self.load_content(sources)
-    light = Array(sources).compact.uniq.reject { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
-    texts = where(id: light.map(&:id)).pluck(:id, :content_text).to_h
+    light = Array(sources).compact.reject { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
+    texts = light.empty? ? {} : where(id: light.map(&:id).uniq).pluck(:id, :content_text).to_h
     light.each { |source| source.instance_variable_set(:@content_text, texts[source.id]) }
+    sources
+  end
+
+  # Lets go of text load_content read, so it can be freed; it's read again if asked for.
+  def self.forget_content(sources)
+    Array(sources).compact.each { |source| source.remove_instance_variable(:@content_text) if source.instance_variable_defined?(:@content_text) }
     sources
   end
 

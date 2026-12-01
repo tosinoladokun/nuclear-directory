@@ -39,7 +39,7 @@ class OwnerInboxLargePageTest < ActiveSupport::TestCase
     assert_not field.source.instance_variable_defined?(:@content_text)
   end
 
-  test "small pages a page will check are read together in one query; large ones never" do
+  test "small pages are checked a slice at a time, their text released after; large ones never read in" do
     small = 3.times.map { |n| Source.create!(url: "https://example.com/small/#{n}", source_kind: "web_page", content_text: "<p>Acme Fission #{n}.</p>") }
     claims = small.map { |page| Candidate.create!(source: page, kind: "organization", payload: { "name" => "x" }, quote: "Acme Fission", status: "new") }
     claims << Candidate.create!(source: @page, kind: "organization", payload: { "name" => "x" }, quote: "Acme Fission", status: "new")
@@ -48,10 +48,33 @@ class OwnerInboxLargePageTest < ActiveSupport::TestCase
 
     sql = []
     ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload[:sql] }, "sql.active_record") do
-      DataQuality::QuoteCheck.prefetch(claims)
+      DataQuality::QuoteCheck.check_all(claims)
       claims.first(3).each { |claim| assert OwnerInbox.quote_in_source?(claim) }
     end
-    assert_equal 1, sql.size, sql.join("\n")
-    assert_not claims.last.source.instance_variable_defined?(:@content_text), "the large page was read in"
+    assert_equal 1, sql.grep(/"content_text" FROM/).size, sql.join("\n")
+    assert claims.none? { |claim| claim.source.instance_variable_defined?(:@content_text) }, "a page's text was kept after its check"
+  end
+
+  test "slices hold at most BATCH_BYTES of text; a larger page is a slice on its own" do
+    page = Struct.new(:content_bytes)
+    claim = ->(bytes) { Struct.new(:source).new(page.new(bytes)) }
+    limit = DataQuality::QuoteCheck::BATCH_BYTES
+    by_source = { 1 => [ claim.(limit / 2) ], 2 => [ claim.(limit / 2) ], 3 => [ claim.(limit / 2) ], 4 => [ claim.(limit * 2) ], 5 => [ claim.(1) ] }
+    assert_equal [ [ 1, 2 ], [ 3 ], [ 4 ], [ 5 ] ], DataQuality::QuoteCheck.slices(by_source).map { |slice| slice.map(&:first) }
+  end
+
+  test "an HTML page after blank lines is still HTML (Copilot)" do
+    @page.update!(content_text: "\n\n\t\r\n<html><body>#{@page.content_text}</body></html>")
+    assert_not OwnerInbox.quote_in_source?(light("Acme Fission builds microreactors."))
+  end
+
+  test "every copy of a page gets its text, and forgetting lets it go (Copilot)" do
+    claim = light("Acme Fission builds microreactors.")
+    other = Candidate.find(claim.id)
+    Source.preload_light([ other ])
+    Source.load_content([ claim.source, other.source ])
+    assert [ claim.source, other.source ].all? { |source| source.instance_variable_defined?(:@content_text) }
+    Source.forget_content([ claim.source, other.source ])
+    assert [ claim.source, other.source ].none? { |source| source.instance_variable_defined?(:@content_text) }
   end
 end
