@@ -261,6 +261,9 @@ class DqPass::ResearchTest < ActiveSupport::TestCase
     assert_not research.about_company?(@org, "Fission designs and builds microreactors for remote sites.")
     assert_not research.about_company?(@org, "Certified UPS solutions for US nuclear power plants."), "US is the country"
     assert_not research.about_company?(@org, "Contact us about microreactors for remote mining sites.")
+    at = Organization.new(name: "Advanced Technologies")
+    assert_not research.about_company?(at, "Certified components for use at nuclear power plants worldwide."), "initials only in capitals"
+    assert research.about_company?(at, "AT supplies certified components for nuclear power plants worldwide.")
   end
 
   test "a role is proposed only when its quote or its own page ties the company to nuclear work (DQ, 29 Nov)" do
@@ -291,6 +294,13 @@ class DqPass::ResearchTest < ActiveSupport::TestCase
     american = swiss.sub("</footer>", " US office: Houston, TX</footer>")
     result = researcher(llm:, finder: FakeFinder.new(results: [ HOME ], pages: { HOME => american })).research(@org)
     assert_not_equal "not_us", result[:outcome], "an American office keeps it in"
+
+    research = DqPass::Research.new
+    assert research.foreign?([ "Headquarters: 5430 Wettingen, Switzerland" ])
+    assert_not research.foreign?([ "Headquarters: 5430 Wettingen, Switzerland", "Our US office: Houston, TX" ]), "another page's US office counts"
+    encoded = swiss.sub("</footer>", " US office: Houston,&nbsp;TX</footer>")
+    result = researcher(llm:, finder: FakeFinder.new(results: [ HOME ], pages: { HOME => encoded })).research(@org)
+    assert_not_equal "not_us", result[:outcome], "an entity between the words still reads as a US office"
   end
 
   test "the instructions say a fusion developer is reactor_vendor and an EPC firm is reactor_services (DQ's trial)" do
