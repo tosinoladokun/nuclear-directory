@@ -80,12 +80,17 @@ module DataQuality::Recommendations
     # only_enabled_safe: leave out safe classes that are off (Checks only
     # counts what Accept takes).
     def plan(only_enabled_safe: false, directory: DataQuality::DirectoryClient.new)
-      claims = Candidate.where(status: OPEN).where.not(dq_recommendation: nil).includes(:source).order(:id).to_a
+      # Their pages without the stored text (Infra, 1 Dec): only what the checks below read, read together.
+      claims = Candidate.where(status: OPEN).where.not(dq_recommendation: nil).order(:id).to_a
+      ::Source.preload_light(claims)
+      DataQuality::QuoteCheck.check_all(claims.select { |claim| claim.dq_recommendation == "approve" })
       context = context_for(claims, directory:)
+      # Why each is left, a slice of held pages at a time (QuoteCheck.map_with_holds).
+      why = DataQuality::QuoteCheck.map_with_holds(claims) { |candidate| why_left(candidate, directory:, **context) }
       items = claims.map do |candidate|
         Item.new(candidate_id: candidate.id, call: candidate.dq_recommendation, reason: candidate.dq_reason, snapshot: candidate.dq_payload_sha256,
           claim: DataQuality::Claim.describe(candidate), subject_type: candidate.subject_type, subject_id: candidate.subject_id,
-          why: why_left(candidate, directory:, **context), waiting: candidate.status_needs_review? || context[:recommended].include?(candidate.id))
+          why: why[candidate], waiting: candidate.status_needs_review? || context[:recommended].include?(candidate.id))
       end
       items = one_approval_per_record(items)
       accept, left = items.partition { |item| item.why.nil? }
@@ -248,9 +253,14 @@ module DataQuality::Recommendations
         if source_hold?(candidate) || (first_hand && candidate.dq_recommendation == "approve" && !DataQuality::Review.contradicted?(candidate))
           # No checker verdict to say the source still holds it: its quote must.
           # The source's plug-in reads it; without one, the stored text must contain it.
-          in_source = DataQuality::Review.in_source(candidate) || ->(quote) { candidate.source.content_text.to_s.include?(quote.to_s) }
           return "it has no quote" if candidate.quote.blank?
-          return "its quote isn't in the source any more" unless in_source.call(candidate.quote)
+          # A large page is never read in here (DataQuality::QuoteCheck): one it can't check, or whose quote its stored text
+          # doesn't show as written (a PDF's raw bytes; DQ), is left for a person.
+          too_large = "its page is too large to check here; decide it on its own"
+          return too_large if DataQuality::QuoteCheck.unchecked?(candidate)
+          unless DataQuality::QuoteCheck.in_source?(candidate)
+            return DataQuality::QuoteCheck.in_database?(candidate.source) ? too_large : "its quote isn't in the source any more"
+          end
         else
           return "the app's checker didn't recommend it" unless candidate.ai_recommendation == "recommend_publish"
           return "it's waiting for a person's review" if candidate.status_needs_review?
