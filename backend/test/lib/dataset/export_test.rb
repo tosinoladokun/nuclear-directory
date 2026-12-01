@@ -60,6 +60,17 @@ class Dataset::ExportTest < ActiveSupport::TestCase
     Export::TABLES.each_value { |columns| assert_empty columns.keys & INTERNAL }
   end
 
+  test "the sources table is read without each source's stored page: the 1 Dec 2026 draft was OOM-killed reading them all" do
+    queries = []
+    # The sources the release lists, read in one go (a plant's profile reads its own few, as its page does).
+    counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM "sources" WHERE "sources"\."id" IN .* ORDER BY/) }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { export }
+
+    assert_equal 1, queries.size, "the sources were read once"
+    assert_no_match(/"sources"\.\*|content_text/, queries.first)
+    assert_equal [ "DOE award" ], read("sources").select { |row| row["url"].include?("energy.gov") }.map { |row| row["title"] }
+  end
+
   test "companies carry their aliases, buckets, roles and checked date; their own name isn't an alias" do
     export
     kairos = JSON.parse(file("companies.json")).find { |row| row["slug"] == "kairos-power" }
