@@ -120,6 +120,8 @@ class DqPass::Research
     pages = pages_for(org)
     # No page of its own: no model is asked (DQ's trial).
     return { outcome: "no_own_page", answer: nil, proposed: [], errors: [] } if pages.empty?
+    # Its own page puts it outside the US, with nothing American on it: nothing proposed, no model asked (DQ, 29 Nov: Gutor).
+    return { outcome: "not_us", answer: nil, proposed: [], errors: [] } if foreign?(pages.map { |page| page[:all_text] })
 
     answer = ask(:extract, org, pages)
     answer = ask(:verify, org, pages).merge("escalated" => true) unless answer["sure"]
@@ -195,7 +197,13 @@ class DqPass::Research
     return unless finder.own_site_for?(lite, names)
 
     { url: home(lite.final_url.presence || lite.url) || url, title: lite.title.to_s.squish, text: main_text(lite.content_text),
-      site_names: finder.site_names(lite), source: lite }
+      # Entities decoded ("Houston,&nbsp;TX") and text nodes joined with spaces
+      # ("<span>Houston,</span><span>TX</span>"), so the location checks see the words (Copilot, #1049).
+      all_text: all_text(lite.content_text), site_names: finder.site_names(lite), source: lite }
+  end
+
+  def all_text(html)
+    Nokogiri::HTML(html.to_s).xpath("//text()[not(ancestor::script or ancestor::style)]").map(&:text).join(" ").squish
   end
 
   def names_of(org) = [ org.name, *OrganizationAlias.where(organization_id: org.id).pluck(:alias) ]
@@ -229,7 +237,8 @@ class DqPass::Research
     return rows unless own
 
     role = answer["role"].to_s
-    if !out_of_scope && role.present? && sentence?(answer["role_quote"]) && self.class.quoted?(answer["role_quote"], own[:text]) &&
+    if !out_of_scope && role.present? && sentence?(answer["role_quote"]) && about_company?(org, answer["role_quote"]) &&
+        nuclear_tie?(answer["role_quote"], own) && self.class.quoted?(answer["role_quote"], own[:text]) &&
         !OrganizationRole.where(organization_id: org.id).exists? &&
         directory.role_key?(role)
       rows << { "action" => "propose_role", "target" => org.id, "role" => role, "source_url" => own[:url], "quote" => answer["role_quote"],
@@ -250,6 +259,38 @@ class DqPass::Research
   # Micro modular reactor"; DQ, first live night): at least SENTENCE_WORDS words.
   SENTENCE_WORDS = 6
   def sentence?(quote) = quote.to_s.scan(/[[:alpha:]][[:alnum:]'-]*/).size >= SENTENCE_WORDS
+
+  # A role's quote says what *the company* does: it names it (its name, brand, an alias or its initials) or speaks as
+  # it ("we", "our"); a tagline ("Certified UPS solutions ensuring…") does neither (DQ, 29 Nov: Gutor). Never "us":
+  # it's the country as often as the company (DQ, #1049).
+  FIRST_PERSON = /(?<![[:alnum:]])(?:we|our)(?![[:alnum:]])/i
+  def about_company?(org, quote)
+    text = quote.to_s
+    return true if text.match?(FIRST_PERSON)
+
+    names = names_of(org).flat_map { |name| [ name, brand(name) ] }.compact_blank.uniq
+    return true if names.any? { |name| text.match?(/(?<![[:alnum:]])#{Regexp.escape(name)}(?![[:alnum:]])/i) }
+
+    # Initials only as written, in capitals: "AT" names Advanced Technologies, "at" doesn't (Copilot, #1049).
+    short = DataQuality::ShortForm.initials(org.name)
+    short.length >= 2 && text.match?(/(?<![[:alnum:]])#{Regexp.escape(short)}(?![[:alnum:]])/)
+  end
+
+  # The role is nuclear work its own page states: the quote or the page's text names it, LENR aside (DQ, 29 Nov).
+  def nuclear_tie?(quote, page) = [ quote, page[:text], page[:all_text] ].any? { |text| DqPass::CodeRejects.nuclear?(text.to_s) }
+
+  # Another country's headquarters or registered address on its own page, and nothing American (DQ, 29 Nov: Gutor,
+  # Wettingen, Switzerland). Countries where pending companies' parents are often based; any other stays a person's call.
+  COUNTRIES = %w[Switzerland Germany France Canada Japan China Korea India Italy Spain Sweden Finland Norway Denmark
+    Netherlands Belgium Austria Poland Czechia Australia Israel Brazil Mexico Singapore Taiwan Ireland Scotland England] +
+    [ "United Kingdom", "South Korea", "Czech Republic", "New Zealand", "South Africa", "United Arab Emirates" ]
+  FOREIGN_HQ = /\b(?:headquarter\w*|head office|registered office|based in)\b[^.]{0,80}?\b(?:#{COUNTRIES.join('|')})\b|\b\d{4,5}\s+[[:upper:]][[:alpha:]-]+,\s+(?:#{COUNTRIES.join('|')})\b/i
+  # Over all its own pages read: one page's foreign HQ never outweighs another's US office (Copilot, #1049).
+  def foreign?(texts)
+    texts = Array(texts).map(&:to_s)
+    texts.any? { |text| text.match?(FOREIGN_HQ) } &&
+      texts.none? { |text| text.match?(DataQuality::Plugins::LeadFinder::US) || text.match?(DataQuality::Plugins::LeadFinder::US_HQ_REGION) }
+  end
 
   # The quote word for word in the text (case and spacing aside), and long enough to mean something.
   def self.quoted?(quote, text)
