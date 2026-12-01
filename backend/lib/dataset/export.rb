@@ -234,7 +234,9 @@ module Dataset
 
         evidence = evidence_rows(companies: companies.select { |c| sourced?(c) }, facilities: [ *shown_sites, *sourced_units ], company_links:,
           plant_links:, roles:, technologies:, terms:, stages:).select { |row| @tables.include?(row["fact_table"]) }
-        sources = Source.where(id: evidence.map { |row| row["source_id"] }.uniq).order(:id).to_a
+        # Only the columns a row uses: never content_text, the stored page, ~60 MB for the sources cited (the 1 Dec 2026 draft
+        # was OOM-killed on the 512 MB instance).
+        sources = Source.where(id: evidence.map { |row| row["source_id"] }.uniq).order(:id).select(*SOURCE_COLUMNS).to_a
 
         {
           "companies" => companies.map { |company| company_row(company, roles, technologies, buckets) },
@@ -334,6 +336,8 @@ module Dataset
           end
         end.uniq.sort_by { |row| [ row["fact_table"], row["fact_key"], row["fact_part"].to_s, row["source_id"] ] }
       end
+
+      SOURCE_COLUMNS = %i[id url title domain source_kind published_on fetched_at].freeze
 
       def source_rows(sources)
         @source_kinds = sources.map(&:source_kind).to_set
