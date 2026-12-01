@@ -153,11 +153,13 @@ class OwnerInbox
       entries = groups.filter_map do |(kind, *), copies|
         item = items[copies.first.id] or next
         changes = kind == "change" ? changes_of(copies.first) : {}
-        Entry.new(kind:, item:, copy_ids: copies.drop(1).map(&:id), checked: checked?(copies.first), changes:)
+        Entry.new(kind:, item:, copy_ids: copies.drop(1).map(&:id), checked: nil, changes:)
       end
       by_section = SECTIONS.index_with { |section| entries.select { |entry| entry.kind == section } }
       by_section["new_record"] = todays_share(by_section["new_record"])
-      by_section
+      # Checked only for the rows shown (Infra, 1 Dec): a check reads the claim's page; companies beyond today's share wait.
+      claims = claims_by_id
+      by_section.transform_values { |rows| rows.map { |entry| entry.with(checked: checked?(claims.fetch(entry.item.candidate_id))) } }
     end
   end
 
@@ -239,11 +241,29 @@ class OwnerInbox
       !DataQuality::Review.contradicted?(candidate) && quote_in_source?(candidate) && !DataQuality::Review.operator_change?(candidate)
   end
 
+  # A page this large (its stored text, in bytes) has its quote checked in the database, so a row never reads it in
+  # (Infra, 1 Dec: a 17 MB PDF has an open claim). Only for plug-ins that read a page's text as it is (Plugin#quote_in_source?).
+  LARGE_PAGE = 2 * 1024 * 1024
+
   def self.quote_in_source?(candidate)
     return false if candidate.quote.blank?
+    return quote_in_large_page?(candidate) if large_page?(candidate.source)
 
     check = DataQuality::Review.in_source(candidate) || ->(quote) { candidate.source.content_text.to_s.include?(quote.to_s) }
     check.call(candidate.quote)
+  end
+
+  def self.large_page?(source)
+    source&.has_attribute?(:content_bytes) && source.content_bytes.to_i > LARGE_PAGE &&
+      DataQuality::Plugin.for(source.source_kind).method(:quote_in_source?).owner == DataQuality::Plugin
+  rescue DataQuality::Plugin::UnknownSourceKind
+    false
+  end
+
+  # Whitespace runs as one space, as the page's visible text has them. A quote across HTML tags isn't found here,
+  # so the row is decided on its own instead of ticked; never the other way round.
+  def self.quote_in_large_page?(candidate)
+    Source.where(id: candidate.source_id).where("strpos(regexp_replace(sources.content_text, '[[:space:]]+', ' ', 'g'), ?) > 0", candidate.quote.squish).exists?
   end
 
   # What "Yes to all" was shown: its items, and the field claims (#760) and companions going with them, as they were.

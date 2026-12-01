@@ -21,7 +21,8 @@ class Source < ApplicationRecord
   # Everything but the page's stored text (Infra, 1 Dec: an admin page holding every
   # waiting claim's page text was killed out of memory). Its text is read on demand.
   def self.light_columns = column_names - %w[content_text]
-  scope :without_content, -> { select(*light_columns) }
+  # With the text's size in bytes (content_bytes), so a caller can check a quote in a large page in the database instead.
+  scope :without_content, -> { select(*light_columns.map { |column| arel_table[column] }, Arel.sql("octet_length(sources.content_text) AS content_bytes")) }
 
   # Sources preloaded without their text (Source.without_content, Source.preload_light).
   def self.preload_light(records, association = :source)
