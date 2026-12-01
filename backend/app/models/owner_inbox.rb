@@ -28,16 +28,28 @@ class OwnerInbox
       # Plus open claims Data Quality approved, which may have no checker verdict yet.
       approved = Candidate.where(status: DataQuality::Recommendations::OPEN, dq_recommendation: "approve").select(:id)
       waiting = Candidate.where(id: DataQuality::Review.check_ids(category: "all")).or(Candidate.where(id: approved))
-        .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").includes(:source).order(id: :desc).to_a
+        .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").order(id: :desc).to_a
+      # Their pages without the stored text (Infra, 1 Dec): a page's text is read only for a row whose quote is checked.
+      Source.preload_light(waiting)
       @directory.prefetch(waiting) if @directory.respond_to?(:prefetch)
       actions = DataQuality::Review.live_actions(waiting.map(&:id))
-      kinds = waiting.index_with { |candidate| DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
+      kind = ->(candidate) { DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
+      # A claim held for review by a source whose hold reads its text (Recommendations.source_hold?): sorted a slice of
+      # those pages at a time, each slice's text let go after (Copilot); the rest without reading any page.
+      held, rest = waiting.partition { |claim| claim.status_needs_review? && holds_by_text?(claim.source.source_kind) }
+      sorted = rest.index_with(&kind)
+      DataQuality::QuoteCheck.with_text(held) { |slice| slice.each { |claim| sorted[claim] = kind.call(claim) } }
+      kinds = waiting.index_with { |candidate| sorted[candidate] }
       @kinds = kinds.transform_keys(&:id)
       mine = waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) }
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
-        .where.not(subject_id: nil).includes(:source).to_a.group_by { |c| c.payload["field_of"].to_i }
+        .where.not(subject_id: nil).to_a.then { |claims| Source.preload_light(claims) }.group_by { |c| c.payload["field_of"].to_i }
       field_ids = fields.values.flatten.map(&:id).to_set
+      # The quotes the field and companion checks below ask about, checked a slice of pages at a time (Copilot): only
+      # claims those checks reach; no more than a slice of page text is held at once.
+      DataQuality::QuoteCheck.check_all(fields.values.flatten.select { |f| f.status_matched? && f.ai_recommendation == "recommend_publish" } +
+        mine.select { |c| c.dq_recommendation == "approve" && !field_ids.include?(c.id) })
       grouped = mine.reject { |candidate| field_ids.include?(candidate.id) }
         .group_by { |candidate| [ kinds[candidate], candidate.kind, candidate.subject_type, candidate.subject_id, candidate.payload.to_h.sort ] }
       # Only the fields checked against their own pages go with the Create; the rest wait (Review.approve_one rechecks).
@@ -149,11 +161,14 @@ class OwnerInbox
       entries = groups.filter_map do |(kind, *), copies|
         item = items[copies.first.id] or next
         changes = kind == "change" ? changes_of(copies.first) : {}
-        Entry.new(kind:, item:, copy_ids: copies.drop(1).map(&:id), checked: checked?(copies.first), changes:)
+        Entry.new(kind:, item:, copy_ids: copies.drop(1).map(&:id), checked: nil, changes:)
       end
       by_section = SECTIONS.index_with { |section| entries.select { |entry| entry.kind == section } }
       by_section["new_record"] = todays_share(by_section["new_record"])
-      by_section
+      # Checked only for the rows shown (Infra, 1 Dec): a check reads the claim's page; companies beyond today's share wait.
+      claims = claims_by_id
+      DataQuality::QuoteCheck.check_all(by_section.values.flatten.filter_map { |entry| claims[entry.item.candidate_id] }.select { |c| c.dq_recommendation == "approve" })
+      by_section.transform_values { |rows| rows.map { |entry| entry.with(checked: checked?(claims.fetch(entry.item.candidate_id))) } }
     end
   end
 
@@ -235,12 +250,8 @@ class OwnerInbox
       !DataQuality::Review.contradicted?(candidate) && quote_in_source?(candidate) && !DataQuality::Review.operator_change?(candidate)
   end
 
-  def self.quote_in_source?(candidate)
-    return false if candidate.quote.blank?
-
-    check = DataQuality::Review.in_source(candidate) || ->(quote) { candidate.source.content_text.to_s.include?(quote.to_s) }
-    check.call(candidate.quote)
-  end
+  # Its quote still in its page, without reading a large page in (DataQuality::QuoteCheck).
+  def self.quote_in_source?(candidate) = DataQuality::QuoteCheck.in_source?(candidate)
 
   # What "Yes to all" was shown: its items, and the field claims (#760) and companions going with them, as they were.
   def yes_all_fingerprint
@@ -256,7 +267,7 @@ class OwnerInbox
   # Decisions a person made in the last week, newest first.
   def recent(limit: 50)
     Candidate.where(status: %w[merged rejected], reviewed_at: 7.days.ago..).where("reviewed_by LIKE 'human:%'")
-      .includes(:source).order(reviewed_at: :desc).limit(limit)
+      .order(reviewed_at: :desc).limit(limit).to_a.then { |claims| Source.preload_light(claims) }
   end
 
   CREATED_TYPES = { "Organization" => Organization, "Facility" => Facility }.freeze
@@ -271,6 +282,12 @@ class OwnerInbox
   end
 
   private
+    def holds_by_text?(source_kind)
+      (@holds_by_text ||= {}).fetch(source_kind) do
+        @holds_by_text[source_kind] = "DataQuality::Plugins::#{source_kind.to_s.camelize}".safe_constantize&.holds_by_text? || false
+      end
+    end
+
     # A pending company is one Create (Data Quality, 11 Nov): its other claims (a website, a description, a
     # role from its own page) go with that row, not as Creates of their own. Those checked (the checker agreed
     # or Data Quality approved, quote still in its page, not contradicted) ride along; the rest wait.

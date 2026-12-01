@@ -355,7 +355,8 @@ module DataQuality::Review
     # Ids of the claims a Checks filter lists, in its order (oldest first).
     # These waiting candidates as Checks items, in the order given (Today's review, #373).
     def items(ids, directory: DataQuality::DirectoryClient.new)
-      by_id = Candidate.where(id: ids).includes(:source, :crawl_run).index_by(&:id)
+      # Their pages without the stored text (Infra, 1 Dec): it's read only where an item checks its quote.
+      by_id = Candidate.where(id: ids).includes(:crawl_run).to_a.then { |claims| ::Source.preload_light(claims) }.index_by(&:id)
       # Read once for every item, not per item (#1008).
       firsts = first_batches
       ids.filter_map { |id| by_id[id] }.map { |candidate| item(candidate, directory, firsts:) }
