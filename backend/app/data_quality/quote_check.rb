@@ -85,6 +85,26 @@ module DataQuality::QuoteCheck
     end.reject(&:empty?)
   end
 
+  # { claim => block's answer } for every claim. A claim a hold reads its page for (Plugin.holds_by_text?;
+  # Recommendations.source_hold?) is answered a slice of pages at a time, each slice's text let go after; the rest
+  # without reading any page (Copilot, #1056).
+  def self.map_with_holds(claims, &block)
+    holds = Hash.new { |kinds, kind| kinds[kind] = holds_by_text?(kind) }
+    held, rest = Array(claims).partition { |claim| claim.status_needs_review? && claim.source && holds[claim.source.source_kind] }
+    answers = rest.index_with(&block)
+    with_text(held) { |slice| slice.each { |claim| answers[claim] = block.call(claim) } }
+    Array(claims).index_with { |claim| answers[claim] }
+  end
+
+  def self.holds_by_text?(kind)
+    DataQuality::Plugin.for(kind).class.holds_by_text?
+  rescue DataQuality::Plugin::UnknownSourceKind
+    false
+  end
+
+  # A large HTML page: its quote isn't checked here, so its claim is decided on its own.
+  def self.unchecked?(claim) = large?(claim.source) && default_check?(claim.source) && html?(claim.source)
+
   # Loaded without its text (Source.without_content), with its size.
   def self.large?(source) = source&.has_attribute?(:content_bytes) && source.content_bytes.to_i > LARGE_PAGE
 
