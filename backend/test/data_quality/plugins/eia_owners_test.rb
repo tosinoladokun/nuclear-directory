@@ -454,7 +454,19 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
 
     same = ->(claim) { unit_claims.count { |other| other.payload == claim.payload } }
     assert_equal [ 1, 1, 2 ], [ same.(open), same.(rejected), same.(published) ]
-    assert_operator open.reload.crawl_run_id, :>, rejected.reload.crawl_run_id, "the open one is seen by this read"
+    assert_equal Candidate.maximum(:crawl_run_id), open.reload.crawl_run_id, "the open one is seen by this read"
+  end
+
+  test "an open dropped item doesn't hold back its row when the file lists it again (Copilot)" do
+    run!
+    published = unit_claims.first
+    published.update_columns(status: "merged")
+    dropped = published.dup.tap { |c| c.update!(status: "needs_review", review_origin: "dropped") }
+
+    read_again!
+
+    again = unit_claims.select { |c| c.payload == published.payload && c.id > dropped.id }
+    assert_equal 1, again.size, "read again, so it's reconfirmed and can be flagged if it goes later"
   end
 
   test "the nightly job closes the copies earlier nights added, keeping the one a person touched, else the first" do
