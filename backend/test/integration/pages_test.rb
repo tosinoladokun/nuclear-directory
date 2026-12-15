@@ -87,13 +87,14 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "main a[href^='https://raw.githubusercontent.com/'][href*='/main/']", count: 0
 
     assert_select "section[aria-labelledby=agents] h2", "Use with AI"
-    assert_select "section[aria-labelledby=agents] p", "http://www.example.com/mcp"
+    assert_select "section[aria-labelledby=agents] .nd-codebox pre", "http://www.example.com/mcp"
+    assert_select "section[aria-labelledby=agents] .nd-codebox button[data-action='copy#copy']", 2
     assert_select "section[aria-labelledby=agents] h3", "Claude"
     assert_select "section[aria-labelledby=agents] h3", "ChatGPT"
     assert_select "section[aria-labelledby=agents] h3", "Cursor"
-    cursor = JSON.parse(css_select("section[aria-labelledby=agents] pre").first.text)
+    cursor = JSON.parse(css_select("section[aria-labelledby=agents] pre.nd-codebox__text--lines").first.text)
     assert_equal "http://www.example.com/mcp", cursor.dig("mcpServers", "nuclear-directory", "url"), "what he pastes into mcp.json"
-    assert_select "section[aria-labelledby=agents] ul.nd-askai__questions li", 3
+    assert_select "section[aria-labelledby=agents] ul li", 3
     assert_select "section[aria-labelledby=agents] a[href='https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/mcp.md']", "setup guide"
 
     get sitemap_path
@@ -347,7 +348,7 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "the privacy page says what an AI agent's question records, and for how long (#1058)" do
     get privacy_path
     assert_select "section[aria-labelledby=agents] h2", "AI agents (MCP)"
-    assert_select "section[aria-labelledby=agents] p", /which tool it used.*aren't recorded/
+    assert_select "section[aria-labelledby=agents] p", /which tool it used.*those words aren't recorded/
     assert_select "section[aria-labelledby=agents] p", /don't receive your conversation.*holds no IP address/
     assert_select "section[aria-labelledby=agents] p", /one minute, then deleted/
     assert_select "section[aria-labelledby=agents] p", /PostHog for up to one year/
