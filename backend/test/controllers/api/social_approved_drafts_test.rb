@@ -746,4 +746,24 @@ class Api::SocialApprovedDraftsTest < ActionDispatch::IntegrationTest
     assert_equal [ "blocked", "its dataset release is no longer published" ], [ post.status, post.reason ]
     assert_equal post.reason, SocialQueueWatchJob.safe(post.reason)
   end
+
+  test "an exact X text at exactly 280 weighted characters loads and the 8:30 job sends it (Copilot on #1060)" do
+    release!
+    monday = Time.find_zone(SocialAgent::ZONE).local(2026, 11, 23, 8, 30)
+    link = release_link
+    text = "#{("The data has a source and a quote. " * 8)[0, 255]}. #{link}"
+    assert_equal 280, SocialAgent::ApprovedDraft.x_weight(text)
+    sent = []
+    SocialAgent.senders["x"] = ->(body, _, **) { sent << body; { id: "9", permalink: "https://x.com/i/web/status/9" } }
+    ENV["SOCIAL_POSTING_ENABLED"] = "on"
+    SocialChannel.for("x").update!(mode: "drafts")
+    travel_to(FRIDAY) { approve_release({ text:, sha256: Digest::SHA256.hexdigest(text), send_on: "2026-11-23" }) }
+    assert_response :created, response.parsed_body.inspect
+
+    travel_to(monday) { SocialPostJob.perform_now }
+    assert_equal [ text ], sent, SocialPost.last.reason
+  ensure
+    ENV.delete("SOCIAL_POSTING_ENABLED")
+    SocialAgent.senders.delete("x")
+  end
 end

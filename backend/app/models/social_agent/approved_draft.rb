@@ -20,10 +20,11 @@ class SocialAgent::ApprovedDraft
   X_URL_WEIGHT = 23
   OPENER_RECENT = 5
 
-  # The text's own hard problems (shape only), for the creation check and again at send (SocialAgent.recheck).
-  def self.hard_problems(text, platform)
+  # The text's own hard problems (shape only), for the creation check and again at send (SocialAgent.recheck). exact: the prose of an exact
+  # X text, our URL taken out; its length is x_weight's to check, on the whole text, so "too long" (which reserves a URL again) doesn't apply.
+  def self.hard_problems(text, platform, exact: false)
     item = SocialAgent::Item.new(subject: nil, kind: "spotlight", facts: {}, source_url: nil, source_quote: nil, path: nil, organization_ids: [])
-    SocialAgent::Check.problems(text, item, platform:).grep(HARD)
+    SocialAgent::Check.problems(text, item, platform:).grep(HARD).reject { |problem| exact && problem.match?(/too long/) }
   end
 
   # X's weight: each of our URLs counts 23, every other character 1 (ASCII text; GTM's weighted_length rule).
@@ -170,7 +171,7 @@ class SocialAgent::ApprovedDraft
     # A release has no page of facts to read the text against, so only what a send would refuse, and a sensitive word as a warning.
     def release_problems(exact)
       prose = exact ? self.class.exact_prose(@text, @link) : @text
-      found = self.class.hard_problems(prose, @platform).reject { |problem| exact && problem.match?(/too long/) }
+      found = self.class.hard_problems(prose, @platform, exact:)
       topic = SocialAgent::Rules.sensitive(prose)
       topic ? found + [ "it touches a sensitive topic (#{topic.downcase})" ] : found
     end

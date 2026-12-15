@@ -239,7 +239,7 @@ module SocialAgent
         return "its text no longer carries our link exactly once" unless text.scan(%r{https?://\S+}i) == [ post.link ]
         return "it is over X's weighted length now" if SocialAgent::ApprovedDraft.x_weight(text) > SocialAgent::ApprovedDraft::X_WEIGHT
       end
-      hard = SocialAgent::ApprovedDraft.hard_problems(post.exact_text ? SocialAgent::ApprovedDraft.exact_prose(text, post.link) : text, post.platform)
+      hard = SocialAgent::ApprovedDraft.hard_problems(post.exact_text ? SocialAgent::ApprovedDraft.exact_prose(text, post.link) : text, post.platform, exact: post.exact_text)
       return "its text no longer passes: #{hard.to_sentence}" if hard.any?
       return if post.source_url.blank?
 
