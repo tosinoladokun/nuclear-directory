@@ -82,6 +82,18 @@ class SeedsTest < ActiveSupport::TestCase
     assert_equal [ "Meta", "Meta Platforms, Inc." ], Organization.find_by!(slug: "meta-platforms").aliases.pluck(:alias).sort
   end
 
+  # Bing wants 120 to 160 characters on every profile; the descriptions are generated, so check the whole seed.
+  test "every published company and plant on the seed data has a 120 to 160 character description" do
+    load_seeds
+    helper = Class.new(ActionView::Base) { include DirectoryHelper }.empty
+    rows = Organization.order(:id).filter_map { |org| (profile = CompanyProfile.find(org.slug)) && helper.company_description(profile) }
+    rows += Facility.order(:id).filter_map { |site| (profile = PlantProfile.find(site.slug)) && helper.plant_description(profile) }
+
+    assert_operator rows.size, :>, 200
+    assert_empty rows.reject { |line| (120..160).cover?(line.length) }.map { |line| "#{line.length}: #{line}" }
+    assert_empty rows.grep(/…|\.\.(?!\.)|Under construction \w+ plant/)
+  end
+
   test "seeds roles and technologies" do
     load_seeds
 

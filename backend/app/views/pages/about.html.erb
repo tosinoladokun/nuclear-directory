@@ -1,7 +1,9 @@
 <% content_for :title, "About · Nuclear Directory" %>
+<% description = "Nuclear Directory is a free, sourced reference to the companies and plants of the US nuclear industry. How it is built, how to use the data and who runs it." %>
+<% content_for :og_description, description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= about_url %>">
-  <meta name="description" content="Nuclear Directory is a free, sourced reference to the companies and plants of the US nuclear industry. How it is built, how to use the data and who runs it.">
+  <meta name="description" content="<%= description %>">
 <% end %>
 <%= render layout: "pages/frame", locals: { current: :about, title: "About", updated: "October 2026",
       summary: "Nuclear Directory is a free reference to the companies and plants of the US nuclear industry.",

@@ -1,7 +1,9 @@
 <% content_for :title, "What's new | Nuclear Directory" %>
+<% description = "Facts, deals and news added to Nuclear Directory after a person checked them, newest first, each with the page it is on and its source. Also an Atom feed." %>
+<% content_for :og_description, description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= updates_url %>">
-  <meta name="description" content="Facts, deals and news added to Nuclear Directory after a person checked them, newest first, each with the page it is on and its source. Also an Atom feed.">
+  <meta name="description" content="<%= description %>">
   <link rel="alternate" type="application/atom+xml" title="Nuclear Directory: what's new" href="<%= updates_feed_url %>">
 <% end %>
 <%= render "shared/site_header" %>

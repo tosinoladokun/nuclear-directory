@@ -1,7 +1,9 @@
 <% content_for :title, "NuclearDirectoryBot · Nuclear Directory" %>
+<% description = "NuclearDirectoryBot keeps Nuclear Directory up to date from public pages. It follows robots.txt, visits each page at most once a day and stops when blocked." %>
+<% content_for :og_description, description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= bot_url %>">
-  <meta name="description" content="NuclearDirectoryBot keeps Nuclear Directory up to date from public pages. It follows robots.txt, visits each page at most once a day and stops when blocked.">
+  <meta name="description" content="<%= description %>">
 <% end %>
 <%= render layout: "pages/frame", locals: { current: :bot, title: "NuclearDirectoryBot", updated: "October 2026",
       summary: "NuclearDirectoryBot is the crawler that keeps Nuclear Directory up to date. It reads public pages, such as regulator filings, company press releases and news reports, for facts about the US nuclear industry. It follows robots.txt, and you can block it.",

@@ -1,12 +1,15 @@
 require "test_helper"
 
 class DirectoryHelperTest < ActionView::TestCase
-  # Stands in for PlantProfile: only what plant_preview reads.
+  # Stands in for PlantProfile: only what plant_description reads.
   Profile = Struct.new(:name, :status, :facility_type, :city, :state, :units, :capacity_mw, :owners, :operators, keyword_init: true) do
+    def links = []
     def current_companies_for(type) = { "owns" => owners, "operates" => operators }.fetch(type).to_a.map { |name| Struct.new(:name).new(name) }
   end
 
   Unit = Struct.new(:status)
+  # The description up to its closing line about the directory, which a short record ends in.
+  def facts(line) = line.sub(/ Free to read in Nuclear Directory.*\z/, "")
   def units(*statuses) = statuses.map { |status| Unit.new(status) }
 
   def profile(**overrides)
@@ -16,21 +19,21 @@ class DirectoryHelperTest < ActionView::TestCase
 
   test "a plant's preview says what it is, where, how big, and who owns and runs it (#246)" do
     assert_equal "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 4 units, 4,536 MWe. Owned by Georgia Power; operated by Southern Nuclear.",
-      plant_preview(profile)
+      facts(plant_description(profile))
   end
 
   test "a plant that's not operating says so after the place (#296)" do
     palisades = profile(name: "Palisades", status: "not_operating", city: "Covert", state: "MI", units: units("not_operating"), capacity_mw: nil,
       owners: [ "Holtec" ], operators: [ "Holtec" ])
 
-    assert_equal "Palisades: Power plant in Covert, Michigan, not operating. 1 unit. Owned by Holtec; operated by Holtec.", plant_preview(palisades)
-    assert_equal "Palisades: Not operating.", plant_preview(profile(name: "Palisades", status: "not_operating", facility_type: nil, city: nil, state: nil,
-      units: [], capacity_mw: nil, owners: [], operators: []))
+    assert_equal "Palisades: Power plant in Covert, Michigan, not operating. 1 unit. Owned by Holtec; operated by Holtec.", facts(plant_description(palisades))
+    assert_equal "Palisades: Not operating.", facts(plant_description(profile(name: "Palisades", status: "not_operating", facility_type: nil, city: nil, state: nil,
+      units: [], capacity_mw: nil, owners: [], operators: [])))
   end
 
   test "a plant's preview stays under 160 characters: a long owner list becomes the first and a count" do
     owners = [ "Georgia Power", "Oglethorpe Power", "MEAG Power", "Dalton Utilities" ]
-    line = plant_preview(profile(owners:))
+    line = plant_description(profile(owners:))
 
     assert_equal "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 4 units, 4,536 MWe. " \
       "Owned by Georgia Power and 3 others; operated by Southern Nuclear.", line
@@ -38,20 +41,20 @@ class DirectoryHelperTest < ActionView::TestCase
   end
 
   test "a plant's owners are listed as the site writes lists, without a serial comma" do
-    line = plant_preview(profile(name: "Vogtle", status: nil, facility_type: nil, city: nil, state: nil, units: [], capacity_mw: nil,
+    line = plant_description(profile(name: "Vogtle", status: nil, facility_type: nil, city: nil, state: nil, units: [], capacity_mw: nil,
       owners: [ "Dalton Utilities", "Georgia Power", "MEAG Power" ], operators: []))
 
-    assert_equal "Vogtle: Owned by Dalton Utilities, Georgia Power and MEAG Power.", line
+    assert_equal "Vogtle, a US nuclear site. Owned by Dalton Utilities, Georgia Power and MEAG Power.", facts(line)
   end
 
   test "a plant's preview leaves out what isn't known, and never says nothing" do
     assert_equal "Hermes: Test reactor in Oak Ridge, Tennessee. Operated by Kairos Power.",
-      plant_preview(profile(name: "Hermes", status: nil, facility_type: "research_reactor", city: "Oak Ridge", state: "TN",
-        units: [], capacity_mw: nil, owners: [], operators: [ "Kairos Power" ]))
-    assert_equal "Blank Site", plant_preview(profile(name: "Blank Site", status: nil, facility_type: nil, city: nil, state: nil,
-      units: [], capacity_mw: nil, owners: [], operators: []))
-    assert_equal "Gone Plant: In Somewhere, Texas. 1 unit.", plant_preview(profile(name: "Gone Plant", status: nil, facility_type: nil,
-      city: "Somewhere", state: "TX", units: units(nil), capacity_mw: nil, owners: [], operators: []))
+      facts(plant_description(profile(name: "Hermes", status: nil, facility_type: "research_reactor", city: "Oak Ridge", state: "TN",
+        units: [], capacity_mw: nil, owners: [], operators: [ "Kairos Power" ])))
+    assert_equal "Blank Site, a US nuclear site.", facts(plant_description(profile(name: "Blank Site", status: nil, facility_type: nil, city: nil, state: nil,
+      units: [], capacity_mw: nil, owners: [], operators: [])))
+    assert_equal "Gone Plant: In Somewhere, Texas. 1 unit.", facts(plant_description(profile(name: "Gone Plant", status: nil, facility_type: nil,
+      city: "Somewhere", state: "TX", units: units(nil), capacity_mw: nil, owners: [], operators: [])))
   end
 
   test "units are counted by status, operating first; the plant's own status isn't repeated (PM, 16 Oct)" do
@@ -68,18 +71,40 @@ class DirectoryHelperTest < ActionView::TestCase
     dresden = profile(name: "Dresden", city: "Morris", state: "IL", units: units("operating", "operating", "decommissioning"),
       capacity_mw: BigDecimal("1845"), owners: [], operators: [ "Constellation" ])
     assert_equal "Dresden: Operating power plant in Morris, Illinois. 2 operating units, 1 being decommissioned, 1,845 MWe. " \
-      "Operated by Constellation.", plant_preview(dresden)
+      "Operated by Constellation.", facts(plant_description(dresden))
   end
 
   test "a plant's preview drops the size, then owners, before it would run long" do
     owners = [ "A Very Long Utility Company Name Incorporated", "Another" ]
     operators = [ "An Exceptionally Long Operating Company Name, LLC" ]
-    line = plant_preview(profile(name: "Some Generating Station With A Long Name", owners:, operators:))
+    line = plant_description(profile(name: "Some Generating Station With A Long Name", owners:, operators:))
 
     assert_operator line.length, :<=, 160
     assert_match "Operated by An Exceptionally Long Operating Company Name, LLC", line, "the operator outlasts the owners"
     assert_no_match "MW", line
   end
+  test "a plant under construction reads type first, never \"Under construction fusion plant\"" do
+    sparc = profile(name: "SPARC", status: "under_construction", facility_type: "fusion_facility", city: "Devens", state: "MA", units: [],
+      capacity_mw: nil, owners: [], operators: [])
+
+    assert_equal "SPARC: Fusion plant under construction in Devens, Massachusetts.", facts(plant_description(sparc))
+  end
+
+  test "every shape of plant gets 120 to 160 characters, cut only at whole words, with no ellipsis" do
+    long = "An Exceptionally Long Nuclear Generating Station Name " * 4
+    shapes = [ profile, profile(operators: []), profile(city: nil, state: nil), profile(name: long), profile(name: "NFS", status: nil,
+      facility_type: nil, city: nil, state: nil, units: [], capacity_mw: nil, owners: [], operators: []),
+      profile(owners: [ "A Very Long Utility Company Name Incorporated" ] * 3, operators: [ "An Exceptionally Long Operating Company Name, LLC" ] * 2) ]
+    shapes.each do |shape|
+      line = plant_description(shape)
+      assert_includes 120..160, line.length, line
+      assert_no_match(/…|\.\.|source/i, line)
+      assert line.end_with?("."), line
+    end
+    cut = plant_description(profile(name: long))
+    assert_includes "#{long}Name ".split, cut.chomp(".").split.last, "cut at a whole word"
+  end
+
   test "a site's icon follows its type, a power plant's its reactors (Design, #281)" do
     assert_equal "site-pwr", site_icon_name("power_reactor", reactor_types: [ "PWR", nil ])
     assert_equal "site-pwr", site_icon_name("power_reactor", reactor_types: [ "AP1000" ])

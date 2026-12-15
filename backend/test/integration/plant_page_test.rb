@@ -486,8 +486,8 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     end
     # The one-line summary doesn't state a scheduled link as current (#246).
     line = "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 2 units, 2,228 MWe. Owned by Georgia Power."
-    assert_select "meta[property='og:description'][content=?]", line
-    assert_select "meta[property='og:description'][content=?]", line
+    assert_select "meta[property='og:description'][content^=?]", line
+    assert_select "meta[property='og:description'][content^=?]", line
     assert_select "meta[name='description'][content^=?]", "Plant Vogtle: Operating power plant in Waynesboro, Georgia."
   end
 
@@ -515,8 +515,8 @@ class PlantPageTest < ActionDispatch::IntegrationTest
 
     assert_select "meta[property='og:title'][content='Plant Vogtle']"
     line = "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 2 units, 2,228 MWe. Owned by Georgia Power; operated by Southern Nuclear."
-    assert_select "meta[property='og:description'][content=?]", line
-    assert_select "meta[property='og:description'][content=?]", line
+    assert_select "meta[property='og:description'][content^=?]", line
+    assert_select "meta[property='og:description'][content^=?]", line
     assert_select "meta[name='description'][content^=?]", "Plant Vogtle: Operating power plant in Waynesboro, Georgia." # search results: the lead, then counts
     assert_select "link[rel=canonical][href=?]", "http://www.example.com/plants/plant-vogtle"
   end
