@@ -112,8 +112,16 @@ class OneCreatePerCompanyTest < ActiveSupport::TestCase
       payload: { "title" => "News", "url" => "https://leapfrog.example/news" }, subject_type: "Organization", subject_id: @company.id,
       ai_recommendation: "recommend_publish", ai_source_sha256: "sha")
 
+    named_second = Candidate.create!(source: @site, crawl_run: @run, kind: "news_item", status: "matched", quote: "Leapfrog builds reactors.",
+      payload: { "title" => "Deal", "url" => "https://leapfrog.example/deal", "mentions" => [ [ "Organization", other.id ], [ "Organization", @company.id ] ] },
+      subject_type: "Organization", subject_id: other.id, ai_recommendation: "recommend_publish", ai_source_sha256: "sha")
+    unrelated = Candidate.create!(source: @site, crawl_run: @run, kind: "news_item", status: "matched", quote: "Leapfrog builds reactors.",
+      payload: { "title" => "Other", "url" => "https://leapfrog.example/other", "mentions" => [ [ "Organization", other.id ] ] },
+      subject_type: "Organization", subject_id: other.id, ai_recommendation: "recommend_publish", ai_source_sha256: "sha")
+
     shown = OwnerInbox.new.sections.values.flatten.flat_map(&:ids)
-    assert_empty shown & [ supplies.id, term.id, news.id ]
+    assert_empty shown & [ supplies.id, term.id, news.id, named_second.id ]
+    assert_includes shown, unrelated.id
   end
 
   test "his Undo, a reopened claim, or a No that wasn't his in Today leaves the company in" do
@@ -127,14 +135,30 @@ class OneCreatePerCompanyTest < ActiveSupport::TestCase
 
     DataQuality::Review.reject([ first.id ], by: "human:tosin", reason: "The description is wrong")
     assert_predicate about_company, :any?, "a claim rejected on its own page, not the company"
+  end
 
-    first.update!(status: "new", reviewed_by: nil, notes: nil)
-    second = description_claim
-    DataQuality::Review.reject([ second.id ], by: "human:tosin", reason: "Said no in Today")
+  test "reopening any claim of the company brings it back, at once, before the claim is matched again" do
+    proposed_but_unshown
+    first = description_claim
+    legal_name_claim
+    DataQuality::Review.reject([ first.id ], by: "human:tosin", reason: "Said no in Today")
     assert_empty about_company
     travel 1.minute do
-      first.update!(status: "matched", reopenings: [ { "by" => "human:tosin", "at" => Time.current.iso8601, "reason" => "look again" } ])
+      DataQuality::Review.reopen([ first.id ], by: "human:tosin", reason: "look again")
+      assert_nil first.reload.subject_id
       assert_predicate about_company, :any?, "reopened after the No"
+    end
+  end
+
+  test "a reopened claim brings the company back though his No had rejected the claim that proposed it" do
+    proposing = claim(source: @page, payload: {}, proposed_subject: true, ai_recommendation: "recommend_publish")
+    description = description_claim
+    legal_name_claim
+    DataQuality::Review.reject([ proposing.id, description.id ], by: "human:tosin", reason: "Said no in Today")
+    assert_empty about_company
+    travel 1.minute do
+      DataQuality::Review.reopen([ description.id ], by: "human:tosin", reason: "look again")
+      assert_predicate about_company, :any?
     end
   end
 
