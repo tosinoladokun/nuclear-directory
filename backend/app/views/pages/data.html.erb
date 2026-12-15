@@ -43,6 +43,13 @@
     <p>Each column is described in the release's <%= link_to "data dictionary", "#{repo}/blob/v#{published_dataset[:version]}/DATA-DICTIONARY.md", class: "nd-link", rel: "noopener noreferrer" %>.</p>
   </section>
 
+  <section class="nd-info__sec" aria-labelledby="agents">
+    <h2 id="agents" class="nd-info__h">Ask with an AI agent</h2>
+    <p>An AI agent can search the latest release through our MCP server, free and with no account. Add this address as a connector:</p>
+    <p class="type-data"><%= "#{root_url.chomp("/")}/mcp" %></p>
+    <p>The <%= link_to "setup guide", "https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/mcp.md", class: "nd-link", rel: "noopener noreferrer" %> lists the tools and limits.</p>
+  </section>
+
   <section class="nd-info__sec" aria-labelledby="licence">
     <h2 id="licence" class="nd-info__h">Licence</h2>
     <p>The data is open under <%= link_to "CC BY 4.0", Dataset::Export::LICENSE[:url], class: "nd-link", rel: "noopener noreferrer" %>. Use it for any purpose, including commercial work, if you credit Nuclear Directory, link the licence and say whether you changed it. The licence covers the data, not the website's code.</p>

@@ -57,6 +57,7 @@ Details: [`backend/app/data_quality/README.md`](backend/app/data_quality/README.
 ## Docs
 
 - [Public JSON snapshot](docs/snapshot-api.md)
+- [MCP server for AI agents](docs/mcp.md)
 - [Data standard](docs/DATA.md)
 
 ## Licence

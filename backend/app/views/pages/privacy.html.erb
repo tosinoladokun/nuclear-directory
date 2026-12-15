@@ -3,7 +3,7 @@
   <link rel="canonical" href="<%= privacy_url %>">
   <meta name="description" content="What Nuclear Directory records: page views, searches, time on page and dead clicks, the country you're visiting from, and what you type into a correction. No accounts, no advertising trackers, one security cookie.">
 <% end %>
-<%= render layout: "pages/frame", locals: { current: :privacy, title: "Privacy", updated: "November 2026",
+<%= render layout: "pages/frame", locals: { current: :privacy, title: "Privacy", updated: "December 2026",
       summary: "Nuclear Directory has no accounts, no ads and no tracking cookies. We count visits to make the site better, using as little information as we can.",
       facts: [ { label: "Accounts", value: "None" }, { label: "Advertising", value: "None" },
                { label: "Cookies", value: "One, to protect forms", wide: true }, { label: "Analytics", value: "PostHog, through this site", wide: true },
@@ -22,6 +22,7 @@
       <li>Searches and how many results they found</li>
       <li>Links you follow off the site (the domain only)</li>
       <li>Clicks on things that don't respond</li>
+      <li>Calls to our MCP server: the tool an AI agent used, how many records it found, the app's name and the words of a company search, with no IP address</li>
       <li>How fast pages load</li>
       <li>Which homepage version you saw (we're testing two) and what you clicked on it</li>
       <li>Your browser and device type</li>

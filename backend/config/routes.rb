@@ -32,6 +32,8 @@ Rails.application.routes.draw do
   get ":key.txt" => "index_now#key", as: :index_now_key, format: false, constraints: { key: /[a-zA-Z0-9-]{8,128}/ }
   # A public JSON summary for other sites (#193). GET only.
   get "api/snapshot.json" => "api/snapshots#show", as: :api_snapshot, format: false, defaults: { format: :json }
+  # The MCP server for AI agents (#1058): POST only; GET and DELETE answer 405 from the transport.
+  match "mcp" => "mcp#handle", via: %i[get post delete], format: false
   # Data Quality's matching actions (#548): token only, 404 without one configured.
   # Autopilot alerts with their owner session, for the Mac poller (#811).
   get "api/autopilot/alerts" => "api/autopilot/alerts#index", defaults: { format: :json }, as: :api_autopilot_alerts

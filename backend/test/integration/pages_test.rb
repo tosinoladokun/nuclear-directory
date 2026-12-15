@@ -12,7 +12,8 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "section[aria-labelledby=counts] p", /We use PostHog to see how the site is used\. We record:/
     # Everything analytics records, one item each (Tosin's shorter list, 27 Nov).
     assert_equal [ "Pages viewed and how long they stay open", "Searches and how many results they found", "Links you follow off the site (the domain only)",
-      "Clicks on things that don't respond", "How fast pages load",
+      "Clicks on things that don't respond",
+      "Calls to our MCP server: the tool an AI agent used, how many records it found, the app's name and the words of a company search, with no IP address", "How fast pages load",
       "Which homepage version you saw (we're testing two) and what you clicked on it",
       "Your browser and device type",
       "Your country, from your IP address, which also counts unique visitors and picks your homepage version, and isn't stored (IP Geolocation by DB-IP, CC BY 4.0)" ], css_select("section[aria-labelledby=counts] ul > li").map { |item| item.text.strip }
@@ -24,7 +25,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "section[aria-labelledby=counts] li a[href='https://creativecommons.org/licenses/by/4.0/']", "CC BY 4.0"
     assert_select ".nd-glance", /Recordings.*None/m
     assert_select ".nd-glance", /through this site/ # the scripts go through this site (the facts card says so)
-    assert_select ".nd-info__updated", /Last updated November 2026/ # the Analytics section was rewritten (27 Nov)
+    assert_select ".nd-info__updated", /Last updated December 2026/ # the MCP server's line (#1058)
     assert_no_match(/set to discard IP addresses/, response.body)
   end
 
@@ -86,6 +87,9 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "main a[href=?]", "https://raw.githubusercontent.com/tosinoladokun/nuclear-directory-data/v2026.11/companies.csv"
     assert_select "main a[href^='https://raw.githubusercontent.com/'][href*='/main/']", count: 0
 
+    assert_select "section[aria-labelledby=agents] p", "http://www.example.com/mcp"
+    assert_select "section[aria-labelledby=agents] a[href='https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/mcp.md']", "setup guide"
+
     get sitemap_path
     assert_includes response.body, data_url
     get about_path
@@ -146,7 +150,7 @@ class PagesTest < ActionDispatch::IntegrationTest
   end
 
   test "the info pages are one About set: a menu, a plain summary, glance facts, short sections and a last-updated line (#660)" do
-    { about_path => %w[what built data who contact], data_path => %w[what download schema licence cite],
+    { about_path => %w[what built data who contact], data_path => %w[what download schema agents licence cite],
       privacy_path => %w[collect counts cookie corrections errors hosting contact], bot_path => %w[identity behaviour blocking contact],
       disclaimer_path => %w[sources currency advice endorsement mistakes] }.each do |path, sections|
       get path
@@ -156,7 +160,7 @@ class PagesTest < ActionDispatch::IntegrationTest
       assert_select "strong", text: "In short:", count: 0
       assert_select ".nd-glance dt", minimum: 3
       assert_equal sections, css_select("section h2").map { |h| h["id"] }, path
-      assert_select ".nd-info__updated", path == privacy_path ? /Last updated November 2026/ : /Last updated October 2026/
+      assert_select ".nd-info__updated", path == privacy_path ? /Last updated December 2026/ : /Last updated October 2026/
     end
 
     get privacy_path
@@ -323,6 +327,8 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "https://doi.org/#{StructuredDataHelper::DATASET_DOI}"
     assert_includes response.body, updates_feed_url
     assert_includes response.body, robots_url
+    assert_includes response.body, "[MCP server](http://www.example.com/mcp)"
+    assert_includes response.body, "search_companies, get_company, list_facilities, get_facility, and get_summary."
     assert_match "For the data as a whole, cite the dataset", response.body
 
     get "/about"
