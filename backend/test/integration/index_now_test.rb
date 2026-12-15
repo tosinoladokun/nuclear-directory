@@ -60,6 +60,24 @@ class IndexNowTest < ActionDispatch::IntegrationTest
     assert_nil Rails.cache.read(IndexNow::PENDING)
   end
 
+  test "a new PAGES (a title or description template changed) sends every page once, then nothing" do
+    IndexNow.note_changes(map, host: "nuclear-directory.org")
+    IndexNow.flush(host: "nuclear-directory.org")
+    # As the cache was before this template change: the same stamps under an earlier PAGES.
+    Rails.cache.write(IndexNow::SENT, Rails.cache.read(IndexNow::SENT).transform_values { |ids| ids.transform_values { |stamp| stamp.sub(IndexNow::PAGES, "before") } })
+
+    travel 11.minutes do
+      IndexNow.note_changes(map, host: "nuclear-directory.org")
+      assert IndexNow.flush(host: "nuclear-directory.org")
+    end
+    urls = @sent.last.last["urlList"]
+    assert_includes urls, "https://nuclear-directory.org/companies/ping-co"
+    assert_includes urls, "https://nuclear-directory.org/companies/quiet-co"
+
+    IndexNow.note_changes(map, host: "nuclear-directory.org")
+    assert_nil Rails.cache.read(IndexNow::PENDING), "once only"
+  end
+
   test "off without a key; the key file is served only for the key" do
     get "/#{KEY}.txt"
     assert_response :success
