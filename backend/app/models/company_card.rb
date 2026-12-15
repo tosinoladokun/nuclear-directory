@@ -3,12 +3,15 @@
 # first by source and Tosin can pick another. Create writes the picked and
 # corrected values and closes the rest; No closes everything.
 class CompanyCard
-  TEXT_FIELDS = %w[name website description short_description hq legal_name ticker].freeze
+  # Every company fact a claim can carry has a row here, so none is written without a pick.
+  TEXT_FIELDS = %w[name website description short_description hq legal_name ticker founded_year country_code short_name status sec_cik eia_utility_id].freeze
   # Shown even when no claim states them.
   ALWAYS = %w[name website description hq].freeze
   LABELS = { "name" => "Name", "website" => "Website", "description" => "Description",
     "short_description" => "Short description", "hq" => "HQ", "legal_name" => "Legal name",
-    "ticker" => "Ticker", "role" => "Roles", "technology" => "Technology" }.freeze
+    "ticker" => "Ticker", "founded_year" => "Founded", "country_code" => "Country", "short_name" => "Short name",
+    "status" => "Status", "sec_cik" => "SEC CIK", "eia_utility_id" => "EIA utility ID",
+    "role" => "Roles", "technology" => "Technology" }.freeze
   # A row's field => the payload and record keys that hold it.
   KEYS = { "hq" => %w[hq_city hq_state], "ticker" => %w[exchange ticker] }.freeze
   # Payload keys that say which company a claim is about, not a fact to pick.
@@ -86,7 +89,8 @@ class CompanyCard
   # What the page showed, so a decision on a card that changed since does nothing.
   def fingerprint
     # Held claims too (No closes them), and the checker's and Data Quality's words, which change what is picked.
-    Digest::SHA256.hexdigest([ @all.map { |c| [ c.id, c.status, c.payload, c.quote, c.dq_recommendation, c.dq_reason, c.ai_recommendation, c.ai_reason ] },
+    # Which are ready to write: a page read again can hold back a field that was shown.
+    Digest::SHA256.hexdigest([ claims.map(&:id), @all.map { |c| [ c.id, c.status, c.payload, c.quote, c.dq_recommendation, c.dq_reason, c.ai_recommendation, c.ai_reason ] },
       TEXT_FIELDS.flat_map { |field| keys(field).map { |key| company[key] } } ].to_json)
   end
 
@@ -101,7 +105,7 @@ class CompanyCard
   def create(by:, picks: {}, edits: {}, dropped: [])
     values = rows.reject(&:multiple?).to_h { |row| [ row.field, final_value(row, picks[row.field], edits[row.field]) ] }
     TEXT_FIELDS.each { |field| values[field] = edits[field].to_s.squish if !values.key?(field) && edits[field].present? }
-    problem = typed_problem("hq", edits["hq"]) || typed_problem("ticker", edits["ticker"])
+    problem = TYPED.keys.filter_map { |field| typed_problem(field, edits[field]) }.first
     problem ||= "give the company a name" if values["name"].blank?
     return Outcome.new([ problem ]) if problem
 
@@ -125,7 +129,10 @@ class CompanyCard
       return payload.values_at("exchange", "ticker").compact_blank.join(": ") if field == "ticker" && payload["ticker"].present?
       return if field == "ticker"
 
-      payload[field].to_s.squish.presence
+      value = payload[field].to_s.squish.presence
+      return @directory.normalize_cik(value).to_s.presence if field == "sec_cik" && value
+
+      value
     end
 
     def record_value(field) = stated(company.attributes, field)
@@ -158,7 +165,8 @@ class CompanyCard
 
     def text_row(field)
       choices = field == "name" ? name_choices : claimed_choices(field)
-      choices = [ Choice.new(key: "record", value: record_value(field), claims: []) ] if choices.empty? && record_value(field)
+      # Every record has a status, so it is a row only when a claim states one.
+      choices = [ Choice.new(key: "record", value: record_value(field), claims: []) ] if choices.empty? && record_value(field) && field != "status"
       return if choices.empty? && !ALWAYS.include?(field)
 
       first = choices.first
@@ -223,7 +231,11 @@ class CompanyCard
     # Only what he typed is held to the format; a source may state just a city.
     TYPED = {
       "hq" => [ /\A[^,]+, [A-Z]{2}\z/, "write the HQ as “City, ST”" ],
-      "ticker" => [ /\A[^:]+: [A-Z0-9.\-]+\z/, "write the ticker as “EXCHANGE: TICKER”" ]
+      "ticker" => [ /\A[^:]+: [A-Z0-9.\-]+\z/, "write the ticker as “EXCHANGE: TICKER”" ],
+      "founded_year" => [ /\A(1[89]|20)\d\d\z/, "write the year founded as four digits" ],
+      "country_code" => [ /\A[A-Z]{2}\z/, "write the country as two capital letters, like US" ],
+      "sec_cik" => [ /\A\d{1,10}\z/, "write the SEC CIK as digits" ],
+      "eia_utility_id" => [ /\A\d+\z/, "write the EIA utility ID as digits" ]
     }.freeze
 
     def typed_problem(field, typed)
@@ -261,7 +273,8 @@ class CompanyCard
           []
         elsif claim.kind_organization?
           stale = TEXT_FIELDS.without("name").select { |field| claimed(claim, field) && normal(field, claimed(claim, field)) != normal(field, values[field]) }
-          strip = stale.flat_map { |field| keys(field) } & claim.payload.keys
+          # A website left out takes its domain with it.
+          strip = stale.flat_map { |field| field == "website" ? %w[website domain] : keys(field) } & claim.payload.keys
           # Nothing left that he picked: closed, except the claim that proposed the company.
           if strip.any? && (claim.payload.keys - strip - IDENTITY).empty? && claim != primary
             left_out << claim.id

@@ -320,6 +320,34 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_select "#inbox-item-#{field.id}", 1
   end
 
+  test "every fact a claim would write has its own row and one pick, never the last claim's" do
+    first = claim("https://spacenukes.test/facts", "company_pages", { "founded_year" => 2019, "country_code" => "US" })
+    later = claim("https://news.test/facts", "news", { "founded_year" => 2021 })
+    row = card.rows.find { |r| r.field == "founded_year" }
+    assert_equal %w[2019 2021], row.choices.map(&:value)
+    assert_includes card.rows.map(&:field), "country_code"
+    create
+    assert_nil flash[:alert]
+    assert_equal [ 2019, "US" ], [ @company.reload.founded_year, @company.country_code ]
+    assert_equal %w[merged rejected], [ first.reload.status, later.reload.status ]
+  end
+
+  test "a typed year or country that isn't one changes nothing" do
+    claim("https://spacenukes.test/facts", "company_pages", { "founded_year" => 2019 })
+    create edit: { founded_year: "last year" }
+    assert_match "four digits", flash[:alert]
+    assert_equal "pending", @company.reload.verification_status
+  end
+
+  test "a shown field that stops being ready makes the card stale" do
+    field = claim("https://field.test/page", "company_pages", { "description" => "Builds reactors", "field_of" => @news.id })
+    shown = card.fingerprint
+    field.source.update!(content_text: "something else", content_sha256: "new")
+    create_with(shown)
+    assert_match "changed since", flash[:alert]
+    assert_equal "pending", @company.reload.verification_status
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")
