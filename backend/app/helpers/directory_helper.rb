@@ -498,7 +498,9 @@ module DirectoryHelper
   # line about the directory that fits. A fact is never cut in half to make room, and nothing ends in "…". The closing
   # lines don't talk about sourcing (Tosin, #249).
   DESCRIPTION_MIN = 120
+  # The longest is for the shortest records ("ARC: Site." is 10 characters).
   CLOSINGS = [
+    "Free to read in Nuclear Directory, a reference to the companies, power plants and sites of the US nuclear industry.",
     "Free to read in Nuclear Directory, a reference to the companies and power plants of the US nuclear industry.",
     "Free to read in Nuclear Directory, a US nuclear industry reference.",
     "Free to read in Nuclear Directory."

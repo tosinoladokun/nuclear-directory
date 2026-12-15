@@ -111,6 +111,8 @@ class DirectoryHelperTest < ActionView::TestCase
     long = "An Exceptionally Long Nuclear Generating Station Name " * 4
     shapes = [ profile, profile(operators: []), profile(city: nil, state: nil), profile(name: long), profile(name: "NFS", status: nil,
       facility_type: nil, city: nil, state: nil, units: [], capacity_mw: nil, owners: [], operators: []),
+      profile(name: "ARC", status: nil, facility_type: "other", city: nil, state: nil, units: [], capacity_mw: nil, owners: [], operators: []),
+      profile(name: "A", status: nil, facility_type: "other", city: nil, state: nil, units: [], capacity_mw: nil, owners: [], operators: []),
       profile(owners: [ "A Very Long Utility Company Name Incorporated" ] * 3, operators: [ "An Exceptionally Long Operating Company Name, LLC" ] * 2) ]
     shapes.each do |shape|
       line = plant_description(shape)
