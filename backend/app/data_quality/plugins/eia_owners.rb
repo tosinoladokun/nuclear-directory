@@ -148,7 +148,9 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
   #   Match, which keeps one per fact and replaces a quote the file no longer
   #   has (Match#settle).
   def earlier_claims(source)
+    # Never a "dropped" item: it repeats an old claim to ask about its absence, and isn't a read of the row.
     source.candidates.where(kind: %w[organization facility_relationship], status: %w[new matched needs_review rejected])
+      .where("candidates.review_origin IS DISTINCT FROM 'dropped'")
   end
 
   def waiting_claim(attrs, earlier_claims)
