@@ -54,7 +54,9 @@ class CompanyCard
   def self.find(company_id)
     company = Organization.find_by(id: company_id, verification_status: "pending") or return
     claims = open_claims([ company.id ]).fetch(company.id, [])
-    new(company, claims) if claims.any?
+    # Unchecked field claims alone are no card: there is nothing on it to decide.
+    card = new(company, claims) if claims.any?
+    card if card&.claims&.any?
   end
 
   attr_reader :company, :claims, :held
@@ -64,6 +66,8 @@ class CompanyCard
     @directory = directory
     # A field claim is written only once checked against its own page (Review): until then it stays with Data Quality.
     @all = claims
+    # A field claim's quote is checked a slice of pages at a time, so no page's text stays in memory (1 Dec).
+    DataQuality::QuoteCheck.check_all(claims.select { |c| c.payload["field_of"].present? && c.status_matched? && c.ai_recommendation == "recommend_publish" })
     ready, held = claims.partition { |c| c.payload["field_of"].blank? || DataQuality::FieldEvidence.ready?(c, company.id) }
     @claims, @held = ready, held.size
   end
@@ -139,7 +143,8 @@ class CompanyCard
 
     def only_city_and_state
       @only_city_and_state ||= %w[hq_city hq_state].map do |key|
-        values = claims.select(&:kind_organization?).filter_map { |c| c.payload[key].to_s.squish.presence }.uniq(&:downcase)
+        # Never a doubted claim's: it would ride on a good claim's value, unshown.
+        values = claims.select { |c| c.kind_organization? && !doubt(c) }.filter_map { |c| c.payload[key].to_s.squish.presence }.uniq(&:downcase)
         values.first if values.one?
       end
     end

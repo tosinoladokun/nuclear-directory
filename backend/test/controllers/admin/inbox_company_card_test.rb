@@ -277,6 +277,35 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_equal [ nil, nil ], [ @company.reload.website, @company.domain ]
   end
 
+  test "a doubted claim's state isn't lent to a good claim's city" do
+    @news.update!(payload: @news.payload.except("hq_city", "hq_state"))
+    city = claim("https://spacenukes.test/city", "company_pages", { "hq_city" => "Austin" })
+    state = claim("https://news.test/state", "news", { "hq_state" => "TX" })
+    say_no(state)
+    row = card.rows.find { |r| r.field == "hq" }
+    assert_equal "Austin", row.choices.find { |c| c.key == row.picked }.value
+    create
+    assert_nil flash[:alert]
+    assert_equal [ "Austin", nil ], [ @company.reload.hq_city, @company.hq_state ]
+    assert_equal %w[merged rejected], [ city.reload.status, state.reload.status ]
+  end
+
+  test "a card whose only open claims are unchecked fields isn't there to decide" do
+    claim("https://late.test/field", "company_pages", { "description" => "Unchecked", "field_of" => @news.id }, ai_recommendation: nil)
+    [ @news, @site, @other, @role ].each { |c| c.update!(status: "rejected") }
+    assert_nil card
+    post admin_inbox_decide_company_path(@company.id, "yes"), params: { shown: "old" }
+    assert_redirected_to admin_inbox_path
+    assert_match "isn't waiting", flash[:alert]
+  end
+
+  test "deciding a card holds no page text for its field claims either" do
+    claim("https://field.test/page", "company_pages", { "description" => "Builds reactors", "field_of" => @news.id })
+    held = card.claims.map(&:source).select { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
+    assert_equal 1, card.claims.count { |c| c.payload["field_of"] }
+    assert_empty held.map(&:url)
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")
