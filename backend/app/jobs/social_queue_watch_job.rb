@@ -21,7 +21,7 @@ class SocialQueueWatchJob < ApplicationJob
     /\Atoday's slot for this platform is already taken/,
     /\Athe same item was posted or tried within the last [\w ]+/,
     /\Aa post about the same company was posted or tried today/,
-    /\Aits (?:item|news item|link|company) is no longer published/,
+    /\Aits (?:item|news item|link|company|dataset release) is no longer published/,
     /\Aits source page no longer answers(?: \(\d{3}\))?/,
     /\Aits checks no longer pass/,
     /\Aits text no longer passes/,

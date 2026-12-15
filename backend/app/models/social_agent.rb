@@ -157,7 +157,7 @@ module SocialAgent
 
     # Its fact still published at send time (it may have been taken off since the pick).
     unless still_published?(post.subject.reload)
-      return post.tap { |gone| gone.update!(status: "blocked", cost_usd: 0, reason: "its #{{ 'NewsItem' => 'news item', 'Relationship' => 'link' }.fetch(post.subject_type, 'company')} is no longer published") }
+      return post.tap { |gone| gone.update!(status: "blocked", cost_usd: 0, reason: "its #{{ 'NewsItem' => 'news item', 'Relationship' => 'link', 'DatasetRelease' => 'dataset release' }.fetch(post.subject_type, 'company')} is no longer published") }
     end
     sender = senders[post.platform] or return post.tap { |failed| failed.update!(status: "failed", reason: "#{post.platform} isn't connected") }
     # A graders-approved post goes out exactly as approved: the text verbatim when it carries its own URL, the approved card and native mentions,

@@ -736,4 +736,14 @@ class Api::SocialApprovedDraftsTest < ActionDispatch::IntegrationTest
     approve_release({ text: tagged, sha256: Digest::SHA256.hexdigest("#{tagged}\n\n#{release_link}") })
     assert_match(/hashtag/, response.parsed_body["errors"].join)
   end
+
+  test "a release taken back before its send blocks the post, saying the release isn't published, and the queue watch may name that (#950)" do
+    release = release!
+    approve_release
+    assert_response :created, response.parsed_body.inspect
+    release.update!(status: "failed")
+    post = SocialAgent.send_post(SocialPost.last)
+    assert_equal [ "blocked", "its dataset release is no longer published" ], [ post.status, post.reason ]
+    assert_equal post.reason, SocialQueueWatchJob.safe(post.reason)
+  end
 end
