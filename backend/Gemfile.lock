@@ -169,6 +169,8 @@ GEM
     marcel (1.2.1)
     matrix (0.4.3)
     maxmind-db (1.5.0)
+    mcp (1.13.1)
+      json_schemer (>= 2.4)
     mini_magick (5.4.0)
       logger
     mini_mime (1.1.5)
@@ -410,6 +412,7 @@ DEPENDENCIES
   jbuilder
   json_schemer (~> 2.4)
   maxmind-db (~> 1.2)
+  mcp (~> 1.13)
   pg (~> 1.1)
   posthog-ruby (~> 3.0)
   propshaft

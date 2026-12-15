@@ -18,7 +18,7 @@
 # Page views come from the browser snippet (app/javascript/analytics.js),
 # configured in the same cookieless way.
 module Analytics
-  EVENTS = %w[search company_viewed power_plant_viewed correction_submitted].freeze
+  EVENTS = %w[search company_viewed power_plant_viewed correction_submitted mcp_tool_called].freeze
   # One id for everyone: events are counted, never tied to a visitor.
   DISTINCT_ID = "anonymous"
   ANONYMOUS = { "$process_person_profile" => false, "$geoip_disable" => true, "$ip" => nil }.freeze

@@ -83,3 +83,6 @@ gem "sentry-ruby", "~> 7.1"
 gem "sentry-rails", "~> 7.1"
 
 gem "maxmind-db", "~> 1.2"
+
+# The MCP server (#1058): the official SDK, its Streamable HTTP transport.
+gem "mcp", "~> 1.13"
