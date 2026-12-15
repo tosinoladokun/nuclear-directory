@@ -149,7 +149,7 @@ class CompanyCard
     def claimed_choices(field)
       by_value = claims.select { |c| c.kind_organization? && claimed(c, field) }.group_by { |c| normal(field, claimed(c, field)) }
       by_value.map do |value, list|
-        list = list.sort_by { |c| rank(c) }
+        list = list.sort_by { |c| shown_first(c) }
         Choice.new(key: Digest::SHA256.hexdigest(value).first(12), value: claimed(list.first, field), claims: list)
       end.sort_by { |choice| [ choice.claims.all? { |c| doubt(c) } ? 1 : 0, rank(choice.claim).first, -choice.claims.size,
         choice.claims.any? { |c| c.quote.to_s.include?("©") } ? 0 : 1, choice.claims.map(&:id).min ] }
@@ -161,7 +161,7 @@ class CompanyCard
       value = proposal ? proposal.payload["name"] : company.name
       backing = proposal ? [ proposal ] : claims.select { |c| c.kind_organization? && normal("name", c.payload["name"]) == normal("name", value) }
       # Shown with a quote that uses the name, where one does.
-      [ Choice.new(key: "name", value:, claims: backing.sort_by { |c| [ c.quote.to_s.downcase.include?(value.to_s.downcase) ? 0 : 1, rank(c) ] }) ]
+      [ Choice.new(key: "name", value:, claims: backing.sort_by { |c| [ doubt(c) ? 1 : 0, c.quote.to_s.downcase.include?(value.to_s.downcase) ? 0 : 1, rank(c) ] }) ]
     end
 
     # A filing first, then the company's own site, then news and the rest.
@@ -171,8 +171,10 @@ class CompanyCard
       elsif source.source_kind == "company_pages" || own_hosts.include?(host(source.url)) then 1
       else 2
       end
-      [ tier, claim.dq_recommendation == "reject" ? 1 : 0, claim.id ]
+      [ tier, claim.id ]
     end
+
+    def shown_first(claim) = [ doubt(claim) ? 1 : 0, rank(claim) ]
 
     def own_hosts
       @own_hosts ||= [ company.website, *claims.map { |c| c.payload["website"] } ].filter_map { |url| host(url) }.to_set
@@ -184,7 +186,7 @@ class CompanyCard
       grouped = claims.select { |c| c.kind == "organization_#{field}" }.group_by { |c| c.payload[field].to_s }.except("")
       return if grouped.empty?
 
-      choices = grouped.map { |value, list| Choice.new(key: value, value:, claims: list.sort_by { |c| rank(c) }) }
+      choices = grouped.map { |value, list| Choice.new(key: value, value:, claims: list.sort_by { |c| shown_first(c) }) }
       Row.new(field:, choices:, picked: nil)
     end
 
@@ -205,11 +207,32 @@ class CompanyCard
       "write the HQ as “City, ST”" unless value.match?(/\A[^,]+, [A-Z]{2}\z/)
     end
 
-    # Each claim on the card: written with what was picked, or closed. Returns the errors.
+    # The doubted claims that are still needed: for a value being written that no undoubted claim states. Its doubt
+    # is on the card, since a choice shows an undoubted claim whenever it has one.
+    def doubted_but_needed(values, dropped)
+      rows.flat_map do |row|
+        written = row.choices.select do |choice|
+          next dropped.exclude?("#{row.field}:#{choice.key}") if row.multiple?
+
+          normal(row.field, choice.value) == normal(row.field, values[row.field])
+        end
+        written.product(keys(row.field)).filter_map do |choice, key|
+          backers = choice.claims.select { |claim| claim.payload[key].present? }
+          backers.first if backers.all? { |claim| doubt(claim) }
+        end
+      end
+    end
+
+    # Each claim on the card: written with what was picked, or closed. Returns the errors. A doubted claim is
+    # published only when it's the card's own or still needed, so Create never publishes the rest's quotes and names.
     def decide_claims(values, dropped, by:)
       left_out = []
+      needed = doubted_but_needed(values, dropped)
       errors = claims.flat_map do |claim|
-        if claim.kind_organization?
+        if doubt(claim) && claim != primary && needed.exclude?(claim)
+          left_out << claim.id
+          []
+        elsif claim.kind_organization?
           stale = TEXT_FIELDS.without("name").select { |field| claimed(claim, field) && normal(field, claimed(claim, field)) != normal(field, values[field]) }
           strip = stale.flat_map { |field| keys(field) } & claim.payload.keys
           # Nothing left that he picked: closed, except the claim that proposed the company.

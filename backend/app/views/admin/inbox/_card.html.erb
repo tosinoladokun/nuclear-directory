@@ -13,7 +13,8 @@
   <% if (named = proposed_name_claim(entry)) %>
     <p class="type-small text-ink-muted m-0" id="proposed-name-<%= named.id %>">Found as <%= named.payload[DataQuality::DirectoryClient::REPLACES] %>, which stays as another name for it.</p>
   <% end %>
-  <% alias_only_names(entry).each do |claim| %>
+  <%# A name from a doubted claim is left out by Create, so it isn't promised here. %>
+  <% alias_only_names(entry).reject { |claim| claim != card.primary && card.doubt(claim) }.each do |claim| %>
     <p class="type-small text-ink-muted m-0" id="alias-name-<%= claim.id %>">Adds “<%= claim.payload["name"] %>” as another name for it.</p>
   <% end %>
   <% if card.primary.dq_recommendation == "reject" %>
@@ -22,9 +23,11 @@
   <%= form_with url: admin_inbox_decide_company_path(card.company.id, "yes"), id: form_id do %>
     <%= hidden_field_tag :shown, card.fingerprint, id: nil %>
     <dl class="nd-facts">
+      <%# A boxed row has a radio per value; it and a row of several values are set off by a rule, one between two. %>
+      <% boxes = card.rows.map { |row| !row.multiple? && (row.split? || (row.choices.any? && row.picked.nil?)) } %>
+      <% rules = card.rows.zip(boxes).map { |row, boxed| boxed || row.choices.size > 1 } %>
       <% card.rows.each_with_index do |row, index| %>
-        <% boxed = !row.multiple? && (row.split? || (row.choices.any? && row.picked.nil?)) %>
-        <% ruled = boxed || row.choices.size > 1 %>
+        <% boxed, ruled = boxes[index], rules[index] %>
         <% if ruled && index.positive? %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
         <% if row.multiple? %>
           <% row.choices.each_with_index do |choice, n| %>
@@ -84,7 +87,7 @@
           </dd>
           <dd><% if choice&.claim %><%= render "admin/inbox/card_evidence", claim: choice.claim, value: choice.value, more: choice.claims.size - 1 %><% end %></dd>
         <% end %>
-        <% if ruled && index < card.rows.size - 1 %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
+        <% if ruled && index < card.rows.size - 1 && !rules[index + 1] %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
       <% end %>
     </dl>
   <% end %>

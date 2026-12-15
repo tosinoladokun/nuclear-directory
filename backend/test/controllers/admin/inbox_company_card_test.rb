@@ -115,6 +115,56 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_nil @company.reload.website
   end
 
+  def say_no(claim, reason = "Wrong company") = claim.update_columns(dq_recommendation: "reject", dq_reason: reason, dq_payload_sha256: "x")
+
+  test "Create publishes no claim Data Quality said no to, or the checker contradicted, when others back the value" do
+    same = claim("https://same.test/page", "news", { "website" => "https://spacenukes.test", "aliases" => [ "Wrong Alias" ] })
+    contradicted = claim("https://else.test/page", "news", { "legal_name" => "Space Nuclear Power Corp." })
+    contradicted.update_columns(ai_recommendation: "needs_review", ai_reason: "#{DataQuality::Verifiers::Agent::CONTRADICTS}: another firm")
+    assert DataQuality::Review.contradicted?(contradicted.reload)
+    say_no(same)
+    create
+    assert_nil flash[:alert]
+    assert_equal [ "rejected", CompanyCard::LEFT_OUT ], [ same.reload.status, same.notes ]
+    assert_equal "rejected", contradicted.reload.status
+    assert_equal "merged", @site.reload.status
+    assert_equal "https://spacenukes.test", @company.reload.website
+    assert_not_includes @company.aliases.to_a, "Wrong Alias"
+  end
+
+  test "a doubted claim that alone backs a value he picked is written, having been shown with its doubt" do
+    say_no(@other, "Looks like a list")
+    spelling = card.rows.find { |row| row.field == "legal_name" }.choices.find { |choice| choice.value == "SpaceNukes Inc" }.key
+    get admin_inbox_path
+    assert_select "li.nd-co", /Data Quality says no: Looks like a list/
+    create pick: { legal_name: spelling }
+    assert_nil flash[:alert]
+    assert_equal "merged", @other.reload.status
+    assert_equal "SpaceNukes Inc", @company.reload.legal_name
+  end
+
+  test "a doubted claim ranked first doesn't unpick a value a good page also states" do
+    filing = claim("https://www.sec.gov/filing", "sec_edgar", { "legal_name" => "Space Nuclear Power Corp." })
+    say_no(filing)
+    row = card.rows.find { |r| r.field == "legal_name" }
+    choice = row.choices.find { |c| c.value == "Space Nuclear Power Corp." }
+    assert_equal @site, choice.claim, "the quote shown is the undoubted one"
+    assert_equal choice.key, row.picked
+  end
+
+  test "two ruled rows next to each other have one rule between them" do
+    [ "card_role_two", "card_tech", "card_tech_two" ].each do |key|
+      field = key.include?("tech") ? "technology" : "role"
+      model = field == "role" ? Role : Technology
+      join = "Organization#{field.classify}".constantize.create!(organization: @company, field.to_sym => model.create!(key:, name: key.humanize), verification_status: "pending")
+      Candidate.create!(source: page("https://spacenukes.test/#{key}", "company_pages"), crawl_run: @run, kind: "organization_#{field}",
+        payload: { "organization" => { "name" => "SpaceNukes" }, field => key }, quote: "We supply fuel.", status: "matched", subject: join, ai_recommendation: "recommend_publish", ai_source_sha256: "sha")
+    end
+    get admin_inbox_path
+    assert_select "li.nd-co .nd-facts__gap", minimum: 1
+    assert_select "li.nd-co .nd-facts__gap + .nd-facts__gap", 0
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")
