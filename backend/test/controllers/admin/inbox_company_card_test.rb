@@ -82,6 +82,10 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     post admin_inbox_decide_company_path(@company.id, "no"), params: { shown: card.fingerprint }
     assert_nil flash[:alert]
     assert_equal %w[rejected rejected rejected rejected], [ @news, @site, @other, @role ].map { |c| c.reload.status }
+    # The pending record it proposed is retired with them, so there's no Undo: the same as a No on a row.
+    assert_equal "rejected", @company.reload.verification_status
+    assert_nil flash[:undo]
+    assert_equal "Said no. It's kept in Leads.", flash[:notice]
     get admin_inbox_path
     assert_select "li.nd-co", 0
   end
