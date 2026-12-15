@@ -83,6 +83,23 @@ class DirectoryHelperTest < ActionView::TestCase
     assert_match "Operated by An Exceptionally Long Operating Company Name, LLC", line, "the operator outlasts the owners"
     assert_no_match "MW", line
   end
+  test "owners whose stated shares don't cover the plant are co-owners, never \"Owned by\" (DQ, #1067)" do
+    owns = Struct.new(:organization, :ownership_pct, :relationship_type, :started_on)
+    with = ->(*shares) do
+      names = shares.each_index.map { |i| "Owner #{i}" }
+      plant = profile(owners: names, operators: [])
+      plant.define_singleton_method(:links) { shares.zip(names).map { |share, name| owns.new(name, share, "owns", nil) } }
+      plant_description(plant)
+    end
+
+    assert_match "Co-owned by Owner 0.", with.call(44)
+    assert_match "Co-owned by Owner 0 and Owner 1.", with.call(BigDecimal("66.67"), 20)
+    assert_no_match "Co-owned", with.call(100)
+    assert_no_match "Co-owned", with.call(50, BigDecimal("49.5")), "99% and over is the whole plant, rounding aside"
+    assert_no_match "Co-owned", with.call(nil), "no share stated: nothing claimed"
+    assert_no_match "Co-owned", with.call(44, nil)
+  end
+
   test "a plant under construction reads type first, never \"Under construction fusion plant\"" do
     sparc = profile(name: "SPARC", status: "under_construction", facility_type: "fusion_facility", city: "Devens", state: "MA", units: [],
       capacity_mw: nil, owners: [], operators: [])

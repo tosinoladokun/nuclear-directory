@@ -586,6 +586,14 @@ module DirectoryHelper
     fallback_head(profile) || "#{profile.name}, a company in the US nuclear industry."
   end
 
+  # The named owners hold only part of the plant: every one states a share and they total under 99% (South Texas Project:
+  # Constellation, 44%). "Owned by" would read as sole ownership (DQ, #1067). With a share unstated, nothing is claimed.
+  def part_owned?(profile)
+    shares = profile.links.select { |link| link.relationship_type == "owns" && (link.started_on.nil? || link.started_on <= Date.current) }
+      .group_by(&:organization).values.map { |own| (stated = own.map(&:ownership_pct).uniq).size == 1 ? stated.first : nil }
+    shares.any? && shares.all? && shares.sum < 99
+  end
+
   # A plant's description: what it is, where and how big, who owns and operates it, then how many deals. A long list of
   # owners becomes "<first> and <n> others"; the units and capacity, then owners, give way before anything is cut.
   #   "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 4 operating units, 4,536 MWe.
@@ -596,8 +604,9 @@ module DirectoryHelper
     operators = profile.current_companies_for("operates").map(&:name)
     # Lists as the site writes them, without a serial comma ("A, B and C").
     listed = ->(names) { names.to_sentence(last_word_connector: " and ") }
+    owned_by = part_owned?(profile) ? "Co-owned by" : "Owned by"
     run_by = lambda do |owned|
-      text = [ (owned && "Owned by #{owned}"), (operators.any? && "operated by #{listed.call(operators)}") ].select(&:itself).join("; ").upcase_first.presence
+      text = [ (owned && "#{owned_by} #{owned}"), (operators.any? && "operated by #{listed.call(operators)}") ].select(&:itself).join("; ").upcase_first.presence
       text && (text.end_with?(".") ? text : "#{text}.")
     end
     few_owners = owners.many? ? "#{owners.first} and #{pluralize(owners.size - 1, 'other')}" : owners.first

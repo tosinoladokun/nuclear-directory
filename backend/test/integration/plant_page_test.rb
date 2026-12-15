@@ -485,7 +485,7 @@ class PlantPageTest < ActionDispatch::IntegrationTest
       assert_select ".nd-crow__more p", /Starts /
     end
     # The one-line summary doesn't state a scheduled link as current (#246).
-    line = "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 2 units, 2,228 MWe. Owned by Georgia Power."
+    line = "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 2 units, 2,228 MWe. Co-owned by Georgia Power."
     assert_select "meta[property='og:description'][content^=?]", line
     assert_select "meta[property='og:description'][content^=?]", line
     assert_select "meta[name='description'][content^=?]", "Plant Vogtle: Operating power plant in Waynesboro, Georgia."
@@ -514,7 +514,7 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     get plant_path(slug: "plant-vogtle")
 
     assert_select "meta[property='og:title'][content='Plant Vogtle']"
-    line = "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 2 units, 2,228 MWe. Owned by Georgia Power; operated by Southern Nuclear."
+    line = "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 2 units, 2,228 MWe. Co-owned by Georgia Power; operated by Southern Nuclear."
     assert_select "meta[property='og:description'][content^=?]", line
     assert_select "meta[property='og:description'][content^=?]", line
     assert_select "meta[name='description'][content^=?]", "Plant Vogtle: Operating power plant in Waynesboro, Georgia." # search results: the lead, then counts
