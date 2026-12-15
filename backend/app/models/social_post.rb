@@ -6,8 +6,8 @@ class SocialPost < ApplicationRecord
   # queued: handed to the publisher, going out at posted_at; cancelled: taken back by the switch before then.
   STATUSES = %w[drafted sending queued posted unknown cancelled blocked failed].freeze
   SENT = %w[sending queued posted unknown].freeze
-  # A post's subject: a news item (a deal or fact) or a newly added company.
-  SUBJECT_TYPES = %w[NewsItem Organization Relationship].freeze
+  # A post's subject: a news item (a deal or fact), a newly added company, or a monthly dataset release (#950).
+  SUBJECT_TYPES = %w[NewsItem Organization Relationship DatasetRelease].freeze
   # No fact or company again within this, on any platform (the cross-platform cooldown).
   COOLDOWN = 14.days
 

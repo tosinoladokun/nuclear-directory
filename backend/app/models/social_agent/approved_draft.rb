@@ -1,4 +1,5 @@
-# A text the graders approved (#896), turned into a drafted SocialPost for Admin > Posts. It checks what a person can't be trusted to retype
+# A text the graders approved (#896), turned into a drafted SocialPost for Admin > Posts. It is about a published company (slug), or a
+# published dataset release (slug "dataset-v2026-12", linking our /data page, #950). It checks what a person can't be trusted to retype
 # (the hash, our page's own tracked link, the platform's limits, the one-send and cooldown rules) and refuses on any of those; the agent's
 # content checks run too, and what they find about the company page's own words (a number or name the page doesn't carry, a qualifier) is
 # returned as warnings, because the graders checked a hand-approved text against its primary sources. It never sends.
@@ -9,6 +10,7 @@ class SocialAgent::ApprovedDraft
     end
   end
   GRADERS = %w[GTM Founder DQ].freeze
+  RELEASE_SLUG = /\Adataset-v(\d{4})-(\d{2})\z/
   # What stays a refusal whatever the page says: the text's own shape. A test feeds each shape to the real checks, so a reworded check
   # can't quietly become a warning (Infra).
   HARD = /own link|hashtag|emoji|too long|empty or a placeholder/
@@ -18,10 +20,11 @@ class SocialAgent::ApprovedDraft
   X_URL_WEIGHT = 23
   OPENER_RECENT = 5
 
-  # The text's own hard problems (shape only), for the creation check and again at send (SocialAgent.recheck).
-  def self.hard_problems(text, platform)
+  # The text's own hard problems (shape only), for the creation check and again at send (SocialAgent.recheck). exact: the prose of an exact
+  # X text, our URL taken out; its length is x_weight's to check, on the whole text, so "too long" (which reserves a URL again) doesn't apply.
+  def self.hard_problems(text, platform, exact: false)
     item = SocialAgent::Item.new(subject: nil, kind: "spotlight", facts: {}, source_url: nil, source_quote: nil, path: nil, organization_ids: [])
-    SocialAgent::Check.problems(text, item, platform:).grep(HARD)
+    SocialAgent::Check.problems(text, item, platform:).grep(HARD).reject { |problem| exact && problem.match?(/too long/) }
   end
 
   # X's weight: each of our URLs counts 23, every other character 1 (ASCII text; GTM's weighted_length rule).
@@ -52,11 +55,12 @@ class SocialAgent::ApprovedDraft
     named = @graders.map { |name| name.to_s.strip.downcase }
     err.("graders", "graders must name GTM, Founder and DQ (all three passed it)") unless GRADERS.all? { |name| named.include?(name.downcase) }
     send_on = parse_send_on(err)
-    company = Organization.published.find_by(slug: @slug)
-    err.("company", "no published company #{@slug.inspect}") unless company
+    subject = find_subject(err)
     return result(nil, errors, []) if errors.any?
 
-    expected = "#{SocialAgent::SITE}/companies/#{company.slug}?utm_source=#{@platform}&utm_medium=social&utm_campaign=#{company.slug}"
+    release = subject.is_a?(DatasetRelease)
+    path = release ? "/data" : "/companies/#{subject.slug}"
+    expected = "#{SocialAgent::SITE}#{path}?utm_source=#{@platform}&utm_medium=social&utm_campaign=#{subject.slug}"
     err.("link", "the link must be #{expected}") unless @link == expected
     # X may carry our own company URL inside the text (then a handle after it): the text is stored and SENT VERBATIM, and its hash is the text's own.
     exact = @platform == "x" && @text.scan(%r{https?://\S+}i) == [ @link ]
@@ -69,8 +73,8 @@ class SocialAgent::ApprovedDraft
     err.("opener_repeat", "that opener pattern was used in the last #{OPENER_RECENT} posts on #{@platform}") if @opener && opener_recent(@opener)
     # Data Quality's recorded PASS of exactly this hash (POST /api/dq/social_approvals): "graders: DQ" is a fact on file, not the caller's word.
     err.("dq_approval", "Data Quality has not recorded a PASS for this exact sha256 (POST /api/dq/social_approvals)") unless ::SocialApproval.exists?(platform: @platform, slug: @slug, sha256: @sha)
-    used_by_another(company, send_on).each { |code, message| err.(code, message) }
-    problems = problems_for(company, exact)
+    used_by_another(subject, send_on).each { |code, message| err.(code, message) }
+    problems = release ? release_problems(exact) : problems_for(subject, exact)
     hard, warnings = problems.partition { |problem| problem.match?(HARD) }
     hard.each { |problem| err.("hard_check", problem) }
     return result(nil, errors, warnings) if errors.any?
@@ -81,13 +85,13 @@ class SocialAgent::ApprovedDraft
     again = []
     SocialChannel.transaction do
       SocialChannel.for(@platform).lock!
-      again = used_by_another(company, send_on)
+      again = used_by_another(subject, send_on)
       # The opener rule is read again under the lock too: two overlapping submissions with the same opener can't both pass (Copilot).
       again << [ "opener_repeat", "that opener pattern was used in the last #{OPENER_RECENT} posts on #{@platform}" ] if @opener && opener_recent(@opener)
       next if again.any?
 
-      post = SocialPost.create!(platform: @platform, status: "drafted", subject: company, text: @text, link: @link, source_url: @source_url.presence || company.website,
-        organization_ids: [ company.id ], reason: "#{SocialPost::GRADED} #{@graders.join(', ')}", send_on:, warnings: warnings.presence&.join("\n"), approved_sha256: @sha, exact_text: exact, card:, annotations:, content_payload_sha256: @content_sha, opener_pattern_id: @opener, created_at: @now)
+      post = SocialPost.create!(platform: @platform, status: "drafted", subject:, text: @text, link: @link, source_url: @source_url.presence || (subject.website unless release),
+        organization_ids: release ? [] : [ subject.id ], reason: "#{SocialPost::GRADED} #{@graders.join(', ')}", send_on:, warnings: warnings.presence&.join("\n"), approved_sha256: @sha, exact_text: exact, card:, annotations:, content_payload_sha256: @content_sha, opener_pattern_id: @opener, created_at: @now)
     end
     return result(nil, again, warnings) if again.any?
 
@@ -155,6 +159,23 @@ class SocialAgent::ApprovedDraft
   private
     def result(post, errors, warnings) = Result.new(post:, errors: errors.map(&:last).uniq, warnings:, codes: errors.map(&:first).uniq)
 
+    def find_subject(err)
+      if (year, month = @slug.match(RELEASE_SLUG)&.captures)
+        version = "#{year}.#{month}"
+        DatasetRelease.find_by(version:, status: "published") || err.("company", "no published dataset release #{version}") && nil
+      else
+        Organization.published.find_by(slug: @slug) || err.("company", "no published company #{@slug.inspect}") && nil
+      end
+    end
+
+    # A release has no page of facts to read the text against, so only what a send would refuse, and a sensitive word as a warning.
+    def release_problems(exact)
+      prose = exact ? self.class.exact_prose(@text, @link) : @text
+      found = self.class.hard_problems(prose, @platform, exact:)
+      topic = SocialAgent::Rules.sensitive(prose)
+      topic ? found + [ "it touches a sensitive topic (#{topic.downcase})" ] : found
+    end
+
     def parse_send_on(err)
       return if @send_on.blank?
 
@@ -168,21 +189,21 @@ class SocialAgent::ApprovedDraft
       nil
     end
 
-    # One send ever per company and platform; one approved row per platform per day; and 14 days between a company's posts on a platform
+    # One send ever per company (or release) and platform; one approved row per platform per day; and 14 days between a company's posts on a platform
     # counted around the day this one goes out (a row waiting for its day counts on that day, not on the day it was loaded).
-    def used_by_another(company, send_on)
-      sent = SocialPost.where(subject: company, platform: @platform, status: SocialPost::SENT)
-      return [ [ "already_sent", "this platform already sent a post about #{company.name} (one send per company and platform)" ] ] if sent.exists?
+    def used_by_another(subject, send_on)
+      sent = SocialPost.where(subject:, platform: @platform, status: SocialPost::SENT)
+      return [ [ "already_sent", "this platform already sent a post about #{subject.name} (one send per company and platform)" ] ] if sent.exists?
 
       target = send_on || @now.in_time_zone(SocialAgent::ZONE).to_date
       found = []
       if send_on && SocialPost.waiting.where(platform: @platform, send_on:).exists?
         found << [ "send_on_taken", "an approved post for #{@platform} is already queued for #{send_on} (one per platform per day)" ]
       end
-      near = SocialPost.where(subject: company, platform: @platform).where.not(status: %w[cancelled blocked failed]).detect do |post|
+      near = SocialPost.where(subject:, platform: @platform).where.not(status: %w[cancelled blocked failed]).detect do |post|
         ((post.send_on || post.created_at.in_time_zone(SocialAgent::ZONE).to_date) - target).abs < SocialPost::COOLDOWN.in_days
       end
-      found << [ "cooldown", "a post about #{company.name} already exists on this platform (post #{near.id}, #{near.status}) within #{SocialPost::COOLDOWN.inspect} of #{target}" ] if near
+      found << [ "cooldown", "a post about #{subject.name} already exists on this platform (post #{near.id}, #{near.status}) within #{SocialPost::COOLDOWN.inspect} of #{target}" ] if near
       found
     end
 

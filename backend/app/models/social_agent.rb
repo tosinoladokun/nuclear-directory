@@ -24,6 +24,7 @@ module SocialAgent
   # Its fact still published at send time: a link also needs both companies published and to be in effect (Copilot).
   def self.still_published?(subject)
     return NewsItem.published.exists?(subject.id) if subject.is_a?(NewsItem)
+    return subject.published? if subject.is_a?(DatasetRelease)
     return subject.verification_status == "verified" unless subject.is_a?(Relationship)
 
     SocialAgent::Picker.current_links(Relationship.published.where(id: subject.id), Date.current).exists?
@@ -156,7 +157,7 @@ module SocialAgent
 
     # Its fact still published at send time (it may have been taken off since the pick).
     unless still_published?(post.subject.reload)
-      return post.tap { |gone| gone.update!(status: "blocked", cost_usd: 0, reason: "its #{{ 'NewsItem' => 'news item', 'Relationship' => 'link' }.fetch(post.subject_type, 'company')} is no longer published") }
+      return post.tap { |gone| gone.update!(status: "blocked", cost_usd: 0, reason: "its #{{ 'NewsItem' => 'news item', 'Relationship' => 'link', 'DatasetRelease' => 'dataset release' }.fetch(post.subject_type, 'company')} is no longer published") }
     end
     sender = senders[post.platform] or return post.tap { |failed| failed.update!(status: "failed", reason: "#{post.platform} isn't connected") }
     # A graders-approved post goes out exactly as approved: the text verbatim when it carries its own URL, the approved card and native mentions,
@@ -238,7 +239,7 @@ module SocialAgent
         return "its text no longer carries our link exactly once" unless text.scan(%r{https?://\S+}i) == [ post.link ]
         return "it is over X's weighted length now" if SocialAgent::ApprovedDraft.x_weight(text) > SocialAgent::ApprovedDraft::X_WEIGHT
       end
-      hard = SocialAgent::ApprovedDraft.hard_problems(post.exact_text ? SocialAgent::ApprovedDraft.exact_prose(text, post.link) : text, post.platform)
+      hard = SocialAgent::ApprovedDraft.hard_problems(post.exact_text ? SocialAgent::ApprovedDraft.exact_prose(text, post.link) : text, post.platform, exact: post.exact_text)
       return "its text no longer passes: #{hard.to_sentence}" if hard.any?
       return if post.source_url.blank?
 
