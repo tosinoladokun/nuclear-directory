@@ -457,7 +457,7 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
     assert_operator open.reload.crawl_run_id, :>, rejected.reload.crawl_run_id, "the open one is seen by this read"
   end
 
-  test "the nightly job closes the copies earlier nights added, keeping the first and anything a person touched" do
+  test "the nightly job closes the copies earlier nights added, keeping the one a person touched, else the first" do
     run!
     first = unit_claims.first
     # As in production: a unit the directory has no exact name for, so the claim is on no record.
@@ -469,8 +469,8 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
 
     DataQuality::Pipeline.run("eia_owners", plugin:, only: %w[crawl])
 
-    assert_equal %w[needs_review rejected needs_review], [ first, copy, reopened ].map { |c| c.reload.status }
-    assert_equal "Duplicate of claim #{first.id}: the same EIA-860 owner row, re-added by each daily crawl", copy.notes
+    assert_equal %w[rejected rejected needs_review], [ first, copy, reopened ].map { |c| c.reload.status }
+    assert_equal "Duplicate of claim #{reopened.id}: the same EIA-860 owner row, re-added by each daily crawl", copy.notes
   end
 
   test "a rejected row held back still counts as seen on its record, without touching its Undo stamp (DQ)" do
@@ -485,5 +485,41 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
     assert_equal Candidate.maximum(:crawl_run_id), calvert.crawl_run_id, "part of this read, so its owner isn't flagged as dropped"
     assert_equal before.except("crawl_run_id"), calvert.attributes.slice("updated_at", "quote")
     assert_operator calvert.crawl_run_id, :>, before["crawl_run_id"]
+  end
+
+  # A unit claim on no record, as in production, and copies of it from earlier nights.
+  def claim_and_copies(count)
+    run!
+    first = unit_claims.first
+    first.update_columns(subject_type: nil, subject_id: nil)
+    [ first, Array.new(count) { first.dup.tap(&:save!) } ]
+  end
+
+  def close!
+    source.update_columns(fetched_at: 2.days.ago)
+    DataQuality::Pipeline.run("eia_owners", plugin:, only: %w[crawl])
+  end
+
+  test "a copy Data Quality reviewed or acted on isn't closed, and it's the one kept (Copilot)" do
+    first, (recommended, acted, plain) = claim_and_copies(3)
+    recommended.update_columns(dq_recommendation: "reject", dq_reason: "wrong unit", dq_by: "agent:dq", dq_at: Time.current, dq_payload_sha256: "sha")
+    DqAction.create!(candidate: acted, action: "recommend", reason: "looked at it", before: {}, by: "agent:dq")
+
+    close!
+
+    assert_equal %w[rejected needs_review needs_review rejected], [ first, recommended, acted, plain ].map { |c| c.reload.status }
+    assert_match "Duplicate of claim #{recommended.id}:", first.notes
+  end
+
+  test "the kept claim takes a copy's quote when the file no longer has its own (Copilot)" do
+    first, copies = claim_and_copies(1)
+    copy = copies.first
+    current = first.quote
+    first.update_columns(quote: "an older row")
+
+    close!
+
+    assert_equal [ "needs_review", current, "rejected" ], [ first.reload.status, first.quote, copy.reload.status ]
+    assert plugin.quote_in_source?(source, first.quote)
   end
 end

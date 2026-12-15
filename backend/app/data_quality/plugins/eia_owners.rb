@@ -196,16 +196,37 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
     end
 
     # Copies of an open owns claim that earlier nights added (each read of a
-    # per-unit plant made another): all but the first are closed, and the
-    # first stays for a person. Only copies nobody has acted on.
+    # per-unit plant made another). One stays for a person; the rest are closed.
+    # Each source is locked before its claims, as a decision is, and read again
+    # under the lock.
     def close_copies
-      open = Candidate.joins(:source).where(sources: { source_kind: }, kind: "facility_relationship", subject_id: nil, status: "needs_review")
-        .order(:id).pluck(:id, :source_id, :payload, :reviewed_by, :reopenings)
-      open.group_by { |_, source_id, payload| [ source_id, payload ] }.values.sum do |(first, *), *copies|
-        ids = copies.filter_map { |id, _, _, reviewed_by, reopenings| id if reviewed_by.nil? && reopenings.blank? }
-        Candidate.where(id: ids, status: "needs_review").update_all(status: "rejected",
-          notes: "Duplicate of claim #{first}: the same EIA-860 owner row, re-added by each daily crawl", updated_at: Time.current)
+      open = { kind: "facility_relationship", subject_id: nil, status: "needs_review" }
+      Source.where(source_kind:, id: Candidate.where(open).select(:source_id)).order(:id).pluck(:id).sum do |id|
+        Candidate.transaction do
+          source = Source.lock.find(id)
+          claims = source.candidates.where(open).order(:id).lock.to_a
+          acted = DqAction.where(candidate_id: claims.map(&:id)).pluck(:candidate_id).to_set
+          claims.group_by(&:payload).values.sum { |copies| close_group(source, copies, acted) }
+        end
       end
+    end
+
+    # Never a copy a person or Data Quality has looked at, and one of those is
+    # the one kept, else the first. If the file no longer has the kept claim's
+    # quote (a column outside the claim was corrected), it takes a copy's.
+    def close_group(source, copies, acted)
+      return 0 if copies.size < 2
+
+      seen, untouched = copies.partition { |c| c.reviewed_by || c.reopenings.present? || c.dq_recommendation || acted.include?(c.id) }
+      kept = seen.first || untouched.shift
+      unless quote_in_source?(source, kept.quote)
+        current = untouched.reverse.find { |copy| quote_in_source?(source, copy.quote) }
+        kept.update!(quote: current.quote, crawl_run_id: current.crawl_run_id) if current
+      end
+      untouched.each do |copy|
+        copy.update!(status: "rejected", notes: "Duplicate of claim #{kept.id}: the same EIA-860 owner row, re-added by each daily crawl")
+      end
+      untouched.size
     end
 
     # An owner's share of the plant is its share of each unit when that's the
