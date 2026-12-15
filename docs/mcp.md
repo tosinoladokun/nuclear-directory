@@ -46,13 +46,14 @@ has more links, `next_offset` is where to go on.
 
 - 60 requests a minute from one IP address; above that, `429` with
   `Retry-After: 60`.
-- A request body of at most 16 KB.
+- A request body of at most 16 KB; above that, `413`.
 
 ## What is recorded
 
 For each tool call: the tool's name, how many records it found, the client's
-name and, for `search_companies`, the words searched. Words that look like a
-person's details are left out, as in site search. No IP address. See
+name and, for `search_companies`, the words searched, in lower case. Words
+holding an email address or a phone number aren't recorded. The record holds no
+IP address. See
 [privacy](https://nuclear-directory.org/privacy).
 
 ## In the code

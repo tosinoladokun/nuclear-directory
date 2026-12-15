@@ -29,10 +29,14 @@ module ReleaseData::McpServer
     MCP::Tool::Response.new([ { type: "text", text: "Something went wrong answering that." } ], error: true)
   end
 
+  # An email address or a phone number: a search holding one isn't recorded.
+  PERSONAL = /@|\d[\d\s().+-]{7,}\d/
+
   # Anonymous, as every event: the tool, how much it found and the client's
   # name; a company search's words, normalized as site search is.
   def self.track(tool, arguments, client:, results:)
     query = (Analytics.normalize_query(arguments[:query]) if tool == ReleaseData::Tools::SearchCompanies::NAME)
+    query = nil if query&.match?(PERSONAL)
     Analytics.capture("mcp_tool_called", { tool:, results:, client: client.to_s.first(60).presence, query: }.compact)
   end
 end

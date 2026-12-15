@@ -26,7 +26,7 @@ class McpTest < ActionDispatch::IntegrationTest
   def rpc(method, params = {}, id: 1)
     post "/mcp", params: JSON.generate(jsonrpc: "2.0", id:, method:, params:),
       headers: { "Content-Type" => "application/json", "Accept" => "application/json, text/event-stream", "User-Agent" => "claude-code/2.0" }
-    JSON.parse(response.body) if response.body.present?
+    JSON.parse(response.body) if response.media_type == "application/json"
   end
 
   def call_tool(name, arguments) = rpc("tools/call", { name:, arguments: })["result"]
@@ -73,6 +73,29 @@ class McpTest < ActionDispatch::IntegrationTest
     assert_equal [ "get_facility", 1, nil ], facility.values_at("tool", "results", "query")
     assert_equal [ Analytics::DISTINCT_ID ], @events.map { |e| e[:distinct_id] }.uniq
     assert @events.all? { |e| e[:properties]["$ip"].nil? }
+  end
+
+  test "an oversized request is refused before Rails reads it, by any form of the path or without a length" do
+    processed = 0
+    ActiveSupport::Notifications.subscribed(->(*) { processed += 1 }, "start_processing.action_controller") do
+      [ "/mcp", "/mcp/", "//mcp" ].each do |path|
+        post path, params: JSON.generate(jsonrpc: "2.0", id: 1, method: "ping", params: { pad: "x" * 20_000 }),
+          headers: { "Content-Type" => "application/json", "Accept" => "application/json, text/event-stream" }
+        assert_response :content_too_large, path
+      end
+    end
+    assert_equal 0, processed
+
+    reached = []
+    limit = McpBodyLimit.new(->(env) { reached << env["rack.input"].read; [ 200, {}, [] ] })
+    chunked = ->(bytes) { limit.call("PATH_INFO" => "/mcp", "rack.input" => StringIO.new("x" * bytes)).first }
+    assert_equal [ 413, 200 ], [ chunked.(McpBodyLimit::MAX_BYTES + 1), chunked.(10) ]
+    assert_equal [ "x" * 10 ], reached
+  end
+
+  test "a search holding an email address or a phone number isn't recorded" do
+    [ "jane.doe@example.com", "call 415-555-0100", "triso-x 2026" ].each { |query| call_tool("search_companies", { query: }) }
+    assert_equal [ nil, nil, "triso-x 2026" ], @events.map { |event| event[:properties]["query"] }
   end
 
   test "it has its own per-IP limit, takes only POST, and refuses an oversized request" do

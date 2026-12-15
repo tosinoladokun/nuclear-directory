@@ -13,7 +13,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     # Everything analytics records, one item each (Tosin's shorter list, 27 Nov).
     assert_equal [ "Pages viewed and how long they stay open", "Searches and how many results they found", "Links you follow off the site (the domain only)",
       "Clicks on things that don't respond",
-      "Calls to our MCP server: the tool an AI agent used, how many records it found, the app's name and the words of a company search, with no IP address", "How fast pages load",
+      "Calls to our MCP server: which tool an AI agent used, how many records it found, the app's name and what a company search asked for. The record holds no IP address.", "How fast pages load",
       "Which homepage version you saw (we're testing two) and what you clicked on it",
       "Your browser and device type",
       "Your country, from your IP address, which also counts unique visitors and picks your homepage version, and isn't stored (IP Geolocation by DB-IP, CC BY 4.0)" ], css_select("section[aria-labelledby=counts] ul > li").map { |item| item.text.strip }
