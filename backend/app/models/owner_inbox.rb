@@ -10,6 +10,8 @@ class OwnerInbox
   # New companies to create, at most this many a day (PM, 10 Nov): the rest wait for the next day,
   # best-sourced first. Plants aren't counted.
   CREATES_A_DAY = 10
+  # The reason a No in Today is recorded with (a ticked one adds " (selected)").
+  SAID_NO = "Said no in Today".freeze
   SECTIONS = %w[new_record new_fact change].freeze
   # changes: { field => [stored, stated] } for a change, else {}.
   Entry = Data.define(:kind, :item, :copy_ids, :checked, :changes) do
@@ -38,7 +40,7 @@ class OwnerInbox
       # those pages at a time, each slice's text let go after (Copilot); the rest without reading any page.
       kinds = DataQuality::QuoteCheck.map_with_holds(waiting, &kind)
       @kinds = kinds.transform_keys(&:id)
-      mine = waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) }
+      mine = without_declined(waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) })
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
         .where.not(subject_id: nil).to_a.then { |claims| Source.preload_light(claims) }.group_by { |c| c.payload["field_of"].to_i }
@@ -140,7 +142,7 @@ class OwnerInbox
       page = DataQuality::Review.pending_facts(kind:, after_id:, limit:, directory: @directory)
       if kind == "organization"
         with_role = @directory.sourced_role_ids(page.map(&:id))
-        found.concat(page.select { |fact| with_role.include?(fact.id) })
+        found.concat(page.select { |fact| with_role.include?(fact.id) && !declined_companies.include?(fact.id) })
       else
         found.concat(page)
       end
@@ -149,6 +151,39 @@ class OwnerInbox
       after_id = page.last.id
     end
     found.first(limit)
+  end
+
+  # Pending companies he said No to (PSStech, Studsvik): a No in Today on any company claim of theirs declines the
+  # company, whichever claim it was, and nothing about it comes back to him, however many claims are still open.
+  # Undone, the No no longer counts; so does one a person reopened a claim of the company after.
+  def declined_companies
+    @declined_companies ||= begin
+      said_no = Candidate.where(kind: "organization", subject_type: "Organization", status: "rejected")
+        .where("reviewed_by LIKE 'human:%' AND notes LIKE ?", "#{SAID_NO}%")
+        .where(subject_id: Organization.where(verification_status: "pending").select(:id)).group(:subject_id).maximum(:reviewed_at)
+      said_no.reject! { |id, at| reopened_since?(id, at) }
+      said_no.keys.to_set
+    end
+  end
+
+  # Whether a person reopened a claim of the company after `time`.
+  def reopened_since?(company_id, time)
+    latest = reopened_companies[company_id] or return false
+
+    time.nil? || latest > time
+  end
+
+  # { company id => when a claim of it was last reopened }.
+  def reopened_companies
+    @reopened_companies ||= Candidate.where("jsonb_array_length(reopenings) > 0").pluck(:subject_type, :subject_id, :reopenings)
+      .each_with_object({}) do |(type, subject_id, reopenings), latest|
+        reopenings.each do |one|
+          at = Time.iso8601(one["at"])
+          (one["company_ids"] || [ (subject_id if type == "Organization") ].compact).each do |company|
+            latest[company] = at if latest[company].nil? || at > latest[company]
+          end
+        end
+      end
   end
 
   # { "new_record" => [Entry, …], … }, newest first.
@@ -239,6 +274,24 @@ class OwnerInbox
     end
   end
 
+  # Every company a claim is a claim of, as without_declined reads it: both ends of a link, and a deal term's
+  # link. A reopening records them (Review.reopen).
+  def self.companies_behind(claim)
+    id = claim.subject_id
+    case claim.subject_type
+    when "Organization" then [ id ]
+    when "OrganizationRole", "OrganizationTechnology", "FacilityRelationship", "LicensingStage"
+      claim.subject_type.constantize.where(id:).pluck(:organization_id)
+    when "Relationship" then Relationship.where(id:).pluck(:from_organization_id, :to_organization_id).flatten
+    when "DealTerm"
+      term = DealTerm.find_by(id:) or return []
+      return [ term.link_id ] if term.link_type == "Organization"
+
+      companies_behind(Candidate.new(subject_type: term.link_type, subject_id: term.link_id))
+    else []
+    end.compact
+  end
+
   # Judged for a bulk Yes (#777): Data Quality's own approve, still current, never contradicted, its quote still in its
   # page. Yes to all and Approve selected take only these; anything else is decided on its own row.
   # An operator change (#930) is never ticked: Tosin decides each of its two claims on its own.
@@ -293,7 +346,8 @@ class OwnerInbox
         by_company[company_id] << [ key, copies ] if by_company.key?(company_id)
       end
       # He said No to the company (its proposing claim is rejected): what's left on it stays with Data Quality.
-      declined = Candidate.where(subject_type: "Organization", subject_id: by_company.keys, proposed_subject: true, status: "rejected").distinct.pluck(:subject_id)
+      declined = Candidate.where(subject_type: "Organization", subject_id: by_company.keys, proposed_subject: true, status: "rejected")
+        .group(:subject_id).maximum(:reviewed_at).reject { |id, at| reopened_since?(id, at) }.keys
       by_company.each do |company_id, rows|
         # Only a company row can be the Create: a newly proposed role never takes its place (Copilot).
         primary = rows.find { |(_, candidate_kind), copies| candidate_kind == "organization" && copies.any?(&:proposed_subject) }
@@ -312,6 +366,34 @@ class OwnerInbox
         end
       end
       grouped
+    end
+
+    # Claims without those about a declined company: its own, its roles and technologies, its links, their deal
+    # terms, its licensing stages, and any news that mentions it.
+    def without_declined(claims)
+      return claims if declined_companies.empty?
+
+      ids = claims.group_by(&:subject_type).transform_values { |group| group.map(&:subject_id) }
+      declined = declined_companies.to_a
+      links = Relationship.where(from_organization_id: declined).or(Relationship.where(to_organization_id: declined))
+      facility_links = FacilityRelationship.where(organization_id: declined)
+      about = {
+        "Organization" => declined,
+        "OrganizationRole" => OrganizationRole.where(id: ids["OrganizationRole"], organization_id: declined).pluck(:id),
+        "OrganizationTechnology" => OrganizationTechnology.where(id: ids["OrganizationTechnology"], organization_id: declined).pluck(:id),
+        "Relationship" => links.where(id: ids["Relationship"]).pluck(:id),
+        "FacilityRelationship" => facility_links.where(id: ids["FacilityRelationship"]).pluck(:id),
+        "DealTerm" => DealTerm.where(id: ids["DealTerm"]).merge(DealTerm.where(link_type: "Organization", link_id: declined)
+          .or(DealTerm.where(link_type: "Relationship", link_id: links.select(:id)))
+          .or(DealTerm.where(link_type: "FacilityRelationship", link_id: facility_links.select(:id)))).pluck(:id),
+        "LicensingStage" => LicensingStage.where(id: ids["LicensingStage"], organization_id: declined).pluck(:id)
+      }.transform_values(&:to_set)
+      claims.reject { |claim| about[claim.subject_type]&.include?(claim.subject_id) || mentions_any?(claim, declined_companies) }
+    end
+
+    # A news claim is attached to the first record it names; its payload lists them all (Match#match_news).
+    def mentions_any?(claim, companies)
+      claim.kind == "news_item" && Array(claim.payload["mentions"]).any? { |type, id| type == "Organization" && companies.include?(id) }
     end
 
     # Today's share of new companies, best-sourced first (most pages naming it), then newest; plants all.

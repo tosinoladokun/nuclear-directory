@@ -634,8 +634,10 @@ module DataQuality::Review
 
           # Appended, so the match notes and review decisions that follow don't
           # erase it. The rejection it undoes goes with it.
-          reopening = { "by" => by, "at" => Time.current.iso8601, "reason" => reason,
-            "rejected_by" => candidate.reviewed_by, "rejection" => candidate.notes }
+          # company_ids: the claim is unattached until it's matched again, and Today needs to know now whose No this
+          # reopening answers (OwnerInbox#reopened_companies). Microseconds: it's compared with the No's time.
+          reopening = { "by" => by, "at" => Time.current.iso8601(6), "reason" => reason,
+            "rejected_by" => candidate.reviewed_by, "rejection" => candidate.notes, "company_ids" => OwnerInbox.companies_behind(candidate).presence }.compact
           candidate.update!(status: "new", subject_type: nil, subject_id: nil, review_origin: nil, notes: "Reopened: #{reason}",
             reopenings: candidate.reopenings + [ reopening ], reviewed_by: nil, reviewed_at: nil, ai_recommendation: nil, ai_reason: nil, ai_confidence: nil,
             ai_model: nil, ai_checked_at: nil, verify_run_id: nil, ai_source_sha256: nil)
