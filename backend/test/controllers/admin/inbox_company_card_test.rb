@@ -306,6 +306,20 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_empty held.map(&:url)
   end
 
+  # Infra on #1070: such a field claim is a row of its own, and must not become a card with nothing on it.
+  test "Today still loads when a company's only open claim is a field claim that isn't ready" do
+    field = claim("https://late.test/field", "company_pages", { "description" => "Unchecked", "field_of" => @news.id }, ai_recommendation: nil)
+    # The proposing claim is decided, not turned down: a No would hide the company's other claims.
+    @news.update!(status: "merged")
+    [ @site, @other, @role ].each { |c| c.update!(status: "rejected") }
+    DataQuality::Recommendations.record("#{field.id} approve: seen on their site", by: "human:dq")
+    assert_includes OwnerInbox.new.sections.values.flatten.map { |e| e.item.candidate_id }, field.id, "it has a row"
+    get admin_inbox_path
+    assert_response :success
+    assert_select "li.nd-co", 0
+    assert_select "#inbox-item-#{field.id}", 1
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")

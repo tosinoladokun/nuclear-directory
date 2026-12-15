@@ -219,7 +219,9 @@ class OwnerInbox
       # Each field claim's quote is checked before its card reads it, a slice of pages at a time, so no page's text
       # stays in memory for the request (Infra, #1070; the 1 Dec out-of-memory).
       DataQuality::QuoteCheck.check_all(open.values.flatten.select { |c| c.payload["field_of"].present? && c.status_matched? && c.ai_recommendation == "recommend_publish" })
-      entries.filter_map { |id, company_id| [ id, CompanyCard.new(companies[company_id], open[company_id], directory: @directory) ] if companies[company_id] && open[company_id] }.to_h
+      built = entries.filter_map { |id, company_id| [ id, CompanyCard.new(companies[company_id], open[company_id], directory: @directory) ] if companies[company_id] && open[company_id] }
+      # Unchecked field claims alone are no card: their row stays an ordinary one (Infra, #1070).
+      built.select { |_, card| card.claims.any? }.to_h
     end
   end
 
