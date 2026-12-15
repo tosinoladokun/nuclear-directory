@@ -85,7 +85,13 @@ class DataQuality::Stages::Extract < DataQuality::Stage
           earlier = plugin.earlier_claims(source)&.to_a
           fresh = earlier.nil? ? extracted : extracted.reject do |attrs|
             waiting = plugin.waiting_claim(attrs, earlier) or next false
-            waiting.update!(quote: attrs[:quote], crawl_run: run) unless waiting.status_rejected?
+            if !waiting.status_rejected?
+              waiting.update!(quote: attrs[:quote], crawl_run: run)
+            elsif waiting.subject_id
+              # The source still says it, so its record isn't "dropped". No new
+              # updated_at: that would cancel the decision's Undo.
+              waiting.update_columns(crawl_run_id: run.id)
+            end
             true
           end
           fresh.each { |attrs| source.candidates.create!(attrs) }
