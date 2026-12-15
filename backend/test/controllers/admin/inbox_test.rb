@@ -230,20 +230,22 @@ class Admin::InboxTest < ActionDispatch::IntegrationTest
     assert_match(/\ADone 2, 1 failed: unknown row\.\z/, flash[:alert])
   end
 
-  test "No to selected says no to each, and the company names stay as leads" do
-    post admin_inbox_decide_selected_path, params: { decision: "no", selected: [ "claim:#{@create.id}", "claim:#{@change.id}" ] }
-    assert_equal "Done 2.", flash[:notice]
-    assert @create.reload.status_rejected?
+  test "No to selected says no to each; a company's card isn't selectable" do
+    plant = new_plant("Selected Plant")
+    post admin_inbox_decide_selected_path, params: { decision: "no", selected: [ "claim:#{plant.id}", "claim:#{@change.id}", "claim:#{@create.id}" ] }
+    assert_match(/\ADone 2, 1 failed/, flash[:alert])
+    assert plant.reload.status_rejected?
     assert @change.reload.status_rejected?
-    assert Lead.exists?(name: "Bluefield Fission")
+    assert @create.reload.status_matched?
   end
 
   test "at most SELECTED_MAX rows a request; the rest wait to be selected again" do
     stub = Admin::InboxController.send(:remove_const, :SELECTED_MAX)
     Admin::InboxController.const_set(:SELECTED_MAX, 1)
-    post admin_inbox_decide_selected_path, params: { decision: "no", selected: [ "claim:#{@create.id}", "claim:#{@change.id}" ] }
+    plant = new_plant("Selected Plant")
+    post admin_inbox_decide_selected_path, params: { decision: "no", selected: [ "claim:#{plant.id}", "claim:#{@change.id}" ] }
     assert_equal "Done 1. 1 not done yet: select again for the rest.", flash[:notice]
-    assert @create.reload.status_rejected?
+    assert plant.reload.status_rejected?
     assert @change.reload.status_matched?
   ensure
     Admin::InboxController.send(:remove_const, :SELECTED_MAX)
@@ -279,20 +281,23 @@ class Admin::InboxTest < ActionDispatch::IntegrationTest
       ai_reason: "#{DataQuality::Verifiers::Agent::CONTRADICTS} (the source gives Rockville): no")
     picks = [ @create, @change, unconfirmed, contradicted ].map { |row| "claim:#{row.id}" }
     post admin_inbox_decide_selected_path, params: { decision: "yes", selected: picks }
-    assert_match(/Done 0, 4 failed: Data Quality hasn't checked it/, flash[:alert])
+    assert_match(/Done 0, 4 failed: a new company is decided on its card, Data Quality hasn't checked it/, flash[:alert])
     assert [ @create, @change, unconfirmed, contradicted ].none? { |row| row.reload.status_merged? }
 
-    DataQuality::Recommendations.record("#{@create.id} approve: named on the NRC page", by: "human:dq")
-    post admin_inbox_decide_selected_path, params: { decision: "yes", selected: [ "claim:#{@create.id}" ] }
-    assert_equal Admin::InboxController::SELECTED_YES, VerificationEvent.where(subject: @new_co, to_status: "verified").last&.reason
+    plant = new_plant("Audit Plant")
+    DataQuality::Recommendations.record("#{plant.id} approve: named on the NRC page", by: "human:dq")
+    post admin_inbox_decide_selected_path, params: { decision: "yes", selected: [ "claim:#{plant.id}" ] }
+    assert_equal Admin::InboxController::SELECTED_YES, VerificationEvent.where(subject_type: "Facility", subject_id: plant.subject_id, to_status: "verified").last&.reason
   end
 
   test "a selection can't string an unchecked claim onto a checked row; a call changed since the page loaded is checked again under the lock (Copilot)" do
-    DataQuality::Recommendations.record("#{@create.id} approve: named on the NRC page", by: "human:dq")
-    post admin_inbox_decide_selected_path, params: { decision: "yes", selected: [ "claim:#{@create.id},#{@change.id}" ] }
+    plant = new_plant("Strung Plant")
+    DataQuality::Recommendations.record("#{plant.id} approve: named on the NRC page", by: "human:dq")
+    post admin_inbox_decide_selected_path, params: { decision: "yes", selected: [ "claim:#{plant.id},#{@change.id}" ] }
     assert_match "no longer in the inbox", flash[:alert]
     assert @change.reload.status_matched?, "the unchecked change rode nothing"
 
+    DataQuality::Recommendations.record("#{@create.id} approve: named on the NRC page", by: "human:dq")
     @create.update_columns(dq_recommendation: "reject", dq_reason: "changed its mind")
     assert_equal "Data Quality says no", DataQuality::Review.approve([ @create.id ], by: "human:tosin",
       safe_check: ->(claim) { claim.reload; DataQuality::Recommendations.says_no?(claim) ? "Data Quality says no" : nil }).sole.errors.first.to_s[/Data Quality says no/]

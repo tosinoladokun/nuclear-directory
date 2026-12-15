@@ -76,11 +76,11 @@
             </div>
             <div class="nd-facts__val" data-part="editor" hidden>
               <label class="sr-only" for="<%= form_id %>-<%= row.field %>"><%= row.label %></label>
-              <% if row.field == "description" %>
+              <% if row.field.end_with?("description") %>
                 <%= text_area_tag "edit[#{row.field}]", choice&.value, class: "nd-input type-input", rows: 3, id: "#{form_id}-#{row.field}", disabled: true %>
               <% else %>
                 <%= text_field_tag "edit[#{row.field}]", choice&.value, class: "nd-input type-input", id: "#{form_id}-#{row.field}", disabled: true,
-                      placeholder: ("City, ST" if row.field == "hq"), data: { action: "keydown.enter->company-card#save:prevent" } %>
+                      placeholder: { "hq" => "City, ST", "ticker" => "EXCHANGE: TICKER" }[row.field], data: { action: "keydown.enter->company-card#save:prevent" } %>
               <% end %>
               <button type="button" class="nd-btn nd-btn--sm" data-action="company-card#save">Save</button>
             </div>

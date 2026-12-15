@@ -184,6 +184,99 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_empty single, "a page's text is never read on its own, then kept"
   end
 
+  # Copilot on #1070.
+  def assert_untouched
+    assert_equal "pending", @company.reload.verification_status
+    assert_equal %w[matched matched matched matched], [ @news, @site, @other, @role ].map { |c| c.reload.status }
+  end
+
+  test "No that fails partway closes nothing" do
+    shown = card.fingerprint
+    real = DataQuality::Review.method(:reject)
+    DataQuality::Review.define_singleton_method(:reject) do |ids, **options|
+      real.call(ids.first(1), **options) + [ DataQuality::Review::Result.new(candidate_id: ids.last, ref: nil, errors: [ "busy" ]) ]
+    end
+    begin
+      post admin_inbox_decide_company_path(@company.id, "no"), params: { shown: }
+    ensure
+      DataQuality::Review.define_singleton_method(:reject, real)
+    end
+    assert_match "Not done", flash[:alert]
+    assert_untouched
+  end
+
+  test "No does nothing when a claim not yet shown has arrived, or the checker changed its mind" do
+    shown = card.fingerprint
+    held = claim("https://late.test/field", "company_pages", { "description" => "Unchecked", "field_of" => @news.id }, ai_recommendation: nil)
+    post admin_inbox_decide_company_path(@company.id, "no"), params: { shown: }
+    assert_match "changed since", flash[:alert]
+    assert_untouched
+    held.destroy!
+    shown = card.fingerprint
+    @site.update_columns(ai_recommendation: "needs_review", ai_reason: "#{DataQuality::Verifiers::Agent::CONTRADICTS}: another firm")
+    create_with(shown)
+    assert_match "changed since", flash[:alert]
+    assert_untouched
+  end
+
+  def create_with(shown, **params) = post(admin_inbox_decide_company_path(@company.id, "yes"), params: { shown:, **params })
+
+  test "the description and the short description are separate facts" do
+    claim("https://spacenukes.test/short", "company_pages", { "short_description" => "Small space reactors" })
+    claim("https://spacenukes.test/long", "company_pages", { "description" => "Designs fission reactors for spacecraft." })
+    assert_equal %w[description short_description], card.rows.map(&:field) & %w[description short_description]
+    create edit: { description: "Designs reactors for the Moon and Mars." }
+    assert_nil flash[:alert]
+    assert_equal "Designs reactors for the Moon and Mars.", @company.reload.description
+    assert_equal "Small space reactors", @company.short_description
+  end
+
+  test "a ticker and its exchange are picked, left out and corrected together" do
+    first = claim("https://spacenukes.test/ir", "company_pages", { "ticker" => "ABC", "exchange" => "NYSE" })
+    claim("https://news.test/ir", "news", { "ticker" => "XYZ", "exchange" => "NASDAQ" })
+    row = card.rows.find { |r| r.field == "ticker" }
+    assert_equal [ "NYSE: ABC", "NASDAQ: XYZ" ], row.choices.map(&:value)
+    create pick: { ticker: row.choices.last.key }
+    assert_nil flash[:alert]
+    assert_equal %w[XYZ NASDAQ], [ @company.reload.ticker, @company.exchange ]
+    assert_equal "rejected", first.reload.status, "nothing left on it, so its exchange isn't written either"
+  end
+
+  test "None of these leaves no exchange behind, and a typed ticker needs one" do
+    claim("https://spacenukes.test/ir", "company_pages", { "ticker" => "ABC", "exchange" => "NYSE" })
+    claim("https://news.test/ir", "news", { "ticker" => "XYZ", "exchange" => "NASDAQ" })
+    create pick: { ticker: CompanyCard::NONE }
+    assert_nil flash[:alert]
+    assert_equal [ nil, nil ], [ @company.reload.ticker, @company.exchange ]
+  end
+
+  test "a typed ticker without its exchange changes nothing" do
+    claim("https://spacenukes.test/ir", "company_pages", { "ticker" => "ABC", "exchange" => "NYSE" })
+    create edit: { ticker: "ABD" }
+    assert_match "EXCHANGE: TICKER", flash[:alert]
+    assert_equal "pending", @company.reload.verification_status
+  end
+
+  test "bulk select can't create a company past its card" do
+    DataQuality::Recommendations.record("#{@news.id} approve: named on its own page", by: "human:dq")
+    assert OwnerInbox.judged?(@news.reload), "checked, so only the card keeps it out of a bulk Yes"
+    post admin_inbox_decide_selected_path, params: { decision: "yes", selected: [ "claim:#{@news.id}" ] }
+    assert_untouched
+  end
+
+  test "a name saved empty creates nothing" do
+    create edit: { name: "" }
+    assert_match "name", flash[:alert]
+    assert_untouched
+  end
+
+  test "leaving the website out clears the domain that came from it" do
+    @company.update!(website: "https://wrong.test", domain: "wrong.test")
+    create edit: { website: "" }
+    assert_nil flash[:alert]
+    assert_equal [ nil, nil ], [ @company.reload.website, @company.domain ]
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")

@@ -3,13 +3,14 @@
 # first by source and Tosin can pick another. Create writes the picked and
 # corrected values and closes the rest; No closes everything.
 class CompanyCard
-  TEXT_FIELDS = %w[name website description hq legal_name ticker].freeze
+  TEXT_FIELDS = %w[name website description short_description hq legal_name ticker].freeze
   # Shown even when no claim states them.
   ALWAYS = %w[name website description hq].freeze
-  LABELS = { "name" => "Name", "website" => "Website", "description" => "Description", "hq" => "HQ", "legal_name" => "Legal name",
+  LABELS = { "name" => "Name", "website" => "Website", "description" => "Description",
+    "short_description" => "Short description", "hq" => "HQ", "legal_name" => "Legal name",
     "ticker" => "Ticker", "role" => "Roles", "technology" => "Technology" }.freeze
   # A row's field => the payload and record keys that hold it.
-  KEYS = { "hq" => %w[hq_city hq_state], "description" => %w[description short_description] }.freeze
+  KEYS = { "hq" => %w[hq_city hq_state], "ticker" => %w[exchange ticker] }.freeze
   # Payload keys that say which company a claim is about, not a fact to pick.
   IDENTITY = %w[name aliases replaces field_of].freeze
   # A claim closed by a Create that didn't pick it. Never starts with OwnerInbox::SAID_NO, which declines a company.
@@ -41,6 +42,14 @@ class CompanyCard
     claims.group_by { |c| { "Organization" => { c.subject_id => c.subject_id }, "OrganizationRole" => roles, "OrganizationTechnology" => technologies }.fetch(c.subject_type)[c.subject_id] }
   end
 
+  # Locks the company and its open claims, their pages first, as every decision does (Review.lock_for_decision).
+  def self.lock(company_id)
+    Organization.where(id: company_id).lock.pluck(:id)
+    claims = open_claims([ company_id ]).fetch(company_id, [])
+    Source.where(id: claims.map(&:source_id)).order(:id).lock.pluck(:id)
+    Candidate.where(id: claims.map(&:id)).order(:id).lock.pluck(:id)
+  end
+
   def self.find(company_id)
     company = Organization.find_by(id: company_id, verification_status: "pending") or return
     claims = open_claims([ company.id ]).fetch(company.id, [])
@@ -53,6 +62,7 @@ class CompanyCard
     @company = company
     @directory = directory
     # A field claim is written only once checked against its own page (Review): until then it stays with Data Quality.
+    @all = claims
     ready, held = claims.partition { |c| c.payload["field_of"].blank? || DataQuality::FieldEvidence.ready?(c, company.id) }
     @claims, @held = ready, held.size
   end
@@ -70,7 +80,8 @@ class CompanyCard
 
   # What the page showed, so a decision on a card that changed since does nothing.
   def fingerprint
-    Digest::SHA256.hexdigest([ claims.map { |c| [ c.id, c.status, c.payload, c.quote, c.dq_recommendation ] },
+    # Held claims too (No closes them), and the checker's and Data Quality's words, which change what is picked.
+    Digest::SHA256.hexdigest([ @all.map { |c| [ c.id, c.status, c.payload, c.quote, c.dq_recommendation, c.dq_reason, c.ai_recommendation, c.ai_reason ] },
       TEXT_FIELDS.flat_map { |field| keys(field).map { |key| company[key] } } ].to_json)
   end
 
@@ -85,7 +96,8 @@ class CompanyCard
   def create(by:, picks: {}, edits: {}, dropped: [])
     values = rows.reject(&:multiple?).to_h { |row| [ row.field, final_value(row, picks[row.field], edits[row.field]) ] }
     TEXT_FIELDS.each { |field| values[field] = edits[field].to_s.squish if !values.key?(field) && edits[field].present? }
-    problem = hq_problem(edits["hq"])
+    problem = typed_problem("hq", edits["hq"]) || typed_problem("ticker", edits["ticker"])
+    problem ||= "give the company a name" if values["name"].blank?
     return Outcome.new([ problem ]) if problem
 
     errors = []
@@ -97,15 +109,16 @@ class CompanyCard
     Outcome.new(errors)
   end
 
-  # The company and every open claim on it, shown or held.
-  def every_open_id = self.class.open_claims([ company.id ]).fetch(company.id, []).map(&:id)
+  # Every open claim on the card as it was read, shown or held.
+  def every_open_id = @all.map(&:id)
 
   private
     def keys(field) = KEYS.fetch(field, [ field ])
 
     def stated(payload, field)
       return payload.values_at("hq_city", "hq_state").compact_blank.join(", ").presence if field == "hq"
-      return (payload["description"].presence || payload["short_description"]).to_s.squish.presence if field == "description"
+      return payload.values_at("exchange", "ticker").compact_blank.join(": ") if field == "ticker" && payload["ticker"].present?
+      return if field == "ticker"
 
       payload[field].to_s.squish.presence
     end
@@ -143,7 +156,9 @@ class CompanyCard
       return if choices.empty? && !ALWAYS.include?(field)
 
       first = choices.first
-      Row.new(field:, choices:, picked: (first.key if first && !(first.claim && doubt(first.claim))))
+      # A company needs its name, so the record's own stays picked; a doubted new name doesn't.
+      doubted = first&.claim && doubt(first.claim) && !(field == "name" && normal(field, first.value) == normal(field, company.name))
+      Row.new(field:, choices:, picked: (first.key if first && !doubted))
     end
 
     def claimed_choices(field)
@@ -200,11 +215,17 @@ class CompanyCard
     end
 
     # Only what he typed is held to the format; a source may state just a city.
-    def hq_problem(typed)
-      value = typed.to_s.squish.presence
-      return if value.nil? || value == rows.find { |row| row.field == "hq" }&.choices&.first&.value
+    TYPED = {
+      "hq" => [ /\A[^,]+, [A-Z]{2}\z/, "write the HQ as “City, ST”" ],
+      "ticker" => [ /\A[^:]+: [A-Z0-9.\-]+\z/, "write the ticker as “EXCHANGE: TICKER”" ]
+    }.freeze
 
-      "write the HQ as “City, ST”" unless value.match?(/\A[^,]+, [A-Z]{2}\z/)
+    def typed_problem(field, typed)
+      value = typed.to_s.squish.presence
+      return if value.nil? || value == rows.find { |row| row.field == field }&.choices&.first&.value
+
+      format, message = TYPED.fetch(field)
+      message unless value.match?(format)
     end
 
     # The doubted claims that are still needed: for a value being written that no undoubted claim states. Its doubt
@@ -258,15 +279,18 @@ class CompanyCard
     def write_values(values, by:)
       company.reload
       changes = values.each_with_object({}) do |(field, value), attributes|
-        next if field == "name" && value.blank?
         next if normal(field, value) == normal(field, record_value(field))
 
         if field == "hq"
           city, state = value.to_s.split(", ", 2)
           attributes.merge!("hq_city" => city, "hq_state" => state)
+        elsif field == "ticker"
+          exchange, ticker = value.to_s.split(": ", 2)
+          attributes.merge!("exchange" => exchange, "ticker" => ticker)
         else
           attributes[field] = value
-          attributes["short_description"] = nil if field == "description"
+          # The domain came from the website: it goes with it, or domain lookups keep matching the wrong site.
+          attributes["domain"] = nil if field == "website" && value.blank?
         end
       end
       return [] if changes.empty? && company.verification_status == "verified"

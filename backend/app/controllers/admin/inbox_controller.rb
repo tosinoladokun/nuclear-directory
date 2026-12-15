@@ -61,15 +61,22 @@ class Admin::InboxController < Admin::BaseController
   # Create or No on a company's card (#1065). Create writes what was picked or corrected and closes the rest; No closes
   # every open claim on the company. Nothing is done if the card changed since it was shown.
   def decide_company
-    card = CompanyCard.find(params[:id].to_i)
+    id, yes = params[:id].to_i, params[:decision] == "yes"
+    card = errors = before = nil
+    # Read, checked and decided under the claims' locks, and all of it or none (Copilot, #1070).
+    Candidate.transaction(requires_new: true) do
+      CompanyCard.lock(id)
+      card = CompanyCard.find(id)
+      next unless card && params[:shown] == card.fingerprint
+
+      before = card.every_open_id.map { |claim_id| DataQuality::Review.undo_state(claim_id) } unless yes
+      errors = yes ? create_from(card) : DataQuality::Review.reject(card.every_open_id, by: actor, reason: OwnerInbox::SAID_NO).flat_map(&:errors)
+      raise ActiveRecord::Rollback if errors.any?
+    end
     return redirect_to(admin_inbox_path, alert: "That company isn't waiting any more.") unless card
+    return redirect_to(admin_inbox_path, alert: "The card changed since you opened it, so nothing was done. Check it and try again.") unless errors
 
-    yes = params[:decision] == "yes"
     primary = card.primary.id
-    return redirect_to(admin_inbox_path, alert: "The card changed since you opened it, so nothing was done. Check it and try again.") if params[:shown] != card.fingerprint
-
-    before = card.every_open_id.map { |id| DataQuality::Review.undo_state(id) } unless yes
-    errors = yes ? create_from(card) : DataQuality::Review.reject(card.every_open_id, by: actor, reason: OwnerInbox::SAID_NO).flat_map(&:errors)
     if errors.any?
       reasons = errors.uniq.map { |error| error.to_s.sub(/\A(?:Facility|Organization): /, "").chomp(".") }
       flash[:alert] = "Not done: #{reasons.to_sentence}."
@@ -212,7 +219,8 @@ class Admin::InboxController < Admin::BaseController
 
     # "claim:<id>,<id>…" (a row and its copies) or "record:<Type>:<id>". Returns the errors, or nil when done.
     # Today's rows as the server builds them, once per request.
-    def selectable_entries = (@selectable_entries ||= OwnerInbox.new.sections.values.flatten)
+    def selectable_inbox = (@selectable_inbox ||= OwnerInbox.new)
+    def selectable_entries = (@selectable_entries ||= selectable_inbox.sections.values.flatten)
 
     def decide_pick(pick, yes:)
       kind, rest = pick.split(":", 2)
@@ -223,6 +231,8 @@ class Admin::InboxController < Admin::BaseController
         # Gone since the page loaded (decide and approve skip ids they can't find): not a success.
         return [ "no longer in the inbox" ] if Candidate.where(id: ids).count < ids.uniq.size
         return [ "Data Quality says no, so it's decided on its own row" ] if yes && Candidate.where(id: ids).any? { |claim| DataQuality::Recommendations.says_no?(claim) }
+        # A new company is created or turned down on its card, with its picks and corrections (Copilot, #1070).
+        return [ "a new company is decided on its card" ] if ids.intersect?(selectable_inbox.cards.keys)
         # The row as the server builds it, never ids the request strings together (Copilot): its companions are the
         # ones that ride with it.
         entry = selectable_entries.find { |row| row.ids.sort == ids.sort } or return [ "no longer in the inbox" ]
