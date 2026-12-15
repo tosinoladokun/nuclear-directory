@@ -54,11 +54,14 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
       OwnerFile.to_csv(OwnerFile.rows(bytes))
     end
     stats = { "index" => index_read, "file" => file, "snapshot" => result.to_s, "rows" => [ CSV.parse(source.reload.content_text.to_s).size - 1, 0 ].max,
-      "superseded" => (supersede_older_files(source) if source.crawl_ok?) }.compact
+      "superseded" => (supersede_older_files(source) if source.crawl_ok?), "copies_closed" => close_copies.nonzero? }.compact
     # Plants still waiting for their first night: read again tomorrow.
-    if source.crawl_ok? && source.extracted_sha256.present? && (shares(source).keys - proposed_plants.to_a).any?
-      source.update!(extracted_sha256: nil, extracted_rows_sha256: nil)
-      stats["plants_waiting"] = (shares(source).keys - proposed_plants.to_a).size
+    if source.crawl_ok? && source.extracted_sha256.present?
+      waiting = shares(source).keys - proposed_plants(shares(source)).to_a
+      if waiting.any?
+        source.update!(extracted_sha256: nil, extracted_rows_sha256: nil)
+        stats["plants_waiting"] = waiting.size
+      end
     end
     stats
   rescue OwnerFile::Unreadable => error
@@ -79,7 +82,7 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
 
   def extract(source, _run)
     all = shares(source)
-    done = proposed_plants
+    done = proposed_plants(all)
     plants = all.select { |id, _| done.include?(id) }.merge(all.reject { |id, _| done.include?(id) }.sort_by { |id, _| id.to_i }.first(@plants_per_night).to_h)
     owners = plants.values.flat_map { |plant| plant[:rows] }.group_by { |row| row["owner_eia_utility_id"] }
     owners.map { |_, rows| owner_candidate(rows.first) } + plants.values.flat_map { |plant| link_candidates(plant) }
@@ -133,28 +136,29 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
     end
   end
 
-  # An owner EIA's file names every night, and the directory can't place yet,
-  # waits as one company claim until a person settles it (#996): the same
-  # EIA utility ID, or when either has none, the same name as the directory
-  # normalises it. A rejected claim blocks it too, as a person's decision wins
-  # over a later read (DQ, 27 Nov), except a copy closed as a duplicate,
-  # whose kept claim blocks instead. Only unplaced claims: one matched to a
-  # company goes on to Match, which keeps one per fact and replaces a quote
-  # the file no longer has (Match#settle).
+  # A row EIA's file repeats every night isn't proposed again while its claim
+  # is open, or once it's rejected: a person's decision wins over a later read
+  # (DQ, 27 Nov), except a copy closed as a duplicate, whose kept claim blocks
+  # instead.
+  # - An owns claim is the same when it says exactly the same. A published one
+  #   (merged, confirmed) is read again, which is how it stays confirmed.
+  # - An owner the directory can't place yet waits as one company claim
+  #   (#996): the same EIA utility ID, or when either has none, the same name
+  #   as the directory normalises it. One matched to a company goes on to
+  #   Match, which keeps one per fact and replaces a quote the file no longer
+  #   has (Match#settle).
   def earlier_claims(source)
-    source.candidates.where(kind: "organization", subject_id: nil, status: %w[new matched needs_review rejected])
+    source.candidates.where(kind: %w[organization facility_relationship], status: %w[new matched needs_review rejected])
   end
 
   def waiting_claim(attrs, earlier_claims)
-    return unless attrs[:kind].to_s == "organization"
-
+    kind = attrs[:kind].to_s
     payload = attrs[:payload].to_h
     earlier_claims.find do |claim|
-      next false unless claim.kind == "organization" && claim.subject_id.nil?
+      next false unless claim.kind == kind && claim.status.in?(%w[new matched needs_review rejected])
       next false if claim.status_rejected? && claim.notes.to_s.match?(DUPLICATE)
-      next false unless claim.status.in?(%w[new matched needs_review rejected])
 
-      same_owner?(payload, claim.payload.to_h)
+      kind == "organization" ? claim.subject_id.nil? && same_owner?(payload, claim.payload.to_h) : claim.payload == payload
     end
   end
 
@@ -172,17 +176,35 @@ class DataQuality::Plugins::EiaOwners < DataQuality::Plugin
     # Each plant in the source's rows: { plant id => { eia_plant_id:, name:,
     # rows:, owners: [{ id:, name:, pct:, rows: }], total:, per_unit:,
     # units: { "Catawba 1" => [{ id:, name:, pct:, row: }] } } }. Cached per snapshot.
-    # EIA plant IDs this kind has already proposed owners for.
-    def proposed_plants
-      Candidate.joins(:source).where(sources: { source_kind: }, kind: "facility_relationship")
-        .pluck(Arel.sql("COALESCE(candidates.payload->'facility'->>'eia_plant_id', candidates.payload->'facility'->'identify'->>'eia_plant_id')")).compact.to_set
-    end
-
     def shares(source)
       @shares ||= {}
       @shares[[ source.id, source.content_sha256 ]] ||= begin
         rows = CSV.parse(source.content_text.to_s, headers: true).map(&:to_h)
         rows.group_by { |row| row["eia_plant_id"] }.transform_values { |plant_rows| plant(plant_rows) }
+      end
+    end
+
+    # EIA plant IDs this kind has already proposed owners for. A claim on a unit
+    # (Catawba) carries the unit's name and no plant ID.
+    def proposed_plants(plants)
+      facilities = Candidate.joins(:source).where(sources: { source_kind: }, kind: "facility_relationship")
+        .pluck(Arel.sql("COALESCE(candidates.payload->'facility'->>'eia_plant_id', candidates.payload->'facility'->'identify'->>'eia_plant_id'), " \
+          "candidates.payload->'facility'->>'name'"))
+      ids = facilities.filter_map(&:first).to_set
+      units = facilities.filter_map { |id, name| name unless id }.to_set
+      ids.merge(plants.filter_map { |id, plant| id if plant[:units].keys.any? { |unit| units.include?(unit) } })
+    end
+
+    # Copies of an open owns claim that earlier nights added (each read of a
+    # per-unit plant made another): all but the first are closed, and the
+    # first stays for a person. Only copies nobody has acted on.
+    def close_copies
+      open = Candidate.joins(:source).where(sources: { source_kind: }, kind: "facility_relationship", subject_id: nil, status: "needs_review")
+        .order(:id).pluck(:id, :source_id, :payload, :reviewed_by, :reopenings)
+      open.group_by { |_, source_id, payload| [ source_id, payload ] }.values.sum do |(first, *), *copies|
+        ids = copies.filter_map { |id, _, _, reviewed_by, reopenings| id if reviewed_by.nil? && reopenings.blank? }
+        Candidate.where(id: ids, status: "needs_review").update_all(status: "rejected",
+          notes: "Duplicate of claim #{first}: the same EIA-860 owner row, re-added by each daily crawl", updated_at: Time.current)
       end
     end
 

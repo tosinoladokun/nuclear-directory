@@ -429,4 +429,47 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
 
     assert_equal 2, companies("7140").size, "the new read's claim goes on to Match, which settles the pair"
   end
+
+  def unit_claims = Candidate.where(kind: "facility_relationship").order(:id).to_a.select { |c| c.payload["facility"]["eia_plant_id"].nil? }
+
+  test "a plant claimed by unit counts as proposed, so the next night doesn't read the file again" do
+    run!
+    count = Candidate.count
+    source.update_columns(fetched_at: 2.days.ago)
+
+    DataQuality::Pipeline.run("eia_owners", plugin:, only: %w[crawl])
+
+    assert_predicate source.extracted_sha256, :present?
+    DataQuality::Pipeline.run("eia_owners", plugin:, only: %w[extract])
+    assert_equal count, Candidate.count
+  end
+
+  test "an owns row identical to one still open, or rejected, isn't added again; a published one is read again" do
+    run!
+    open, rejected, published = unit_claims
+    rejected.update_columns(status: "rejected", notes: "Wrong unit")
+    published.update_columns(status: "merged")
+
+    read_again!
+
+    same = ->(claim) { unit_claims.count { |other| other.payload == claim.payload } }
+    assert_equal [ 1, 1, 2 ], [ same.(open), same.(rejected), same.(published) ]
+    assert_operator open.reload.crawl_run_id, :>, rejected.reload.crawl_run_id, "the open one is seen by this read"
+  end
+
+  test "the nightly job closes the copies earlier nights added, keeping the first and anything a person touched" do
+    run!
+    first = unit_claims.first
+    # As in production: a unit the directory has no exact name for, so the claim is on no record.
+    first.update_columns(subject_type: nil, subject_id: nil)
+    assert first.status_needs_review?
+    copy = first.dup.tap(&:save!)
+    reopened = first.dup.tap { |c| c.update!(reopenings: [ { "by" => "human:tosin" } ]) }
+    source.update_columns(fetched_at: 2.days.ago)
+
+    DataQuality::Pipeline.run("eia_owners", plugin:, only: %w[crawl])
+
+    assert_equal %w[needs_review rejected needs_review], [ first, copy, reopened ].map { |c| c.reload.status }
+    assert_equal "Duplicate of claim #{first.id}: the same EIA-860 owner row, re-added by each daily crawl", copy.notes
+  end
 end
