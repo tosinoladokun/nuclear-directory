@@ -20,7 +20,7 @@ class ReleaseData::ToolsTest < ActiveSupport::TestCase
     queries = 0
     ActiveSupport::Notifications.subscribed(->(*) { queries += 1 }, "sql.active_record") do
       result = ask("get_summary", group_by: "state")
-      assert_equal({ version: "2026.12", released_on: "2026-12-10", url: "https://nuclear-directory.org/data" }, result[:release])
+      assert_equal({ version: "2026.12", released_on: "2026-12-10", doi: "10.5281/zenodo.23703377", url: "https://nuclear-directory.org/data" }, result[:release])
       assert_equal "Nuclear Directory, nuclear-directory.org, CC BY 4.0", result[:credit]
     end
     assert_equal 0, queries
@@ -46,6 +46,34 @@ class ReleaseData::ToolsTest < ActiveSupport::TestCase
     assert_equal [ "https://source1.example", "https://source2.example" ], result[:sources].map { |s| s["url"] }
     assert_equal 0, ask("get_company", slug: "triso-x", link_type: "owns")[:total_links]
     assert_equal "No company with slug nobody. Try search_companies.", refusal("get_company", slug: "nobody")
+  end
+
+  test "get_company pages through many links, and every source id in an answer is in its sources" do
+    tables = release_tables
+    ids = (1..70).to_a
+    tables["companies"] += ids.map { |n| company_row("lab-#{n}", "Lab #{n}") }
+    tables["relationships"] += ids.map { |n| link_row("company-#{n + 100}", "funds", "centrus", "companies", "lab-#{n}") }
+    tables["sources"] = (1..300).map { |id| tables["sources"].first.merge("id" => id, "url" => "https://source#{id}.example") }
+    tables["evidence"] += ids.flat_map { |n| (0..2).map { |k| { "fact_table" => "relationships", "fact_key" => "company-#{n + 100}", "fact_part" => nil, "source_id" => n * 4 + k } } }
+    ReleaseData.reset!
+    stub_release(tables:)
+
+    seen, offset = [], 0
+    while offset
+      page = ask("get_company", slug: "centrus", link_type: "funds", offset:)
+      assert_operator page[:links].size, :<=, 20
+      cited = page[:links].flat_map { |link| link["source_ids"] } + page[:company]["source_ids"]
+      assert_empty cited - page[:sources].map { |source| source["id"] }
+      seen += page[:links].map { |link| link["to_slug"] }
+      offset = page[:next_offset]
+    end
+    assert_equal ids.map { |n| "lab-#{n}" }, seen
+
+    tables["evidence"] += (1..50).map { |id| { "fact_table" => "companies", "fact_key" => "centrus", "fact_part" => nil, "source_id" => id } }
+    ReleaseData.reset!
+    stub_release(tables:)
+    record = ask("get_company", slug: "centrus", link_type: "supplies")[:company]
+    assert_equal [ 20, 50 ], [ record["source_ids"].size, record["total_sources"] ]
   end
 
   test "list_facilities lists sites by default, units for a reactor type, and filters" do

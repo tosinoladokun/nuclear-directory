@@ -1,6 +1,6 @@
 class ReleaseData::Tools::ListFacilities < ReleaseData::Tools::Base
   NAME = "list_facilities".freeze
-  DESCRIPTION = "US nuclear plants, reactors and fuel cycle sites. A site is a place; a unit is one reactor under a site. level is site unless " \
+  DESCRIPTION = "US nuclear plants, reactors and fuel cycle sites. A site is a place; a unit is one reactor, or at a few fuel sites one plant, under a site. level is site unless " \
     "you give reactor_type, which is stated on units. capacity_mw is net summer MW from EIA-860M; a site's is the total of its operating units. " \
     "Use get_facility with a returned slug for its owners, operator and sources.".freeze
   DEFAULT_LIMIT = 25

@@ -21,7 +21,7 @@ stateless: POST only, no session, no cookie.
 | Tool | Inputs | Answers |
 |---|---|---|
 | `search_companies` | `query`, `bucket`, `role`, `technology`, `hq_state`, `limit` (20, at most 50); at least one of the first five | Matching companies |
-| `get_company` | `slug`, `link_type` | Every field, its links both ways (the first 60) and their sources |
+| `get_company` | `slug`, `link_type`, `offset` | Every field, its links both ways (20 at a time) and their sources |
 | `list_facilities` | `state`, `status`, `facility_type`, `reactor_type`, `level`, `limit` (25, at most 100) | Plants and sites, or reactors |
 | `get_facility` | `slug` | Every field, a site's units, linked companies and sources |
 | `get_summary` | `group_by`: `state`, `status`, `facility_type`, `reactor_type` or `bucket` | Counts, with operating capacity in net summer MW |
@@ -30,11 +30,13 @@ Field names are the dataset's: see its
 [data dictionary](https://github.com/tosinoladokun/nuclear-directory-data/blob/main/DATA-DICTIONARY.md).
 `total` says how many records match when a list is cut short. In
 `get_company` and `get_facility`, each fact's `source_ids` point into
-`sources`.
+`sources`, and every one of them is in the same answer. A record cited by
+more than 20 documents lists 20 and gives `total_sources`. When `get_company`
+has more links, `next_offset` is where to go on.
 
 ## Answers
 
-- Every answer names its release (`version`, `released_on`) and carries the
+- Every answer names its release (`version`, `released_on`, `doi`) and carries the
   credit line "Nuclear Directory, nuclear-directory.org, CC BY 4.0". Records
   carry their page's `url`.
 - Answers come from the newest published release, so they can be up to a

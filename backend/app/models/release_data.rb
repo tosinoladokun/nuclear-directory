@@ -59,7 +59,9 @@ module ReleaseData
 
           rows
         end
-        Release.new(version: latest.fetch("version"), released_on: latest.fetch("released_on"), doi: latest["doi"] || latest["concept_doi"], tables:)
+        # The release's own DOI when latest.json has it, else the dataset's, which covers every release.
+        doi = latest["doi"] || latest["concept_doi"] || StructuredDataHelper::DATASET_DOI
+        Release.new(version: latest.fetch("version"), released_on: latest.fetch("released_on"), doi:, tables:)
       end
 
       def fetch(url)

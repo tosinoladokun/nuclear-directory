@@ -2,7 +2,7 @@
 # request: the transport is stateless, so there is nothing to keep between them.
 module ReleaseData::McpServer
   INSTRUCTIONS = "Read-only facts about the US nuclear supply chain from Nuclear Directory's open dataset. Every answer names the release it " \
-    "comes from; it can be up to a month behind nuclear-directory.org. Cite the record's url and the credit line. If something isn't found, " \
+    "comes from; it can be up to a month behind nuclear-directory.org. Give any count with the version and date of the release it comes from. Cite the record's url, the credit line and the release's DOI. If something isn't found, " \
     "say it isn't in the directory rather than guessing.".freeze
 
   # client: who is asking, when the request doesn't say so itself.
