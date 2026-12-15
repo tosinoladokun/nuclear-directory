@@ -178,9 +178,10 @@ class OwnerInbox
     @reopened_companies ||= Candidate.where("jsonb_array_length(reopenings) > 0").pluck(:subject_type, :subject_id, :reopenings)
       .each_with_object({}) do |(type, subject_id, reopenings), latest|
         reopenings.each do |one|
-          company = one["company_id"] || (subject_id if type == "Organization") or next
           at = Time.iso8601(one["at"])
-          latest[company] = at if latest[company].nil? || at > latest[company]
+          (one["company_ids"] || [ (subject_id if type == "Organization") ].compact).each do |company|
+            latest[company] = at if latest[company].nil? || at > latest[company]
+          end
         end
       end
   end
@@ -271,6 +272,24 @@ class OwnerInbox
     claims.to_h do |claim|
       [ claim.id, claim.subject_type == "Organization" ? claim.subject_id : (roles[claim.subject_id] if claim.subject_type == "OrganizationRole") ]
     end
+  end
+
+  # Every company a claim is a claim of, as without_declined reads it: both ends of a link, and a deal term's
+  # link. A reopening records them (Review.reopen).
+  def self.companies_behind(claim)
+    id = claim.subject_id
+    case claim.subject_type
+    when "Organization" then [ id ]
+    when "OrganizationRole", "OrganizationTechnology", "FacilityRelationship", "LicensingStage"
+      claim.subject_type.constantize.where(id:).pluck(:organization_id)
+    when "Relationship" then Relationship.where(id:).pluck(:from_organization_id, :to_organization_id).flatten
+    when "DealTerm"
+      term = DealTerm.find_by(id:) or return []
+      return [ term.link_id ] if term.link_type == "Organization"
+
+      companies_behind(Candidate.new(subject_type: term.link_type, subject_id: term.link_id))
+    else []
+    end.compact
   end
 
   # Judged for a bulk Yes (#777): Data Quality's own approve, still current, never contradicted, its quote still in its

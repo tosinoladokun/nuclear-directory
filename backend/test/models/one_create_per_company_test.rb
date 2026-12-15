@@ -162,6 +162,42 @@ class OneCreatePerCompanyTest < ActiveSupport::TestCase
     end
   end
 
+  test "a claim reopened within the same second as his No counts as after it" do
+    proposed_but_unshown
+    first = description_claim
+    other = legal_name_claim
+    legal_name_claim
+    second = 1.hour.ago.change(usec: 0)
+    # Two claims take his No, so the other still carries it once the first is reopened.
+    travel_to(second + 0.2, with_usec: true) { DataQuality::Review.reject([ first.id, other.id ], by: "human:tosin", reason: "Said no in Today") }
+    travel_to(second + 0.6, with_usec: true) { DataQuality::Review.reopen([ first.id ], by: "human:tosin", reason: "look again") }
+
+    assert_predicate about_company, :any?
+  end
+
+  test "reopening a technology, licensing, link or deal term claim of the company lifts his No" do
+    proposed_but_unshown
+    description_claim
+    say_no
+    legal_name_claim
+    other = Organization.create!(name: "Published Co", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    link = Relationship.create!(from_organization: other, to_organization: @company, relationship_type: "supplies")
+    facts = {
+      "organization_technology" => OrganizationTechnology.create!(organization: @company, technology: Technology.create!(key: "fusion", name: "Fusion")),
+      "licensing_stage" => LicensingStage.create!(organization: @company, stage: "pre_application", nrc_docket: "99902104", effective_on: Date.current),
+      "relationship" => link,
+      "deal_term" => DealTerm.create!(link:, term_type: "offtake", capacity_mw: 100)
+    }
+    facts.each do |kind, fact|
+      rejected = Candidate.create!(source: @site, crawl_run: @run, kind:, status: "rejected", quote: "Leapfrog builds reactors.",
+        payload: {}, subject_type: fact.class.name, subject_id: fact.id, reviewed_by: "human:tosin", reviewed_at: 1.minute.ago)
+      assert_empty about_company, "before reopening the #{kind} claim"
+      DataQuality::Review.reopen([ rejected.id ], by: "human:tosin", reason: "look again")
+      assert_predicate about_company, :any?, "after reopening the #{kind} claim"
+      rejected.update_columns(reopenings: [])
+    end
+  end
+
   test "a claim Data Quality said no to never rides along, even when the verifier recommended it (DQ, 12 Nov)" do
     claim(source: @page, payload: {}, proposed_subject: true, ai_recommendation: "recommend_publish")
     website = claim(source: @site, payload: { "website" => "https://leapfrog.example" }, quote: "Leapfrog builds reactors.", ai_recommendation: "recommend_publish")
