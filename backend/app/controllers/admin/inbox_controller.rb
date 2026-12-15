@@ -20,7 +20,7 @@ class Admin::InboxController < Admin::BaseController
     results = if yes
       DataQuality::Review.approve(ids, by: actor, reason: "Approved in Today")
     else
-      DataQuality::Review.reject(ids, by: actor, reason: "Said no in Today")
+      DataQuality::Review.reject(ids, by: actor, reason: OwnerInbox::SAID_NO)
     end
     stopped = results.reject(&:ok?)
     if stopped.empty?
@@ -73,7 +73,7 @@ class Admin::InboxController < Admin::BaseController
     result = if params[:decision] == "yes"
       DataQuality::Review.approve_fact(type:, id:, by: actor, reason: "Created in Today")
     else
-      DataQuality::Review.reject_fact(type:, id:, by: actor, reason: "Said no in Today")
+      DataQuality::Review.reject_fact(type:, id:, by: actor, reason: OwnerInbox::SAID_NO)
     end
     if result.ok? then flash[:notice] = params[:decision] == "yes" ? "Done. It's live." : "Said no."
     else flash[:alert] = "Not done: #{Array(result.errors).to_sentence}."
@@ -200,7 +200,7 @@ class Admin::InboxController < Admin::BaseController
           elsif claim.id == main && !OwnerInbox.judged?(claim) then "Data Quality hasn't checked it"
           end
         end
-        results = yes ? DataQuality::Review.approve(ids, by: actor, reason: SELECTED_YES, safe_check: recheck) : DataQuality::Review.reject(ids, by: actor, reason: "Said no in Today (selected)")
+        results = yes ? DataQuality::Review.approve(ids, by: actor, reason: SELECTED_YES, safe_check: recheck) : DataQuality::Review.reject(ids, by: actor, reason: "#{OwnerInbox::SAID_NO} (selected)")
         stopped = results.reject(&:ok?)
         return stopped.flat_map(&:errors).uniq if stopped.any?
 
@@ -210,7 +210,7 @@ class Admin::InboxController < Admin::BaseController
         type, id = rest.to_s.split(":", 2)
         return [ "unknown row" ] unless %w[Organization Facility].include?(type)
 
-        yes ? DataQuality::Review.approve_fact(type:, id: id.to_i, by: actor, reason: "Created in Today") : DataQuality::Review.reject_fact(type:, id: id.to_i, by: actor, reason: "Said no in Today")
+        yes ? DataQuality::Review.approve_fact(type:, id: id.to_i, by: actor, reason: "Created in Today") : DataQuality::Review.reject_fact(type:, id: id.to_i, by: actor, reason: OwnerInbox::SAID_NO)
       else return [ "unknown row" ]
       end
       result.ok? ? nil : Array(result.errors)
