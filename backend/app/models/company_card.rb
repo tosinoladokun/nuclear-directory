@@ -103,7 +103,11 @@ class CompanyCard
   # picks: { field => choice key or NONE }; edits: { field => typed text }; dropped: ["role:<key>", …].
   # All or nothing: returns why not, and changes nothing.
   def create(by:, picks: {}, edits: {}, dropped: [])
-    values = rows.reject(&:multiple?).to_h { |row| [ row.field, final_value(row, picks[row.field], edits[row.field]) ] }
+    values = rows.reject(&:multiple?).to_h do |row|
+      # A status has no typed correction: left out, the record keeps its own.
+      out = row.field == "status" && row.choices.any? { |choice| dropped.include?("status:#{choice.key}") }
+      [ row.field, (final_value(row, picks[row.field], edits[row.field]) unless out) ]
+    end
     TEXT_FIELDS.each { |field| values[field] = edits[field].to_s.squish if !values.key?(field) && edits[field].present? }
     problem = TYPED.keys.filter_map { |field| typed_problem(field, edits[field]) }.first
     problem ||= "give the company a name" if values["name"].blank?
@@ -299,6 +303,8 @@ class CompanyCard
       company.reload
       changes = values.each_with_object({}) do |(field, value), attributes|
         next if normal(field, value) == normal(field, record_value(field))
+        # Every record has a status: none picked leaves it as it is.
+        next if field == "status" && value.blank?
 
         if field == "hq"
           city, state = value.to_s.split(", ", 2)

@@ -29,22 +29,24 @@
       <% card.rows.each_with_index do |row, index| %>
         <% boxed, ruled = boxes[index], rules[index] %>
         <% if ruled && index.positive? %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
-        <% if row.multiple? %>
+        <%# A status is one of three words: like a role, it is left out, never typed. %>
+        <% if row.multiple? || (row.field == "status" && !boxed) %>
           <% row.choices.each_with_index do |choice, n| %>
+            <% shown = row.field == "status" ? choice.value.humanize : field_display(row.field, choice.value) %>
             <dt class="type-label"><%= row.label if n.zero? %></dt>
             <dd>
               <div class="nd-facts__val nd-facts__list">
-                <span class="nd-facts__value"><%= field_display(row.field, choice.value) %></span>
+                <span class="nd-facts__value"><%= shown %></span>
                 <span class="nd-facts__out type-small text-ink-muted">Left out</span>
                 <label class="nd-btn nd-btn--ghost nd-btn--sm nd-facts__toggle">
                   <%= check_box_tag "drop[]", "#{row.field}:#{choice.key}", card.doubt(choice.claim).present?, class: "sr-only", id: nil,
-                        aria: { label: "Leave out #{field_display(row.field, choice.value)}" } %>
+                        aria: { label: "Leave out #{"the status " if row.field == "status"}#{shown}" } %>
                   <span class="nd-facts__off">Wrong</span><span class="nd-facts__on">Undo</span>
                 </label>
               </div>
               <% if (doubt = card.doubt(choice.claim)) %><p class="type-small m-0 text-critical"><%= doubt %></p><% end %>
             </dd>
-            <dd><%= render "admin/inbox/card_evidence", claim: choice.claim, value: field_display(row.field, choice.value), more: choice.claims.size - 1 %></dd>
+            <dd><%= render "admin/inbox/card_evidence", claim: choice.claim, value: shown, more: choice.claims.size - 1 %></dd>
           <% end %>
         <% elsif boxed %>
           <% row.choices.each_with_index do |choice, n| %>
@@ -52,7 +54,7 @@
             <dd>
               <label class="nd-row nd-choice">
                 <%= radio_button_tag "pick[#{row.field}]", choice.key, row.picked == choice.key, class: "nd-check", id: nil %>
-                <span class="nd-facts__value"><%= choice.value %></span>
+                <span class="nd-facts__value"><%= row.field == "status" ? choice.value.humanize : choice.value %></span>
               </label>
               <% if choice.claim && (doubt = card.doubt(choice.claim)) %><p class="type-small m-0 text-critical"><%= doubt %></p><% end %>
             </dd>

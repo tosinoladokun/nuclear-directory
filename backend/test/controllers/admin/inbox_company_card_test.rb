@@ -348,6 +348,31 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_equal "pending", @company.reload.verification_status
   end
 
+  # Design on #1070: a status is one of three words, so it is left out, never typed.
+  test "a status shows in words and Wrong leaves it out" do
+    stated = claim("https://spacenukes.test/status", "company_pages", { "status" => "defunct" })
+    get admin_inbox_path
+    assert_select "li.nd-co .nd-facts__list .nd-facts__value", text: "Defunct"
+    assert_select "li.nd-co .nd-facts__list input[name='drop[]'][value^='status:']:not([checked])", 1
+    assert_select "li.nd-co [name='edit[status]']", 0
+    key = card.rows.find { |r| r.field == "status" }.choices.first.key
+    create drop: [ "status:#{key}" ]
+    assert_nil flash[:alert]
+    assert_equal [ "verified", "active" ], [ @company.reload.verification_status, @company.status ]
+    assert_equal "rejected", stated.reload.status
+  end
+
+  test "disputed statuses keep radios, and None of these keeps the record's" do
+    claim("https://spacenukes.test/status", "company_pages", { "status" => "defunct" })
+    claim("https://news.test/status", "news", { "status" => "acquired" })
+    get admin_inbox_path
+    assert_select "li.nd-co .nd-choice .nd-facts__value", text: "Defunct"
+    assert_select "li.nd-co .nd-choice .nd-facts__value", text: "Acquired"
+    create pick: { status: "none" }
+    assert_nil flash[:alert]
+    assert_equal "active", @company.reload.status
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")
