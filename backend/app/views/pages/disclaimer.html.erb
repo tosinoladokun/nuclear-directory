@@ -1,7 +1,9 @@
 <% content_for :title, "Disclaimer · Nuclear Directory" %>
+<% description = "Nuclear Directory is built from public sources. It may be incomplete or out of date, and it isn't safety or investment advice." %>
+<% content_for :og_description, description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= disclaimer_url %>">
-  <meta name="description" content="Nuclear Directory is built from public sources. It may be incomplete or out of date, and it isn't safety or investment advice.">
+  <meta name="description" content="<%= description %>">
 <% end %>
 <%= render layout: "pages/frame", locals: { current: :disclaimer, title: "Disclaimer", updated: "October 2026",
       summary: "Nuclear Directory is a reference built from public sources. Check a fact's source before you rely on it.",

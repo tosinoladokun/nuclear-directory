@@ -1,8 +1,10 @@
 <% content_for :title, "Nuclear Directory" %>
 <%# Drawn without a visitor (PageWarmJob builds the cards in the background), the page is A. %>
 <% home_variant = @home_variant || HomeVariant.new("A") %>
+<% description = "Search the US nuclear industry: who makes the fuel, builds the reactors, runs the plants, buys the power and funds it. Free to read and download." %>
+<% content_for :og_description, description %>
 <% content_for :head do %>
-  <meta name="description" content="Search the US nuclear industry: who makes the fuel, builds the reactors, runs the plants, buys the power and funds it.">
+  <meta name="description" content="<%= description %>">
   <link rel="canonical" href="<%= root_url %>">
   <%# The A/B test's version (#909), added to the page view and the home events by analytics.js. %>
   <meta name="home-variant" content="<%= home_variant.name %>"<% if home_variant.forced? %> data-forced="true"<% end %><% if @home_fallback %> data-fallback="true"<% end %>>

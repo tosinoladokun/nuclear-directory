@@ -7,7 +7,7 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "the privacy page says what analytics records, and that PostHog doesn't store IP addresses (#203)" do
     get privacy_path
 
-    assert_select "meta[name=description][content*=?]", "dead clicks, the country you're visiting from"
+    assert_select "meta[name=description][content*=?]", "dead clicks, your country"
     assert_select "h2#counts", "Analytics"
     assert_select "section[aria-labelledby=counts] p", /We use PostHog to see how the site is used\. We record:/
     # Everything analytics records, one item each (Tosin's shorter list, 27 Nov).

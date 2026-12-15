@@ -50,25 +50,42 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
   test "a page's own title and description lead its preview; others fall back to the site's" do
     get privacy_path
     assert_select "meta[property='og:title'][content=?]", "Privacy · Nuclear Directory"
+    assert_select "meta[property='og:description'][content^='What Nuclear Directory records']"
+
+    get new_correction_path
     assert_select "meta[property='og:description'][content^='Who makes the fuel']"
+  end
+
+  test "search results and link previews read the same words, 120 to 160 characters, on every public page" do
+    cite!(company("Kairos Power"))
+    cite!(plant("Plant Vogtle"))
+    [ root_path, companies_path, companies_path(category: "reactor-developers"), companies_path(tag: "fusion"),
+      company_path(slug: "kairos-power"), plant_path(slug: "plant-vogtle"), about_path, data_path, privacy_path, disclaimer_path,
+      bot_path, updates_path ].each do |path|
+      get path
+
+      meta = css_select("meta[name='description']").sole["content"]
+      assert_includes 120..160, meta.length, "#{path}: #{meta}"
+      assert_select "meta[property='og:description'][content=?]", meta
+    end
   end
 
   test "a company with nothing published yet still gets a plain line, never the old generic one (#292)" do
     company("Kairos Power")
     get company_path(slug: "kairos-power")
     assert_select "meta[property='og:title'][content=?]", "Kairos Power"
-    assert_select "meta[property='og:description'][content=?]", "Kairos Power, a company in the US nuclear industry."
-    assert_select "meta[name='description'][content=?]", "Kairos Power, a company in the US nuclear industry."
+    assert_select "meta[property='og:description'][content^=?]", "Kairos Power, a company in the US nuclear industry."
+    assert_select "meta[name='description'][content^=?]", "Kairos Power, a company in the US nuclear industry."
   end
 
   test "a category and the full listing preview with their own description, not the home page's (#246)" do
     get companies_path(category: "reactor-developers")
     line = "Companies designing reactors or developing new nuclear plants in the US, including small modular reactors and fusion."
-    assert_select "meta[name='description'][content=?]", line
-    assert_select "meta[property='og:description'][content=?]", line
+    assert_select "meta[name='description'][content^=?]", line
+    assert_select "meta[property='og:description'][content^=?]", line
 
     get companies_path
-    assert_select "meta[property='og:description'][content=?]", "All companies in the US nuclear industry."
+    assert_select "meta[property='og:description'][content^=?]", "All companies in the US nuclear industry."
   end
 
   test "preview and search descriptions say what's on the page, not how it's sourced (Tosin, #249)" do

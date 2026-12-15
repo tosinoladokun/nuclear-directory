@@ -402,12 +402,6 @@ module DirectoryHelper
   end
 
   # Two sentences, with a full stop between them unless the first has one.
-  # A plant's link preview and meta description (#246), from published facts
-  # only, each left out when it isn't known:
-  #   "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 4 operating units, 4,536 MWe.
-  #    Owned by Georgia Power and 3 others; operated by Southern Nuclear."
-  # Kept under PREVIEW_LIMIT characters: a long owner list becomes "<first>
-  # and <n> others", then the units and capacity go, then owners.
   PREVIEW_LIMIT = 160
 
   # What a plant is and how big: ["Operating power plant in Waynesboro, GA", "4 units, 4,468 MWe"] (either may be nil).
@@ -415,41 +409,18 @@ module DirectoryHelper
     # "Not operating" reads after the place, not before the type: "Power plant in Covert, MI, not operating".
     idle = profile.status == "not_operating"
     status = facility_status_label(profile.status) unless idle
-    kind = [ status, (status ? facility_type_label(profile.facility_type)&.downcase : facility_type_label(profile.facility_type)) ]
-      .compact.join(" ").presence
+    type = facility_type_label(profile.facility_type)
+    # "Fusion plant under construction", never "Under construction fusion plant".
+    kind = if status && profile.status == "under_construction"
+      "#{type || 'Site'} under construction"
+    else
+      [ status, (status ? type&.downcase : type) ].compact.join(" ").presence
+    end
     where = full_place(profile.city, profile.state)
     what = kind ? [ kind, (where && "in #{where}") ].compact.join(" ") : (where && "In #{where}")
     what = what ? "#{what}, not operating" : "Not operating" if idle
     capacity = "#{number_with_precision(profile.capacity_mw, precision: 2, strip_insignificant_zeros: true, delimiter: ",")} MWe" if profile.capacity_mw && profile.try(:shows_capacity?) != false
     [ what, [ units_summary(profile.units.map(&:status), shown_status: profile.status), capacity ].compact.join(", ").presence ]
-  end
-
-  def plant_preview_lead(profile)
-    what, size = plant_what_and_size(profile)
-    body = [ what, size ].compact.map { |part| part.end_with?(".") ? part : "#{part}." }.join(" ")
-    body.present? ? "#{profile.name}: #{body}" : profile.name
-  end
-
-  def plant_preview(profile)
-    what, size = plant_what_and_size(profile)
-    owners = profile.current_companies_for("owns").map(&:name)
-    operators = profile.current_companies_for("operates").map(&:name)
-    # Lists as the site writes them, without a serial comma ("A, B and C").
-    listed = ->(names) { names.to_sentence(last_word_connector: " and ") }
-    run_by = ->(owned) { [ (owned && "Owned by #{owned}"), (operators.any? && "operated by #{listed.call(operators)}") ].select(&:itself).join("; ").upcase_first.presence }
-    few_owners = owners.many? ? "#{owners.first} and #{pluralize(owners.size - 1, 'other')}" : owners.first
-
-    lines = [
-      [ what, size, run_by.call(listed.call(owners).presence) ],
-      [ what, size, run_by.call(few_owners) ],
-      [ what, nil, run_by.call(few_owners) ],
-      [ what, nil, run_by.call(nil) ],
-      [ what, nil, nil ]
-    ].map do |parts|
-      body = parts.compact.map { |part| part.end_with?(".") ? part : "#{part}." }.join(" ")
-      body.present? ? "#{profile.name}: #{body}" : profile.name
-    end
-    lines.find { |line| line.length <= PREVIEW_LIMIT } || lines.last.truncate(PREVIEW_LIMIT, separator: " ")
   end
 
   # A company's role as a noun for its <title> (#292): "Energy Fuels:
@@ -522,47 +493,142 @@ module DirectoryHelper
     "#{profile.name} is #{kind}#{" in #{where}" if where}#{", with #{with}" if with.present? && where}#{" with #{with}" if with.present? && !where}."
   end
 
-  # The meta description of a company (Tosin, 29 Oct): its one-line description, then what the page counts:
-  # "Oklo: Develops advanced fission power plants. 3 plants, 2 deals." With no description, the summary sentence, then only
-  # the counts it doesn't already say (investors). Link previews keep company_description.
-  def company_meta_description(profile)
-    lead = profile.description.presence
-    summary = company_summary(profile)
-    head = if lead then "#{profile.name}: #{lead.end_with?('.') ? lead : "#{lead}."}"
-    else summary || "#{profile.name}, a company in the US nuclear industry."
+  # A page's description, for search results and link previews (meta and og read the same words). Bing wants at least 120
+  # characters and cuts past 160, so: the facts that fit, in order, then, only while it's still short, the longest closing
+  # line about the directory that fits. A fact is never cut in half to make room, and nothing ends in "…". The closing
+  # lines don't talk about sourcing (Tosin, #249).
+  DESCRIPTION_MIN = 120
+  # The longest is for the shortest records ("ARC: Site." is 10 characters).
+  CLOSINGS = [
+    "Free to read in Nuclear Directory, a reference to the companies, power plants and sites of the US nuclear industry.",
+    "Free to read in Nuclear Directory, a reference to the companies and power plants of the US nuclear industry.",
+    "Free to read in Nuclear Directory, a US nuclear industry reference.",
+    "Free to read in Nuclear Directory."
+  ].freeze
+
+  def page_description(head, facts = [])
+    text = cut_at_word(head, PREVIEW_LIMIT)
+    facts.compact.each { |fact| text = "#{text} #{fact}" if "#{text} #{fact}".length <= PREVIEW_LIMIT }
+    return text if text.length >= DESCRIPTION_MIN
+
+    closing = CLOSINGS.find { |line| "#{text} #{line}".length <= PREVIEW_LIMIT }
+    closing ? "#{text} #{closing}" : text
+  end
+
+  # Whole words only, ending in a full stop, with no dangling "and", "the" or comma and no "…".
+  def cut_at_word(text, limit)
+    return text if text.length <= limit
+
+    cut = text.truncate(limit - 1, separator: " ", omission: "")
+    loop do
+      shorter = cut.sub(/(?:[\s,;:(\-]+|\s+(?:and|or|the|a|an|of|in|for|to|with|on|at|by|its|as|from|that))\z/i, "")
+      break if shorter == cut
+
+      cut = shorter
     end
-    head = head.truncate(PREVIEW_LIMIT, separator: " ") if head.length > PREVIEW_LIMIT
+    cut.end_with?(".") ? cut : "#{cut}."
+  end
+
+  # A company's description: its one-line description when published (else what it is and where), then what the page counts
+  # and its legal name. Never a sentence about a link: "Supplies X" or "Operates P" would state a relationship flat, and the
+  # record may be an announced plan, a term sheet, a letter of intent or a lease (PM, 21 Nov). The page says what each link is.
+  #   "Oklo: Develops advanced fission power plants. 1 plant, 1 deal, 1 investor. …"
+  def company_description(profile)
+    summary = company_summary(profile)
+    lead = profile.description.presence
+    head = if lead then "#{profile.name}: #{lead.end_with?('.') ? lead : "#{lead}."}"
+    else summary
+    end
+    # A one-line description too long to fit gives way to the role and place, which fit whole.
+    head = fallback_head(profile) || head if lead && head.length > PREVIEW_LIMIT
+    head ||= bare_head(profile)
+
     investors = [ investors_of(profile).size, "investor" ]
     counts = if lead.nil? && summary
       counted(investors)
     else
       counted([ company_current_sites(profile).size, company_places_noun(profile) ], [ company_signed_deals(profile).size, "deal" ], investors)
     end
-    fit_counts(head, counts)
+    # A legal name that ends in its own full stop ("Energy Fuels Inc.") keeps just that one (#999).
+    legal = "Legal name: #{profile.legal_name.end_with?('.') ? profile.legal_name : "#{profile.legal_name}."}" if profile.legal_name.present? && profile.legal_name != profile.name
+    place = company_place_fact(profile) if lead
+    page_description(head, [ counts_sentence(head, counts), place, legal ])
   end
 
-  # The description with as many counts as fit PREVIEW_LIMIT, in order, dropping from the end.
-  def fit_counts(head, counts)
-    counts.size.downto(0).each do |n|
-      text = n.zero? ? head : "#{head} #{counts.first(n).join(', ')}."
-      return text if text.length <= PREVIEW_LIMIT
+  # As many counts as fit beside the head, in order, dropping from the end; nil when none does.
+  def counts_sentence(head, counts)
+    counts.size.downto(1).map { |n| "#{counts.first(n).join(', ')}." }.find { |sentence| "#{head} #{sentence}".length <= PREVIEW_LIMIT }
+  end
+
+  def company_role_and_place(profile)
+    role = profile.shown_roles.first && role_label(profile.shown_roles.first.role)
+    where = location(profile.hq_city, profile.hq_state, country: (profile.organization.country_code if profile.sourced?))
+    [ role, where ]
+  end
+
+  # "Headquartered in Santa Clara, CA." after a one-line description, which rarely says where.
+  def company_place_fact(profile)
+    where = company_role_and_place(profile).last
+    "Headquartered in #{where}." if where && !profile.description.to_s.include?(where.split(",").first)
+  end
+
+  def fallback_head(profile)
+    text = company_role_and_place(profile).compact.join(" in ").presence
+    text && "#{profile.name}: #{text.end_with?('.') ? text : "#{text}."}"
+  end
+
+  # With no sentence of its own: what it is and where; a role with no place as a sentence, not a bare label; and with
+  # nothing published yet, still a plain line about the company.
+  def bare_head(profile)
+    return fallback_head(profile) if company_role_and_place(profile).last
+
+    noun = profile.shown_roles.filter_map { |link| COMPANY_NOUNS[link.role.key] || COMPANY_NOUNS[link.role.parent&.key] }.first
+    return "#{profile.name} is #{noun.match?(/\A(?:[aeio]|un(?!i))/i) ? 'an' : 'a'} #{noun}." if noun
+
+    fallback_head(profile) || "#{profile.name}, a company in the US nuclear industry."
+  end
+
+  # The named owners hold only part of the plant: every one states a share and they total under 99% (South Texas Project:
+  # Constellation, 44%). "Owned by" would read as sole ownership (DQ, #1067). With a share unstated, nothing is claimed.
+  def part_owned?(profile)
+    shares = profile.links.select { |link| link.relationship_type == "owns" && (link.started_on.nil? || link.started_on <= Date.current) }
+      .group_by(&:organization).values.map { |own| (stated = own.map(&:ownership_pct).uniq).size == 1 ? stated.first : nil }
+    shares.any? && shares.all? && shares.sum < 99
+  end
+
+  # A plant's description: what it is, where and how big, who owns and operates it, then how many deals. A long list of
+  # owners becomes "<first> and <n> others"; the units and capacity, then owners, give way before anything is cut.
+  #   "Plant Vogtle: Operating power plant in Waynesboro, Georgia. 4 operating units, 4,536 MWe.
+  #    Owned by Georgia Power and 3 others; operated by Southern Nuclear."
+  def plant_description(profile)
+    what, size = plant_what_and_size(profile)
+    owners = profile.current_companies_for("owns").map(&:name)
+    operators = profile.current_companies_for("operates").map(&:name)
+    # Lists as the site writes them, without a serial comma ("A, B and C").
+    listed = ->(names) { names.to_sentence(last_word_connector: " and ") }
+    owned_by = part_owned?(profile) ? "Co-owned by" : "Owned by"
+    run_by = lambda do |owned|
+      text = [ (owned && "#{owned_by} #{owned}"), (operators.any? && "operated by #{listed.call(operators)}") ].select(&:itself).join("; ").upcase_first.presence
+      text && (text.end_with?(".") ? text : "#{text}.")
     end
-    head.truncate(PREVIEW_LIMIT, separator: " ")
+    few_owners = owners.many? ? "#{owners.first} and #{pluralize(owners.size - 1, 'other')}" : owners.first
+    sentence = ->(part) { part && (part.end_with?(".") ? part : "#{part}.") }
+    head = what ? "#{profile.name}: #{sentence.call(what)}" : "#{profile.name}, a US nuclear site."
+    size = sentence.call(size)
+    deals = counts_sentence(head, counted([ plant_deal_companies(profile).size, "deal" ]))
+
+    lines = [
+      [ size, run_by.call(listed.call(owners).presence) ],
+      [ size, run_by.call(few_owners) ],
+      [ nil, run_by.call(few_owners) ],
+      [ size, run_by.call(nil) ],
+      [ nil, run_by.call(nil) ],
+      [ size, nil ]
+    ]
+    facts = lines.find { |parts| [ head, *parts ].compact.join(" ").length <= PREVIEW_LIMIT } || []
+    page_description(head, [ *facts, deals ])
   end
 
-  # A plant's meta description: what it is and where, then "2 owners, 1 operator, 3 deals".
-  def plant_meta_description(profile)
-    base = plant_preview_lead(profile)
-    counts = counted([ profile.current_companies_for("owns").size, "owner" ], [ profile.current_companies_for("operates").size, "operator" ],
-      [ plant_deal_companies(profile).size, "deal" ])
-    fit_counts(base, counts)
-  end
-
-  # A company's meta and link-preview description (#292, #247), within
-  # PREVIEW_LIMIT: its one-line description when published, then facts from
-  # its plants and deals, each left out when it isn't known or doesn't fit.
-  #   "Southern Nuclear: Operates Plant Vogtle and 2 other plants. Legal name:
-  #    Southern Nuclear Operating Company, Inc."
   # "3 · 1 framework" (#487, Design): signed deals counted, staged ones noted.
   def deal_count(profile)
     staged = profile.deals.filter_map(&:stage).tally
@@ -578,22 +644,6 @@ module DirectoryHelper
   def qualified_link?(deal)
     text = deal.description.to_s
     text.match?(STAGE_WORDS) || (deal.relationship_type == "supplies" && text.present? && !text.match?(SUPPLY_WORDS))
-  end
-
-  # The link-preview text (og:description and the card): what the company is and where, then how many plants and deals. Never a sentence about
-  # a link: "Supplies X", "Invests in Y", "Operates P" state a relationship flat, and the record may be an announced plan, a term sheet, a letter of
-  # intent or a lease (PM, 21 Nov: NuScale, Samsung C&T, Prometheus, Dominion). The page itself says what each link is, with its stage.
-  def company_description(profile)
-    role = profile.shown_roles.first && role_label(profile.shown_roles.first.role)
-    lead = profile.description.presence || [ role, location(profile.hq_city, profile.hq_state, country: (profile.organization.country_code if profile.sourced?)) ].compact.join(" in ").presence
-    # With nothing published yet, still a plain line about the company.
-    text = lead ? "#{profile.name}: #{lead.end_with?('.') ? lead : "#{lead}."}" : "#{profile.name}, a company in the US nuclear industry."
-    text = text.truncate(PREVIEW_LIMIT, separator: " ") if text.length > PREVIEW_LIMIT
-    counts = counted([ company_current_sites(profile).size, company_places_noun(profile) ], [ company_signed_deals(profile).size, "deal" ])
-    text = fit_counts(text, counts)
-    # A legal name that ends in its own full stop ("Energy Fuels Inc.") keeps just that one (#999).
-    legal = "Legal name: #{profile.legal_name.end_with?('.') ? profile.legal_name : "#{profile.legal_name}."}" if profile.legal_name.present? && profile.legal_name != profile.name
-    legal && "#{text} #{legal}".length <= PREVIEW_LIMIT ? "#{text} #{legal}" : text
   end
 
   # Companies that invest in this one (equity, invests_in), from the deals the

@@ -5,9 +5,12 @@
   raw = "https://raw.githubusercontent.com/#{Dataset::Export::DATA_REPO}/v#{published_dataset[:version]}"
 %>
 <% content_for :title, "Open data: the US nuclear supply chain dataset | Nuclear Directory" %>
+<%# Search results cut at 160 characters; the dataset's JSON-LD keeps the full description. %>
+<% meta_description = "Every published fact in Nuclear Directory as open data: US nuclear companies, plants and the links between them. Free as CSV or JSON, licensed CC BY 4.0." %>
+<% content_for :og_description, meta_description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= data_url %>">
-  <meta name="description" content="<%= description %>">
+  <meta name="description" content="<%= meta_description %>">
 <% end %>
 <% summary = "Every fact in the directory is free to download as CSV or JSON, with the documents it comes from. Reuse it with credit." %>
 <%= json_ld_tag(dataset_json_ld(page_url: data_url, description:)) %>

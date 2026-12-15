@@ -7,8 +7,12 @@ require_relative "../support/directory_builders"
 class SearchTitlesTest < ActionDispatch::IntegrationTest
   include DirectoryBuilders
 
-  def meta_description = css_select("meta[name='description']").first["content"]
-  def og_description = css_select("meta[property='og:description']").first["content"]
+  # A short description ends in a line about the directory; these tests compare the facts before it (lengths are
+  # checked in link_preview_test, directory_helper_test and seeds_test).
+  def facts(text) = text.sub(/ Free to read in Nuclear Directory.*\z/, "")
+
+  def meta_description = facts(css_select("meta[name='description']").first["content"])
+  def og_description = facts(css_select("meta[property='og:description']").first["content"])
   # The link-preview description: what company and plant pages said in their meta tag before Tosin's 29 Oct SEO
   # change (their meta now carries counts; see the SEO tests below).
   def description = og_description
@@ -71,9 +75,8 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
 
     assert_select "head > title", "Alabama Power: plants | Nuclear Directory"
     assert_equal "Alabama Power is a utility in Birmingham, AL, with 3 plants.", meta_description
-    assert_equal "Alabama Power: Utility in Birmingham, AL. 3 plants.", description
-    assert_equal description, og_description
-    assert_no_match(/Plants, sites and deals/, description)
+    assert_equal meta_description, og_description
+    assert_no_match(/Plants, sites and deals/, meta_description)
   end
 
   test "a long description is cut at a word under 160 characters, and the legal name is added when it fits" do
@@ -111,7 +114,7 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
 
     assert_select "head > title", "Helion Energy: investors | Nuclear Directory"
     assert_match(/\AHelion Energy: Develops fusion power plants\. 1 investor\.\z/, meta_description)
-    assert_equal "Helion Energy: Develops fusion power plants.", description
+    assert_equal "Helion Energy: Develops fusion power plants. 1 investor.", description
   end
 
   test "the card text never states a link flat: no 'Supplies X', 'Invests in Y', 'Investors include Z' or 'Operates P', whatever the link is (PM, 21 Nov: NuScale, Samsung C&T, Prometheus, Dominion)" do
@@ -243,7 +246,7 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
 
     get plant_path(slug: owned.slug)
     assert_select "head > title", "Arkansas Nuclear One: owners | Nuclear Directory"
-    assert_match(/\AArkansas Nuclear One: .*Russellville, Arkansas\. 1 owner\.\z/, meta_description)
+    assert_match(/\AArkansas Nuclear One: .*Russellville, Arkansas\. Owned by Entergy Arkansas\.\z/, meta_description)
     assert_match(/in Russellville, Arkansas\./, description)
 
     get plant_path(slug: bare.slug)

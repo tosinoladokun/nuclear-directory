@@ -1,7 +1,9 @@
 <% content_for :title, "Privacy · Nuclear Directory" %>
+<% description = "What Nuclear Directory records, including page views, searches, time on page, dead clicks, your country and corrections. No ad trackers." %>
+<% content_for :og_description, description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= privacy_url %>">
-  <meta name="description" content="What Nuclear Directory records: page views, searches, time on page and dead clicks, the country you're visiting from, and what you type into a correction. No accounts, no advertising trackers, one security cookie.">
+  <meta name="description" content="<%= description %>">
 <% end %>
 <%= render layout: "pages/frame", locals: { current: :privacy, title: "Privacy", updated: "December 2026",
       summary: "Nuclear Directory has no accounts, no ads and no tracking cookies. We count visits to make the site better, using as little information as we can.",

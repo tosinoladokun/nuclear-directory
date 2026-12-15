@@ -27,6 +27,8 @@
                 elsif listing.searching? then "Companies and plants matching “#{listing.query}”."
                 else "#{heading} in the US nuclear industry."
                 end
+  # Search and filtered lists are noindex; every other list gets a description of at least 120 characters.
+  description = page_description(description) unless listing.searching? || listing.filtered?
   # A shared category or listing previews with its own line, not the home page's (#246).
   content_for :og_description, description
   # A category page shows its own preview image; a search or "All companies", the default (#245).

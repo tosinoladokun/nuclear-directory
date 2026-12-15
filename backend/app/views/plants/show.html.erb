@@ -11,11 +11,11 @@
   content_for :og_title, p.name
   @link_card = [ LinkCard.for_plant(p), "plants", p.slug ] # its preview image (#245)
   # One line for link previews and search results (#246).
-  preview = plant_preview(p)
-  content_for :og_description, preview
+  description = plant_description(p)
+  content_for :og_description, description
 %>
 <% content_for :head do %>
-  <meta name="description" content="<%= plant_meta_description(p) %>">
+  <meta name="description" content="<%= description %>">
   <link rel="canonical" href="<%= plant_url(slug: p.slug) %>">
 <% end %>
 <%= render "shared/site_header" %>
