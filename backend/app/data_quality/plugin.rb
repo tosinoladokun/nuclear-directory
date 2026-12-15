@@ -112,6 +112,10 @@ class DataQuality::Plugin
   # Default: none.
   def hold_for_review(_candidate) = nil
 
+  # Whether hold_for_review reads the source's stored text, so a page listing many claims
+  # reads those sources' text together (OwnerInbox; Infra, 1 Dec). Default: it doesn't.
+  def self.holds_by_text? = false
+
   private
     # The source's text as a reader sees it: tags dropped for HTML (and
     # script, style, template and noscript contents, which nobody reads), with a

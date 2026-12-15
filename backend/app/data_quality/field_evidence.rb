@@ -109,8 +109,6 @@ module DataQuality::FieldEvidence
   # A person can still approve such a field on its own (ready? alone).
   def self.rides_with_create?(field, company_id) = ready?(field, company_id) && !DataQuality::Recommendations.says_no?(field)
 
-  def self.quote_in_source?(field)
-    check = DataQuality::Review.in_source(field) || ->(quote) { field.source.content_text.to_s.include?(quote.to_s) }
-    field.quote.present? && check.call(field.quote)
-  end
+  # Without reading a large page in (DataQuality::QuoteCheck; Copilot, #1056): the same check for a fully loaded page.
+  def self.quote_in_source?(field) = DataQuality::QuoteCheck.in_source?(field)
 end

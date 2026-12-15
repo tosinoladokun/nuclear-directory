@@ -26,4 +26,32 @@ class SourceTest < ActiveSupport::TestCase
     assert_equal "https://www.orano.group/usa/en/", Source.normalize_value_for(:url, "https://www.orano.group/usa/en/"), "a path keeps its slash"
     assert_equal "https://example.com/?q=1", Source.normalize_value_for(:url, "https://example.com/?q=1")
   end
+
+  # 1 Dec (Infra): admin pages read sources without their stored text, and only the text they use.
+  test "a source read without its text reads it when asked, and several together in one query" do
+    pages = 2.times.map { |n| Source.create!(url: "https://example.com/light/#{n}", source_kind: "web_page", content_text: "page #{n}") }
+    light = Source.without_content.where(id: pages.map(&:id)).order(:id).to_a
+    assert_not light.first.has_attribute?(:content_text)
+
+    queries = []
+    ActiveSupport::Notifications.subscribed(->(*, payload) { queries << payload[:sql] }, "sql.active_record") do
+      assert_equal "page 0", light.first.content_text
+      assert_equal "page 0", light.first.content_text
+    end
+    assert_equal 1, queries.size, "read once, then kept"
+
+    other = Source.without_content.where(id: pages.map(&:id)).order(:id).to_a
+    queries.clear
+    ActiveSupport::Notifications.subscribed(->(*, payload) { queries << payload[:sql] }, "sql.active_record") do
+      Source.load_content(other)
+      assert_equal [ "page 0", "page 1" ], other.map(&:content_text)
+    end
+    assert_equal 1, queries.size, "both in one query"
+
+    claim = Candidate.create!(source: pages.last, kind: "organization", payload: { "name" => "x" }, quote: "q", status: "new")
+    Source.preload_light([ claim = Candidate.find(claim.id) ])
+    assert claim.association(:source).loaded?
+    assert_not claim.source.has_attribute?(:content_text)
+    assert_equal "page 1", claim.source.content_text
+  end
 end

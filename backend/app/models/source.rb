@@ -18,6 +18,47 @@ class Source < ApplicationRecord
 
   before_validation { self.domain ||= domain_from_url }
 
+  # Everything but the page's stored text (Infra, 1 Dec: an admin page holding every
+  # waiting claim's page text was killed out of memory). Its text is read on demand.
+  def self.light_columns = column_names - %w[content_text]
+  # With the text's size in bytes (content_bytes) and its first 200 characters (content_head), so a caller can check a
+  # quote in a large page in the database instead (DataQuality::QuoteCheck).
+  scope :without_content, -> {
+    select(*light_columns.map { |column| arel_table[column] },
+      Arel.sql("octet_length(sources.content_text) AS content_bytes, left(ltrim(sources.content_text, E' \\t\\r\\n\\f\\013'), 200) AS content_head"))
+  }
+
+  # Sources preloaded without their text (Source.without_content, Source.preload_light).
+  def self.preload_light(records, association = :source)
+    ActiveRecord::Associations::Preloader.new(records: Array(records), associations: association, scope: without_content).call
+    records
+  end
+
+  # Reads the text of these light-loaded sources in one query, for the ones a page will read it on.
+  # Every copy of a page gets its text (claims preloaded separately hold separate copies; Copilot).
+  def self.load_content(sources)
+    light = Array(sources).compact.reject { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
+    # Uncached: the request's query cache would otherwise keep every slice's text after it's let go (Copilot).
+    texts = light.empty? ? {} : uncached { where(id: light.map(&:id).uniq).pluck(:id, :content_text).to_h }
+    light.each { |source| source.instance_variable_set(:@content_text, texts[source.id]) }
+    sources
+  end
+
+  # Lets go of text load_content read, so it can be freed; it's read again if asked for.
+  def self.forget_content(sources)
+    Array(sources).compact.each { |source| source.remove_instance_variable(:@content_text) if source.instance_variable_defined?(:@content_text) }
+    sources
+  end
+
+  # The page's text: read when it's first asked for if the row was loaded without it.
+  def content_text
+    return super if has_attribute?(:content_text) || new_record?
+
+    return @content_text if instance_variable_defined?(:@content_text)
+
+    @content_text = self.class.uncached { self.class.where(id:).pick(:content_text) }
+  end
+
   validates :url, presence: true, uniqueness: true
   validate :url_is_a_web_address
   validates :source_kind, presence: true
