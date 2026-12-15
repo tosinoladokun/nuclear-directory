@@ -1119,6 +1119,39 @@
     .nd-leads__short { display: inline; }
   }
 
+  /* One card per pending company (#1065). */
+  .nd-co { display: flex; flex-direction: column; gap: var(--nd-space-4); padding: var(--nd-space-6) 0; border-top: var(--nd-hairline) solid var(--nd-rule); }
+  .nd-co__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nd-space-2) var(--nd-space-3); }
+  .nd-co__head h3 { overflow-wrap: anywhere; min-width: 0; }
+  .nd-facts { margin: 0; display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--nd-space-3) var(--nd-space-6); align-items: start; }
+  .nd-facts dt, .nd-facts dd { margin: 0; min-width: 0; }
+  .nd-facts__val { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nd-space-1) var(--nd-space-3); }
+  .nd-facts__val[hidden] { display: none; }
+  .nd-facts__value { overflow-wrap: anywhere; min-width: 0; }
+  .nd-facts__q { margin: 0; color: var(--nd-ink-muted); overflow-wrap: anywhere; }
+  .nd-facts__src { white-space: nowrap; }
+  .nd-facts .nd-kv { grid-template-columns: 80px minmax(0, 1fr); gap: var(--nd-space-1) var(--nd-space-3); }
+  .nd-facts__gap { grid-column: 1 / -1; border-top: var(--nd-hairline) solid var(--nd-rule); }
+  .nd-facts__toggle { cursor: pointer; white-space: nowrap; }
+  .nd-facts__toggle:has(:checked) { border-color: var(--nd-control); }
+  .nd-facts__toggle:has(:focus-visible) { outline: 2px solid var(--nd-ink); outline-offset: 2px; }
+  .nd-facts__on, .nd-facts__out { display: none; }
+  .nd-facts__list:has(:checked) .nd-facts__value { text-decoration: line-through; color: var(--nd-ink-muted); }
+  .nd-facts__list:has(:checked) .nd-facts__out, .nd-facts__list:has(:checked) .nd-facts__on { display: inline; }
+  .nd-facts__list:has(:checked) .nd-facts__off { display: none; }
+  .nd-facts__list .nd-facts__toggle:has(:checked) { border-color: transparent; }
+  .nd-co__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nd-space-3) var(--nd-space-4); }
+  @media (max-width: 759px) {
+    .nd-facts { grid-template-columns: minmax(0, 1fr); gap: var(--nd-space-1); }
+    .nd-facts > dt:empty, .nd-facts__gap { display: none; }
+    .nd-facts > dt:not(:empty):not(:first-child) { margin-top: var(--nd-space-4); }
+    .nd-co__foot > .nd-btn, .nd-co__no { flex: 1 1 0; }
+    .nd-co__no .nd-btn { width: 100%; justify-content: center; }
+    .nd-co__foot > .nd-btn { justify-content: center; }
+    .nd-co__foot > p { flex: 1 1 100%; }
+    .nd-co .nd-btn { min-height: 44px; }
+  }
+
   /* Today as Tosin's inbox (#548). */
   .nd-shell__group { display: block; padding: var(--nd-space-4) var(--nd-space-4) var(--nd-space-1); }
   .nd-inbox__buttons { display: flex; gap: var(--nd-space-2); }

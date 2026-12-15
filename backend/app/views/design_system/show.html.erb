@@ -265,6 +265,42 @@ Disallow: /</pre>
       <span class="nd-badge nd-badge--pending">Unpublished</span>
       <span class="type-small text-ink-muted">by human:tosin on <span class="nd-num">2026-10-10</span></span>
     </div>
+
+    <%# Today: one card per pending company (#1065). The live one is admin/inbox/_card. %>
+    <ol class="nd-waits">
+      <li class="nd-co">
+        <div class="nd-co__head">
+          <span class="nd-tag">Company</span>
+          <h3 class="type-admin-h2 m-0">SpaceNukes</h3>
+          <p class="type-small text-ink-muted m-0">From spacenews.example and spacenukes.example · found 3 to 10 Dec</p>
+        </div>
+        <dl class="nd-facts">
+          <dt class="type-label">Website</dt>
+          <dd><div class="nd-facts__val"><span class="nd-facts__value">https://spacenukes.example</span><button type="button" class="nd-btn nd-btn--ghost nd-btn--sm">Wrong</button></div></dd>
+          <dd><p class="type-small nd-facts__q">“© 2026 Space Nuclear Power Corp.”</p><p class="type-small m-0"><a class="nd-link nd-facts__src" href="#">spacenukes.example <%= icon("arrow-square-out", size: 12) %></a></p></dd>
+          <dt class="type-label">HQ</dt>
+          <dd><div class="nd-facts__val"><span class="nd-facts__value text-ink-muted">Not found</span><button type="button" class="nd-btn nd-btn--ghost nd-btn--sm">Add</button></div></dd>
+          <dd></dd>
+          <dd class="nd-facts__gap" aria-hidden="true"></dd>
+          <dt class="type-label">Legal name</dt>
+          <dd><label class="nd-row nd-choice"><input type="radio" class="nd-check" name="design-legal-name" checked> <span class="nd-facts__value">Space Nuclear Power Corp.</span></label></dd>
+          <dd><p class="type-small nd-facts__q">“© 2026 Space Nuclear Power Corp.”</p></dd>
+          <dt></dt>
+          <dd><label class="nd-row nd-choice"><input type="radio" class="nd-check" name="design-legal-name"> <span class="nd-facts__value">SpaceNukes Inc</span></label></dd>
+          <dd><p class="type-small nd-facts__q">“SpaceNukes Inc builds kilowatt reactors for space missions.”</p></dd>
+          <dd class="nd-facts__gap" aria-hidden="true"></dd>
+          <dt class="type-label">Roles</dt>
+          <dd><div class="nd-facts__val nd-facts__list"><span class="nd-facts__value">Reactor designer</span><span class="nd-facts__out type-small text-ink-muted">Left out</span>
+            <label class="nd-btn nd-btn--ghost nd-btn--sm nd-facts__toggle"><input type="checkbox" class="sr-only" aria-label="Leave out Reactor designer"><span class="nd-facts__off">Wrong</span><span class="nd-facts__on">Undo</span></label></div></dd>
+          <dd><p class="type-small nd-facts__q">“We design reactors for the Moon and Mars.”</p></dd>
+        </dl>
+        <div class="nd-co__foot">
+          <button type="button" class="nd-btn nd-btn--primary type-ui">Create</button>
+          <button type="button" class="nd-btn nd-btn--outline type-ui">No</button>
+          <p class="type-small text-ink-muted m-0">No turns down the company and everything on this card.</p>
+        </div>
+      </li>
+    </ol>
   </section>
 
   <section class="flex flex-col gap-8" id="system-25-oct">

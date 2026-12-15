@@ -419,7 +419,8 @@ module AdminHelper
   def inbox_decision(claim, name: nil)
     record = %w[organization facility].include?(claim.kind)
     what = name.presence || (record ? claim.payload.to_h["name"].to_s : DataQuality::Claim.describe(claim).delete_suffix("."))
-    verb = if claim.status_rejected? then "Said no to"
+    verb = if claim.status_rejected? && claim.notes == CompanyCard::LEFT_OUT then "Left out:"
+    elsif claim.status_rejected? then "Said no to"
     elsif record && claim.proposed_subject then "Created"
     else "Approved"
     end
@@ -443,6 +444,55 @@ module AdminHelper
     end
 
     item.claim
+  end
+
+  # An EIA-860 owner quote as labelled fields (#1065): the stored row is the file's, column for column. nil when it
+  # doesn't split into exactly those columns, so the raw row is shown: a wrong label is worse than a raw one.
+  OWNERSHIP_CODES = { "S" => "Sole owner", "J" => "Jointly owned", "W" => "Wholly owned by another company" }.freeze
+
+  def eia_owner_fields(claim)
+    return unless claim.source&.source_kind == "eia_owners"
+
+    columns = DataQuality::Plugins::EiaOwners::OwnerFile::COLUMNS.keys
+    rows = claim.quote.to_s.lines(chomp: true).compact_blank.map { |line| CSV.parse_line(line) }
+    return if rows.empty? || rows.any? { |row| row.size != columns.size }
+
+    rows = rows.map { |row| columns.zip(row).to_h }
+    first = rows.first
+    share = lambda do |row|
+      next "100% (sole owner)" if row["ownership"] == "S"
+
+      "#{number_with_precision(BigDecimal(row['percent_owned']) * 100, precision: 2, strip_insignificant_zeros: true)}%" if row["percent_owned"].present?
+    end
+    unit = lambda do |row|
+      capacity = "#{number_with_delimiter(row['nameplate_mw'])} MW" if row["nameplate_mw"].present?
+      [ row["generator_id"], capacity, (share.(row) if rows.size > 1) ].compact.join(" · ")
+    end
+    [ [ "Plant", "#{first['plant_name']}, #{first['state']} (EIA plant #{first['eia_plant_id']})" ],
+      *rows.map { |row| [ "Unit", unit.(row) ] },
+      [ "Owner", "#{first['owner_name']} (EIA utility #{first['owner_eia_utility_id']})" ],
+      *([ [ "Share", share.(first) ] ] if rows.size == 1 && share.(first)),
+      [ "Ownership", OWNERSHIP_CODES.fetch(first["ownership"], first["ownership"]) ] ]
+  rescue CSV::MalformedCSVError, ArgumentError
+    nil
+  end
+
+  # "3 Dec", or "3 to 10 Dec" for claims found over several days.
+  def found_range((first, last))
+    return first.strftime("%-d %b") if first == last
+
+    "#{first.strftime(first.strftime('%Y%m') == last.strftime('%Y%m') ? '%-d' : '%-d %b')} to #{last.strftime('%-d %b')}"
+  end
+
+  # A source on a card: its host and path, never the full address.
+  def evidence_link_text(source)
+    year = source.url.to_s[/eia860(\d{4})/, 1]
+    return "EIA-860, #{year} (owners)" if source.source_kind == "eia_owners" && year
+
+    uri = URI.parse(source.url.to_s)
+    "#{uri.host.to_s.delete_prefix('www.')}#{uri.path}".chomp("/").truncate(44)
+  rescue URI::InvalidURIError
+    source.url.to_s.truncate(44)
   end
 
   def field_label(name) = DataQuality::Claim::LABELS.fetch(name.to_s) { name.to_s.humanize }

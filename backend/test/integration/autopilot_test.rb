@@ -79,25 +79,20 @@ class AutopilotTest < ActionDispatch::IntegrationTest
     # 6. Tosin's Today: one Create row with everything on it.
     get admin_inbox_path
     assert_response :success
-    row = css_select("[id^='inbox-'][id*='#{company.id}'], [id^='inbox-item-']").find { |node| node.text.include?("Fresh Fission") }
-    assert row, "a Create row for Fresh Fission"
+    row = css_select("[id^='inbox-item-']").find { |node| node.text.include?("Fresh Fission") }
+    assert row, "a card for Fresh Fission"
     text = row.text.squish
     assert_includes text, "Create"
     assert_match(/reactor developer/i, text, "role")
     assert_includes text, "freshfission.example", "website"
     assert_includes text, "Fresh Fission designs microreactors for remote sites.", "description"
-    assert_match(/Austin/, text, "HQ city")
-    assert_match(/TX/, text, "HQ state")
-    assert_select "[id^='inbox-item-']", { text: /reactor developer/i, count: 1 }, "the role is on the Create row, not a row of its own"
-
-    assert_match(/Role: Reactor developer/, text)
+    assert_match(/Austin, TX/, text, "HQ, from separate quotes")
+    assert_select "[id^='inbox-item-']", 1, "everything about the company is on its one card"
+    assert_match(/Roles Reactor designer/, text)
 
     # 7. Create: the company goes live with its role, website, description and HQ.
-    form = row.css("form").find { |node| node.text.include?("Create") }
-    params = form.css("input[type=hidden]").reject { |input| input["name"] == "authenticity_token" }
-      .each_with_object(Hash.new { |h, k| h[k] = [] }) { |input, all| all[input["name"]] << input["value"] }
-      .transform_values { |values| values.one? ? values.first : values }
-    post form["action"], params: params.transform_keys { |name| name.delete_suffix("[]") }
+    checked = row.css("input[type=radio][checked]").to_h { |input| [ input["name"][/pick\[(.+)\]/, 1], input["value"] ] }
+    post admin_inbox_decide_company_path(company.id, "yes"), params: { shown: row.at_css("input[name=shown]")["value"], pick: checked }
     assert_nil flash[:alert]
     company.reload
     assert company.verified?

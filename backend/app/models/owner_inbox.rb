@@ -206,6 +206,20 @@ class OwnerInbox
 
   def checked = checkable.select(&:checked)
 
+  # The card (#1065) each new company's entry shows instead of a row, by the entry's claim id. Their claims are read at once.
+  def cards
+    @cards ||= begin
+      claims = claims_by_id
+      entries = sections["new_record"].filter_map do |entry|
+        claim = claims[entry.item.candidate_id]
+        [ entry.item.candidate_id, claim.subject_id ] if claim&.kind_organization? && claim.subject_type == "Organization"
+      end
+      companies = Organization.where(id: entries.map(&:last), verification_status: "pending").index_by(&:id)
+      open = CompanyCard.open_claims(companies.keys)
+      entries.filter_map { |id, company_id| [ id, CompanyCard.new(companies[company_id], open[company_id], directory: @directory) ] if companies[company_id] && open[company_id] }.to_h
+    end
+  end
+
   # What "Yes to all" takes: each checked fact's first copy as Data Quality's
   # call on it, for Recommendations.accept (rechecked under its locks).
   def checked_items
@@ -312,7 +326,11 @@ class OwnerInbox
   end
 
   # New records and facts, and changes that only fill blanks (#676).
-  def checkable = sections.values_at("new_record", "new_fact").flatten + sections["change"].select { |entry| entry.changes.present? && entry.changes.values.all? { |(stored, _)| stored.blank? } }
+  # Never a company's card (#1065): its values are picked there, so it's decided there.
+  def checkable
+    rows = sections.values_at("new_record", "new_fact").flatten.reject { |entry| cards.key?(entry.item.candidate_id) }
+    rows + sections["change"].select { |entry| entry.changes.present? && entry.changes.values.all? { |(stored, _)| stored.blank? } }
+  end
 
   # Decisions a person made in the last week, newest first.
   def recent(limit: 50)
@@ -339,10 +357,13 @@ class OwnerInbox
       creates = grouped.select { |(kind, candidate_kind, *), _| kind == "new_record" && candidate_kind == "organization" }
       by_company = creates.group_by { |_, copies| copies.first.subject_id }
       # A role from its own page goes with the Create too (#811 end-to-end test: it was a row of its own).
-      role_rows = grouped.select { |(_, candidate_kind, subject_type), _| candidate_kind == "organization_role" && subject_type == "OrganizationRole" }
-      role_company = OrganizationRole.where(id: role_rows.map { |(*, subject_id, _), _| subject_id }).pluck(:id, :organization_id).to_h
+      # Its technologies too: the company's card shows every fact about it (#1065).
+      role_rows = grouped.select { |(_, candidate_kind, subject_type), _| [ %w[organization_role OrganizationRole], %w[organization_technology OrganizationTechnology] ].include?([ candidate_kind, subject_type ]) }
+      owners = %w[OrganizationRole OrganizationTechnology].index_with do |type|
+        type.constantize.where(id: role_rows.keys.filter_map { |key| key[3] if key[2] == type }).pluck(:id, :organization_id).to_h
+      end
       role_rows.each do |key, copies|
-        company_id = role_company[key[3]]
+        company_id = owners[key[2]][key[3]]
         by_company[company_id] << [ key, copies ] if by_company.key?(company_id)
       end
       # He said No to the company (its proposing claim is rejected): what's left on it stays with Data Quality.
@@ -360,7 +381,7 @@ class OwnerInbox
         primary ||= rows.select { |(_, candidate_kind), _| candidate_kind == "organization" }.min_by { |_, copies| copies.map(&:id).min }
         (rows - [ primary ]).each do |key, copies|
           grouped.delete(key)
-          riders = copies.select { |claim| self.class.rides_along?(claim, company_id, company: key[2] == "OrganizationRole" ? role_company[key[3]] : claim.subject_id) }
+          riders = copies.select { |claim| self.class.rides_along?(claim, company_id, company: owners[key[2]] ? owners[key[2]][key[3]] : claim.subject_id) }
           primary.last.concat(riders)
           (@companions[primary.last.first.id] ||= []).concat(riders.map(&:id))
         end

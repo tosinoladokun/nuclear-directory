@@ -1,0 +1,131 @@
+require "test_helper"
+
+# One card per pending company in Today (#1065): every claim on it, one pick per field, Create or No.
+class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
+  setup do
+    sign_in_as users(:admin)
+    @run = CrawlRun.create!(source_kind: "dummy", stage: "crawl", status: "succeeded", started_at: 2.days.ago)
+    # Each source kind has been read before, so nothing here is its first batch (which Data Quality reads first).
+    %w[news company_pages].each do |kind|
+      old = CrawlRun.create!(source_kind: kind, stage: "crawl", status: "succeeded", started_at: 3.days.ago)
+      Candidate.create!(source: page("https://old.test/#{kind}", kind), crawl_run: old, kind: "organization", payload: { "name" => "x" }, quote: "q", status: "rejected")
+    end
+    @run = CrawlRun.create!(source_kind: "dummy", stage: "crawl", status: "succeeded", started_at: 1.day.ago)
+    @company = give_sourced_role(Organization.create!(name: "SpaceNukes", verification_status: "pending"))
+    @news = claim("https://news.test/story", "news", { "legal_name" => "Space Nuclear Power Corp Inc", "hq_city" => "Santa Fe", "hq_state" => "NM" }, proposed_subject: true)
+    @site = claim("https://spacenukes.test/about", "company_pages", { "legal_name" => "Space Nuclear Power Corp.", "website" => "https://spacenukes.test" })
+    @other = claim("https://other.test/list", "news", { "legal_name" => "SpaceNukes Inc" })
+    role = OrganizationRole.create!(organization: @company, role: Role.create!(key: "card_role", name: "Fuel supplier"), verification_status: "pending")
+    @role = Candidate.create!(source: page("https://spacenukes.test/fuel", "company_pages"), crawl_run: @run, kind: "organization_role",
+      payload: { "organization" => { "name" => "SpaceNukes" }, "role" => "card_role" }, quote: "We supply fuel.", status: "matched",
+      subject: role, ai_recommendation: "recommend_publish", ai_source_sha256: "sha")
+  end
+
+  def page(url, kind) = Source.create!(url:, source_kind: kind, crawl_status: "ok", content_sha256: "sha", content_text: "q We supply fuel.")
+
+  def claim(url, kind, payload, **options)
+    Candidate.create!(source: page(url, kind), crawl_run: @run, kind: "organization", payload: { "name" => "SpaceNukes", **payload },
+      quote: "q", status: "matched", subject: @company, ai_recommendation: "recommend_publish", ai_source_sha256: "sha", **options)
+  end
+
+  def card = CompanyCard.find(@company.id)
+  def create(**params) = post(admin_inbox_decide_company_path(@company.id, "yes"), params: { shown: card.fingerprint, **params })
+
+  test "a pending company is one card: its claims in one place, one choice picked by source, no rows of its own" do
+    get admin_inbox_path
+    assert_response :success
+    assert_select "li.nd-co", 1
+    assert_select "#inbox-item-#{@news.id}.nd-co h3", "SpaceNukes"
+    [ @site, @other, @role ].each { |claim| assert_select "#inbox-item-#{claim.id}", 0 }
+    assert_select ".nd-co__head", /news\.test.*spacenukes\.test/m
+    assert_select "input[type=radio][name='pick[legal_name]']", 4 # three spellings and "None of these"
+    picked = css_select("input[name='pick[legal_name]'][checked]").map { |input| input["value"] }
+    assert_equal [ card.rows.find { |row| row.field == "legal_name" }.picked ], picked
+    assert_equal "Space Nuclear Power Corp.", card.rows.find { |row| row.field == "legal_name" }.choices.first.value, "the company's own site before news"
+    assert_select "li.nd-co input[name='selected[]']", 0
+    assert_select "li.nd-co button", "Create"
+    assert_select "li.nd-co button", "No"
+    assert_equal 1 + OwnerInbox.new.records.size, OwnerInbox.new.size, "the company counts once"
+    assert_not OwnerInbox.new.checked.any? { |entry| entry.item.candidate_id == @news.id }, "Yes to all leaves cards alone"
+  end
+
+  test "Create writes the picked and corrected values, and closes what wasn't picked" do
+    spelling = card.rows.find { |row| row.field == "legal_name" }.choices.find { |choice| choice.value == "SpaceNukes Inc" }.key
+    create pick: { legal_name: spelling }, edit: { hq: "Albuquerque, NM", description: "Builds small reactors for space." }
+    assert_nil flash[:alert]
+    @company.reload
+    assert_equal "verified", @company.verification_status
+    assert_equal "SpaceNukes Inc", @company.legal_name
+    assert_equal [ "Albuquerque", "NM" ], [ @company.hq_city, @company.hq_state ]
+    assert_equal "Builds small reactors for space.", @company.description
+    assert_equal "https://spacenukes.test", @company.website
+    assert_equal %w[merged merged merged merged], [ @news, @site, @other, @role ].map { |c| c.reload.status }.tap { |s| s }
+    assert_equal "verified", @role.subject.reload.verification_status
+    assert_empty Candidate.where(status: DataQuality::Recommendations::OPEN, subject: @company)
+  end
+
+  test "a value left out isn't written: its claim closes when nothing else on it was picked" do
+    create drop: [ "role:card_role" ], edit: { website: "" }
+    assert_nil flash[:alert]
+    @company.reload
+    assert_equal "Space Nuclear Power Corp.", @company.legal_name
+    assert_nil @company.website
+    assert_equal "rejected", @role.reload.status
+    assert_equal CompanyCard::LEFT_OUT, @role.notes
+    assert_equal "rejected", @other.reload.status, "only a spelling he didn't pick"
+    assert_equal "merged", @news.reload.status, "its HQ was kept"
+    assert_equal "Santa Fe", @company.hq_city
+    assert_not_equal "rejected", @company.verification_status
+  end
+
+  test "No closes every claim on the card, and the company doesn't come back" do
+    post admin_inbox_decide_company_path(@company.id, "no"), params: { shown: card.fingerprint }
+    assert_nil flash[:alert]
+    assert_equal %w[rejected rejected rejected rejected], [ @news, @site, @other, @role ].map { |c| c.reload.status }
+    get admin_inbox_path
+    assert_select "li.nd-co", 0
+  end
+
+  test "nothing is done when the card changed since it was shown" do
+    shown = card.fingerprint
+    claim("https://late.test/page", "news", { "website" => "https://late.test" })
+    post admin_inbox_decide_company_path(@company.id, "yes"), params: { shown: }
+    assert_match "changed since", flash[:alert]
+    assert_equal "pending", @company.reload.verification_status
+    assert_equal "matched", @news.reload.status
+  end
+
+  test "an HQ typed without a state changes nothing and says what to write" do
+    create edit: { hq: "Albuquerque" }
+    assert_match "City, ST", flash[:alert]
+    assert_equal "pending", @company.reload.verification_status
+    assert_equal "matched", @news.reload.status
+  end
+
+  test "Data Quality's no on a value leaves it unpicked, and says why" do
+    @site.update_columns(dq_recommendation: "reject", dq_reason: "Not their site", dq_payload_sha256: "x")
+    get admin_inbox_path
+    assert_select "li.nd-co", /Data Quality says no: Not their site/
+    assert_equal "Space Nuclear Power Corp Inc", card.rows.find { |row| row.field == "legal_name" }.choices.first.value
+    create
+    assert_nil @company.reload.website
+  end
+
+  test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
+    helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
+    owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")
+    quote = %(6045,St Lucie,FL,2,1080,J,6567,Owner Co,0.14895)
+    fields = helper.eia_owner_fields(Candidate.new(source: owners, quote:)).to_h
+    assert_equal "St Lucie, FL (EIA plant 6045)", fields["Plant"]
+    assert_equal "2 · 1,080 MW", fields["Unit"]
+    assert_equal "Owner Co (EIA utility 6567)", fields["Owner"]
+    assert_equal "14.9%", fields["Share"]
+    assert_equal "Jointly owned", fields["Ownership"]
+    sole = helper.eia_owner_fields(Candidate.new(source: owners, quote: %(6045,St Lucie,FL,1,1080,S,6567,Owner Co,))).to_h
+    assert_equal "100% (sole owner)", sole["Share"]
+    two = helper.eia_owner_fields(Candidate.new(source: owners, quote: "1,P,TX,1,1205.1,J,2,O,0.6151\n1,P,TX,2,1205.1,J,2,O,0.6151"))
+    assert_equal [ "1 · 1,205.1 MW · 61.51%", "2 · 1,205.1 MW · 61.51%" ], two.filter_map { |label, value| value if label == "Unit" }
+    assert_nil helper.eia_owner_fields(Candidate.new(source: owners, quote: "1,P,TX"))
+    assert_equal "EIA-860, 2025 (owners)", helper.evidence_link_text(owners)
+  end
+end

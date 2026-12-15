@@ -1,0 +1,14 @@
+<%# Where a value on a company's card comes from: the quote and its page. %>
+<% source = claim.source %>
+<% url = safe_url(source.url) %>
+<% if eia_owner_fields(claim) %>
+  <%= render "admin/quote", claim: %>
+<% elsif value && claim.quote.to_s.squish.casecmp?(value.to_s.squish) %>
+  <p class="type-small nd-facts__q">The same words, on <%= source_host(source.url) %></p>
+<% else %>
+  <p class="type-small nd-facts__q">“<%= claim.quote %>”</p>
+<% end %>
+<p class="type-small m-0">
+  <% if url %><%= link_to url, class: "nd-link nd-facts__src", target: "_blank", rel: "noopener" do %><%= evidence_link_text(source) %> <%= icon("arrow-square-out", size: 12) %><% end %><% end %>
+  <% if more.positive? %><span class="text-ink-muted">and <%= more %> more of its pages</span><% end %>
+</p>

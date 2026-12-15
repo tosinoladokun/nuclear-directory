@@ -22,7 +22,7 @@
           </dl>
           <% fact.evidence.each do |evidence| %>
             <% url = evidence.source && safe_url(evidence.source.url) %>
-            <% if evidence.quote.present? %><blockquote class="nd-quote">“<%= evidence.quote %>”</blockquote><% end %>
+            <% if evidence.quote.present? %><%= render "admin/quote", claim: evidence %><% end %>
             <p class="type-small text-ink-muted">
               <% if url %><%= link_to url, class: "nd-link nd-link--muted", target: "_blank", rel: "noopener" do %><%= evidence.source.title.presence || source_host(url) %> <%= icon("arrow-square-out", size: 12) %><% end %> · <% end %>Found by <%= evidence.found_by %>
             </p>

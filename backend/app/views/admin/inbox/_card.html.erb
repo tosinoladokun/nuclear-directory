@@ -1,0 +1,110 @@
+<%# One card per pending company (#1065, Design): every open claim on it, picked once, then Create or No. %>
+<% id = card.primary.id %>
+<% form_id = "card-#{card.company.id}" %>
+<li class="nd-co" id="inbox-item-<%= id %>" data-controller="company-card">
+  <% if (refused = flash[:refused].to_h[id.to_s]) %>
+    <div class="nd-flash" role="alert"><%= icon("warning-circle") %><p class="type-body-strong m-0"><%= refused %></p></div>
+  <% end %>
+  <div class="nd-co__head">
+    <span class="nd-tag">Company</span>
+    <h3 class="type-admin-h2 m-0"><%= card.rows.first.choices.first&.value %></h3>
+    <p class="type-small text-ink-muted m-0">From <%= card.sources.filter_map { |source| source_host(source.url) }.uniq.to_sentence %> · found <%= found_range(card.found_on) %></p>
+  </div>
+  <% if (named = proposed_name_claim(entry)) %>
+    <p class="type-small text-ink-muted m-0" id="proposed-name-<%= named.id %>">Found as <%= named.payload[DataQuality::DirectoryClient::REPLACES] %>, which stays as another name for it.</p>
+  <% end %>
+  <% alias_only_names(entry).each do |claim| %>
+    <p class="type-small text-ink-muted m-0" id="alias-name-<%= claim.id %>">Adds “<%= claim.payload["name"] %>” as another name for it.</p>
+  <% end %>
+  <% if card.primary.dq_recommendation == "reject" %>
+    <p class="type-small m-0 text-critical" id="dq-no-<%= id %>"><strong>Data Quality says no:</strong> <%= card.primary.dq_reason.presence || "no reason given" %></p>
+  <% end %>
+  <%= form_with url: admin_inbox_decide_company_path(card.company.id, "yes"), id: form_id do %>
+    <%= hidden_field_tag :shown, card.fingerprint, id: nil %>
+    <dl class="nd-facts">
+      <% card.rows.each_with_index do |row, index| %>
+        <% boxed = !row.multiple? && (row.split? || (row.choices.any? && row.picked.nil?)) %>
+        <% ruled = boxed || row.choices.size > 1 %>
+        <% if ruled && index.positive? %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
+        <% if row.multiple? %>
+          <% row.choices.each_with_index do |choice, n| %>
+            <dt class="type-label"><%= row.label if n.zero? %></dt>
+            <dd>
+              <div class="nd-facts__val nd-facts__list">
+                <span class="nd-facts__value"><%= field_display(row.field, choice.value) %></span>
+                <span class="nd-facts__out type-small text-ink-muted">Left out</span>
+                <label class="nd-btn nd-btn--ghost nd-btn--sm nd-facts__toggle">
+                  <%= check_box_tag "drop[]", "#{row.field}:#{choice.key}", card.doubt(choice.claim).present?, class: "sr-only", id: nil,
+                        aria: { label: "Leave out #{field_display(row.field, choice.value)}" } %>
+                  <span class="nd-facts__off">Wrong</span><span class="nd-facts__on">Undo</span>
+                </label>
+              </div>
+              <% if (doubt = card.doubt(choice.claim)) %><p class="type-small m-0 text-critical"><%= doubt %></p><% end %>
+            </dd>
+            <dd><%= render "admin/inbox/card_evidence", claim: choice.claim, value: field_display(row.field, choice.value), more: choice.claims.size - 1 %></dd>
+          <% end %>
+        <% elsif boxed %>
+          <% row.choices.each_with_index do |choice, n| %>
+            <dt class="type-label"><%= row.label if n.zero? %></dt>
+            <dd>
+              <label class="nd-row nd-choice">
+                <%= radio_button_tag "pick[#{row.field}]", choice.key, row.picked == choice.key, class: "nd-check", id: nil %>
+                <span class="nd-facts__value"><%= choice.value %></span>
+              </label>
+              <% if choice.claim && (doubt = card.doubt(choice.claim)) %><p class="type-small m-0 text-critical"><%= doubt %></p><% end %>
+            </dd>
+            <dd><% if choice.claim %><%= render "admin/inbox/card_evidence", claim: choice.claim, value: choice.value, more: choice.claims.size - 1 %><% end %></dd>
+          <% end %>
+          <dt></dt>
+          <dd>
+            <label class="nd-btn nd-btn--ghost nd-btn--sm nd-facts__toggle">
+              <%= radio_button_tag "pick[#{row.field}]", CompanyCard::NONE, row.picked.nil?, class: "sr-only", id: nil %>
+              <span>None of these</span>
+            </label>
+          </dd>
+          <dd><% if row.split? && row.picked %><p class="type-small nd-facts__q">Picked first by source: an SEC filing, then the company's own site, then news.</p><% end %></dd>
+        <% else %>
+          <% choice = row.choices.first %>
+          <dt class="type-label"><%= row.label %></dt>
+          <dd data-company-card-target="field">
+            <div class="nd-facts__val" data-part="shown">
+              <span class="nd-facts__value <%= "text-ink-muted" unless choice %>"><%= choice ? choice.value : "Not found" %></span>
+              <button type="button" class="nd-btn nd-btn--ghost nd-btn--sm" data-action="company-card#edit" aria-label="<%= choice ? "Correct" : "Add" %> the <%= row.label == "HQ" ? "HQ" : row.label.downcase %>"><%= choice ? "Wrong" : "Add" %></button>
+            </div>
+            <div class="nd-facts__val" data-part="editor" hidden>
+              <label class="sr-only" for="<%= form_id %>-<%= row.field %>"><%= row.label %></label>
+              <% if row.field == "description" %>
+                <%= text_area_tag "edit[#{row.field}]", choice&.value, class: "nd-input type-input", rows: 3, id: "#{form_id}-#{row.field}", disabled: true %>
+              <% else %>
+                <%= text_field_tag "edit[#{row.field}]", choice&.value, class: "nd-input type-input", id: "#{form_id}-#{row.field}", disabled: true,
+                      placeholder: ("City, ST" if row.field == "hq"), data: { action: "keydown.enter->company-card#save:prevent" } %>
+              <% end %>
+              <button type="button" class="nd-btn nd-btn--sm" data-action="company-card#save">Save</button>
+            </div>
+          </dd>
+          <dd><% if choice&.claim %><%= render "admin/inbox/card_evidence", claim: choice.claim, value: choice.value, more: choice.claims.size - 1 %><% end %></dd>
+        <% end %>
+        <% if ruled && index < card.rows.size - 1 %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
+      <% end %>
+    </dl>
+  <% end %>
+  <details class="nd-fold">
+    <summary class="type-small">Why, and the number</summary>
+    <div class="nd-fold__body nd-stack">
+      <% item = entry.item %>
+      <% if item.ai_recommendation.present? && item.ai_recommendation != "recommend_publish" && item.ai_reason.present? %>
+        <p class="type-small m-0"><strong>The checker wasn't sure:</strong> <%= item.ai_reason %></p>
+      <% end %>
+      <% if item.dq_recommendation == "approve" && item.dq_reason.present? %>
+        <p class="type-small m-0"><strong>Data Quality checked it:</strong> <%= item.dq_reason %></p>
+      <% end %>
+      <p class="type-small m-0"><span class="nd-num"><%= card.claims.map { |claim| "##{claim.id}" }.join(", ") %></span></p>
+    </div>
+  </details>
+  <div class="nd-co__foot">
+    <button type="submit" form="<%= form_id %>" class="nd-btn nd-btn--primary type-ui"
+      <% if card.primary.dq_recommendation == "reject" %>data-turbo-confirm="Data Quality says no to this. Create anyway?"<% end %>>Create</button>
+    <%= button_to "No", admin_inbox_decide_company_path(card.company.id, "no"), params: { shown: card.fingerprint }, class: "nd-btn nd-btn--outline type-ui", form_class: "nd-co__no" %>
+    <p class="type-small text-ink-muted m-0">No turns down the company and everything on this card.</p>
+  </div>
+</li>

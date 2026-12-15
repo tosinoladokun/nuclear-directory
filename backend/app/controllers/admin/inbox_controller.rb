@@ -34,19 +34,10 @@ class Admin::InboxController < Admin::BaseController
       undo = undo_verifier.generate(undoable, expires_in: 1.hour) if !yes && undoable.all? && undoable.size <= 20
       # Clicked on the page (Turbo): only the decided row goes and the message changes, so a run of quick
       # decisions doesn't rebuild the whole inbox each time (#1008). Reloading shows everything as it is now.
-      if request.format.turbo_stream?
-        # The row becomes a receipt where it was, with the focus (Design); the message is updated too, for screen readers.
-        decided = Candidate.find(params[:candidate_id].to_i)
-        # A Create names what was created: a name Data Quality proposed may have replaced the crawler's (Copilot).
-        created = (DataQuality::DirectoryClient.new.fact(type: decided.subject_type, id: decided.subject_id)&.name if yes && decided.proposed_subject && decided.subject_id)
-        action = (render_to_string(partial: "admin/inbox/undo", formats: :html, locals: { token: undo }) if undo)
-        return render turbo_stream: [
-          turbo_stream.replace("inbox-item-#{decided.id}", partial: "admin/inbox/receipt", formats: :html, locals: { claim: decided, undo:, name: created }),
-          turbo_stream.update("admin-flash", partial: "admin/flash", formats: :html, locals: { notice:, alert: nil, action: })
-        ]
-      end
-      flash[:notice] = notice
-      flash[:undo] = undo if undo
+      # A Create names what was created: a name Data Quality proposed may have replaced the crawler's (Copilot).
+      decided = Candidate.find(params[:candidate_id].to_i)
+      created = (DataQuality::DirectoryClient.new.fact(type: decided.subject_type, id: decided.subject_id)&.name if yes && decided.proposed_subject && decided.subject_id)
+      return decided_row(decided, notice:, undo:, name: created)
     else
       flash[:alert] = "Not done: #{plain_reasons(stopped).to_sentence}."
       # Also on the row itself, where he clicked (PM, 25 Nov: a refused Yes looked like nothing happened).
@@ -65,6 +56,32 @@ class Admin::InboxController < Admin::BaseController
         "(#{CompanySuggestion::MAX_LINES} lines and #{CompanySuggestion::MAX} characters a line at most)."
     end
     redirect_to admin_inbox_path
+  end
+
+  # Create or No on a company's card (#1065). Create writes what was picked or corrected and closes the rest; No closes
+  # every open claim on the company. Nothing is done if the card changed since it was shown.
+  def decide_company
+    card = CompanyCard.find(params[:id].to_i)
+    return redirect_to(admin_inbox_path, alert: "That company isn't waiting any more.") unless card
+
+    yes = params[:decision] == "yes"
+    primary = card.primary.id
+    return redirect_to(admin_inbox_path, alert: "The card changed since you opened it, so nothing was done. Check it and try again.") if params[:shown] != card.fingerprint
+
+    before = card.every_open_id.map { |id| DataQuality::Review.undo_state(id) } unless yes
+    errors = yes ? create_from(card) : DataQuality::Review.reject(card.every_open_id, by: actor, reason: OwnerInbox::SAID_NO).flat_map(&:errors)
+    if errors.any?
+      reasons = errors.uniq.map { |error| error.to_s.sub(/\A(?:Facility|Organization): /, "").chomp(".") }
+      flash[:alert] = "Not done: #{reasons.to_sentence}."
+      flash[:refused] = { primary.to_s => "Couldn't apply: #{reasons.map(&:upcase_first).to_sentence}." } if yes
+      return redirect_to(admin_inbox_path)
+    end
+
+    kept = keep_as_lead(primary) unless yes
+    notice = if yes then "Done. It's live." elsif kept then "Said no. It's kept in Leads." else "Said no." end
+    undoable = Array(before).map { |state| DataQuality::Review.undoable(state, by: actor) }
+    undo = undo_verifier.generate(undoable, expires_in: 1.hour) if !yes && undoable.all? && undoable.size <= 20
+    decided_row(Candidate.find(primary), notice:, undo:, name: (card.company.reload.name if yes))
   end
 
   # Create or No on a pending company or plant that has no open claim.
@@ -159,6 +176,27 @@ class Admin::InboxController < Admin::BaseController
   end
 
   private
+    # Clicked on the page (Turbo): only the decided row goes and the message changes, so a run of quick decisions
+    # doesn't rebuild the whole inbox each time (#1008). Reloading shows everything as it is now.
+    def decided_row(decided, notice:, undo:, name:)
+      if request.format.turbo_stream?
+        # The row becomes a receipt where it was, with the focus (Design); the message is updated too, for screen readers.
+        action = (render_to_string(partial: "admin/inbox/undo", formats: :html, locals: { token: undo }) if undo)
+        return render turbo_stream: [
+          turbo_stream.replace("inbox-item-#{decided.id}", partial: "admin/inbox/receipt", formats: :html, locals: { claim: decided, undo:, name: }),
+          turbo_stream.update("admin-flash", partial: "admin/flash", formats: :html, locals: { notice:, alert: nil, action: })
+        ]
+      end
+      flash[:notice] = notice
+      flash[:undo] = undo if undo
+      redirect_to admin_inbox_path
+    end
+
+    def create_from(card)
+      card.create(by: actor, picks: params[:pick].respond_to?(:to_unsafe_h) ? params[:pick].to_unsafe_h : {},
+        edits: params[:edit].respond_to?(:to_unsafe_h) ? params[:edit].to_unsafe_h : {}, dropped: Array(params[:drop]).map(&:to_s)).errors
+    end
+
     # "Couldn't apply: …" in plain words: a record's own validation error loses its "Facility: " prefix.
     def refusal_text(stopped) = "Couldn't apply: #{plain_reasons(stopped).map(&:upcase_first).to_sentence}."
 
