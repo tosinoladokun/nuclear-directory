@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.tosinoladokun/nuclear-directory",
+  "title": "Nuclear Directory",
+  "description": "US nuclear companies, plants and suppliers, with sources. Read-only, no key.",
+  "version": "1.0.0",
+  "websiteUrl": "https://nuclear-directory.org",
+  "repository": {
+    "url": "https://github.com/tosinoladokun/nuclear-directory",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://nuclear-directory.org/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://nuclear-directory.org/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "codeLicense": "MIT",
+      "dataLicense": "CC-BY-4.0"
+    }
+  }
+}

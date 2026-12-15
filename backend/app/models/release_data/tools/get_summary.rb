@@ -1,5 +1,6 @@
 class ReleaseData::Tools::GetSummary < ReleaseData::Tools::Base
   NAME = "get_summary".freeze
+  TITLE = "Get counts".freeze
   DESCRIPTION = "Counts by one grouping. bucket counts companies per industry group (a company can be in several). state, status and " \
     "facility_type count sites of every kind (power plants, research reactors, fuel sites, mines); reactor_type counts reactors of every status. operating_capacity_mw is net summer MW (EIA-860M) of operating reactors " \
     "and one-record plants; it is left out where none is stated. Counts are those of the release named in the answer: give them with its version and date.".freeze

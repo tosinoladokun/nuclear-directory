@@ -1,5 +1,6 @@
 class ReleaseData::Tools::GetFacility < ReleaseData::Tools::Base
   NAME = "get_facility".freeze
+  TITLE = "Get a plant or reactor".freeze
   DESCRIPTION = "One plant, site or reactor by slug: every field, a site's units, the companies linked to it and its units (operates, owns with " \
     "ownership_pct, vendor_for, offtakes_from), and the public sources behind them (source_ids point into sources). Find slugs with list_facilities.".freeze
   MAX_LINKS = 100
