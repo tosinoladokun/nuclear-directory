@@ -165,6 +165,25 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_select "li.nd-co .nd-facts__gap + .nd-facts__gap", 0
   end
 
+  # Infra and PM on #1070: page text held for a whole request is what ran the server out of memory on 1 Dec.
+  test "Today holds no page text for its cards, field claims included" do
+    3.times do |n|
+      claim("https://field#{n}.test/page", "company_pages", { "description" => "Builds reactors #{n}", "field_of" => @news.id })
+    end
+    cards = OwnerInbox.new.cards
+    shown = cards.values.flat_map(&:claims)
+    assert_equal 3, shown.count { |c| c.payload["field_of"] }, "the field claims are on the card, checked against their pages"
+    held = shown.map(&:source).select { |source| source.has_attribute?(:content_text) || source.instance_variable_defined?(:@content_text) }
+    assert_empty held.map(&:url)
+
+    sql = []
+    capture = ->(*, payload) { sql << payload[:sql] unless payload[:cached] }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get admin_inbox_path }
+    assert_response :success
+    single = sql.grep(/\ASELECT "sources"\."content_text" FROM "sources"/)
+    assert_empty single, "a page's text is never read on its own, then kept"
+  end
+
   test "an EIA owner quote reads as labelled fields; one that doesn't fit the columns shows as it is" do
     helper = Class.new { include AdminHelper, ActionView::Helpers::NumberHelper }.new
     owners = Source.new(source_kind: "eia_owners", url: "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip")

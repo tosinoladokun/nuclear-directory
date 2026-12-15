@@ -216,6 +216,9 @@ class OwnerInbox
       end
       companies = Organization.where(id: entries.map(&:last), verification_status: "pending").index_by(&:id)
       open = CompanyCard.open_claims(companies.keys)
+      # Each field claim's quote is checked before its card reads it, a slice of pages at a time, so no page's text
+      # stays in memory for the request (Infra, #1070; the 1 Dec out-of-memory).
+      DataQuality::QuoteCheck.check_all(open.values.flatten.select { |c| c.payload["field_of"].present? && c.status_matched? && c.ai_recommendation == "recommend_publish" })
       entries.filter_map { |id, company_id| [ id, CompanyCard.new(companies[company_id], open[company_id], directory: @directory) ] if companies[company_id] && open[company_id] }.to_h
     end
   end
