@@ -472,4 +472,18 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
     assert_equal %w[needs_review rejected needs_review], [ first, copy, reopened ].map { |c| c.reload.status }
     assert_equal "Duplicate of claim #{first.id}: the same EIA-860 owner row, re-added by each daily crawl", copy.notes
   end
+
+  test "a rejected row held back still counts as seen on its record, without touching its Undo stamp (DQ)" do
+    run!
+    calvert = claim("55951", "6011")
+    calvert.update_columns(status: "rejected", notes: "Said no", updated_at: 1.minute.ago)
+    before = calvert.reload.attributes.slice("updated_at", "crawl_run_id", "quote")
+
+    read_again!
+
+    calvert.reload
+    assert_equal Candidate.maximum(:crawl_run_id), calvert.crawl_run_id, "part of this read, so its owner isn't flagged as dropped"
+    assert_equal before.except("crawl_run_id"), calvert.attributes.slice("updated_at", "quote")
+    assert_operator calvert.crawl_run_id, :>, before["crawl_run_id"]
+  end
 end
