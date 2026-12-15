@@ -665,4 +665,75 @@ class Api::SocialApprovedDraftsTest < ActionDispatch::IntegrationTest
     get api_social_approved_drafts_path, headers: { "Authorization" => "Bearer #{TOKEN}" }
     assert_equal [ first.id, second.id ], response.parsed_body["sent"].map { |row| row["id"] }, "the later send day first, though it was loaded first"
   end
+
+  # #950: each month's dataset release gets one post per platform, linking /data rather than a company page.
+  RELEASE_TEXT = "The December release of our open nuclear dataset is out, with a source and a quote behind the facts.".freeze
+
+  def release!(version = "2026.12", status: "published") = DatasetRelease.create!(version:, status:)
+
+  def release_link(platform = "x", campaign: "dataset-v2026-12") = "https://nuclear-directory.org/data?utm_source=#{platform}&utm_medium=social&utm_campaign=#{campaign}"
+
+  def approve_release(overrides = {})
+    link = overrides.fetch(:link, release_link(overrides.fetch(:platform, "x")))
+    approve({ slug: "dataset-v2026-12", text: RELEASE_TEXT, link:, sha256: Digest::SHA256.hexdigest("#{RELEASE_TEXT}\n\n#{link}") }.merge(overrides))
+  end
+
+  test "a published dataset release's post links our /data page with its tracked link, and the 8:30 job sends it (#950)" do
+    release = release!
+    monday = Time.find_zone(SocialAgent::ZONE).local(2026, 11, 23, 8, 30)
+    sent = []
+    SocialAgent.senders["x"] = ->(text, link, **) { sent << [ text, link ]; { id: "9", permalink: "https://x.com/i/web/status/9" } }
+    ENV["SOCIAL_POSTING_ENABLED"] = "on"
+    SocialChannel.for("x").update!(mode: "drafts")
+    travel_to(FRIDAY) { approve_release({ send_on: "2026-11-23" }) }
+    assert_response :created, response.parsed_body.inspect
+    post = SocialPost.last
+    assert_equal [ release, release_link, [] ], [ post.subject, post.link, post.organization_ids ]
+
+    travel_to(monday) { SocialPostJob.perform_now }
+    assert_equal [ [ RELEASE_TEXT, release_link ] ], sent
+    assert_equal "posted", post.reload.status
+
+    get api_social_approved_drafts_path, headers: { "Authorization" => "Bearer #{TOKEN}" }
+    assert_equal [ "dataset-v2026-12" ], response.parsed_body["sent"].map { |row| row["company"] }
+    sign_in_as users(:admin)
+    get admin_social_path
+    assert_response :success
+
+    # One send per release and platform; the other platform still gets its own.
+    travel_to(monday + 20.days) { approve_release }
+    assert_match(/already sent a post about Dataset v2026.12/, response.parsed_body["errors"].join)
+    travel_to(monday) { approve_release({ platform: "linkedin", sha256: Digest::SHA256.hexdigest(RELEASE_TEXT) }) }
+    assert_response :created, response.parsed_body.inspect
+  ensure
+    ENV.delete("SOCIAL_POSTING_ENABLED")
+    SocialAgent.senders.delete("x")
+  end
+
+  test "a release post is as strict as a company's: only its exact /data link, a published release, and DQ's PASS (#950)" do
+    release!
+    release!("2027.01", status: "draft")
+    [ "https://example.com/data?utm_source=x&utm_medium=social&utm_campaign=dataset-v2026-12",
+      "http://nuclear-directory.org/data?utm_source=x&utm_medium=social&utm_campaign=dataset-v2026-12",
+      release_link.sub("/data?", "/about?"), release_link.sub("/data?", "/data/plants?"), release_link(campaign: "something-else"),
+      "https://nuclear-directory.org/data", "#{release_link}&next=https://example.com" ].each do |link|
+      approve_release({ link: })
+      assert_response :unprocessable_entity, link
+      assert_match(/the link must be https:\/\/nuclear-directory.org\/data\?utm_source=x/, response.parsed_body["errors"].join, link)
+    end
+    # A company still can't link /data.
+    approve({ link: release_link(campaign: "vistra-corporation"), sha256: Digest::SHA256.hexdigest("#{TEXT}\n\n#{release_link(campaign: 'vistra-corporation')}") })
+    assert_match(/the link must be https:\/\/nuclear-directory.org\/companies\/vistra-corporation/, response.parsed_body["errors"].join)
+    [ "dataset-v2027-01", "dataset-v2027-02" ].each do |slug|
+      approve_release({ slug:, link: release_link(campaign: slug) })
+      assert_match(/no published dataset release/, response.parsed_body["errors"].join, slug)
+    end
+    approve_release({ dq: false })
+    post api_social_approved_drafts_path, params: { platform: "x", slug: "dataset-v2026-12", text: "#{RELEASE_TEXT} More.", link: release_link,
+      sha256: Digest::SHA256.hexdigest("#{RELEASE_TEXT} More.\n\n#{release_link}"), graders: %w[GTM Founder DQ] }, headers: { "Authorization" => "Bearer #{TOKEN}" }, as: :json
+    assert_match(/has not recorded a PASS/, response.parsed_body["errors"].join)
+    tagged = "#{RELEASE_TEXT} #nuclear"
+    approve_release({ text: tagged, sha256: Digest::SHA256.hexdigest("#{tagged}\n\n#{release_link}") })
+    assert_match(/hashtag/, response.parsed_body["errors"].join)
+  end
 end

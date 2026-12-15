@@ -16,6 +16,9 @@ class DatasetRelease < ApplicationRecord
   def published? = status == "published"
   def failed? = status == "failed"
   def tag = "v#{version}"
+  # What a social post about this release is called: its slug in the post's link and DQ's approval, and its name in the admin.
+  def slug = "dataset-v#{version.tr(".", "-")}"
+  def name = "Dataset v#{version}"
 
   # The counts in the tables' own order (jsonb keeps its own key order).
   def ordered_counts = Dataset::Export::TABLES.keys.filter_map { |table| [ table, counts[table] ] if counts.key?(table) }.to_h

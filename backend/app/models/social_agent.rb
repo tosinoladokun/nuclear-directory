@@ -24,6 +24,7 @@ module SocialAgent
   # Its fact still published at send time: a link also needs both companies published and to be in effect (Copilot).
   def self.still_published?(subject)
     return NewsItem.published.exists?(subject.id) if subject.is_a?(NewsItem)
+    return subject.published? if subject.is_a?(DatasetRelease)
     return subject.verification_status == "verified" unless subject.is_a?(Relationship)
 
     SocialAgent::Picker.current_links(Relationship.published.where(id: subject.id), Date.current).exists?

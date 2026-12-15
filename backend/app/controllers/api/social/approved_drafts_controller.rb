@@ -2,6 +2,7 @@
 # SocialPost that appears in Admin > Posts with "Send this draft"; nothing is ever sent from here.
 #
 #   POST /api/social/approved_drafts { platform, slug, text, link, sha256, graders: [...], source_url?, send_on? }
+#     slug: a published company's, or a published dataset release's ("dataset-v2026-12", #950); "company" in the readback is that slug.
 #     => 201 { id, status: "drafted", text_hash, send_on, warnings: [...] } or 422 { errors: [...], codes: [...] }
 #   Data Quality's PASS of the exact sha256 must be on file first (POST /api/dq/social_approvals). send_on (a weekday, today or later): the
 #   8:30 job sends it that morning even when the platform is on Drafts only (Off stops it).
