@@ -92,7 +92,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "section[aria-labelledby=agents] h3", "Claude"
     assert_select "section[aria-labelledby=agents] h3", "ChatGPT"
     assert_select "section[aria-labelledby=agents] h3", "Cursor"
-    cursor = JSON.parse(css_select("section[aria-labelledby=agents] pre.nd-codebox__text--lines").first.text)
+    cursor = JSON.parse(css_select("section[aria-labelledby=agents] pre.nd-codebox__text--lines[tabindex='0']").first.text)
     assert_equal "http://www.example.com/mcp", cursor.dig("mcpServers", "nuclear-directory", "url"), "what he pastes into mcp.json"
     assert_select "section[aria-labelledby=agents] ul li", 3
     assert_select "section[aria-labelledby=agents] a[href='https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/mcp.md']", "setup guide"
@@ -350,7 +350,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "section[aria-labelledby=agents] h2", "AI agents (MCP)"
     assert_select "section[aria-labelledby=agents] p", /which tool it used.*those words aren't recorded/
     assert_select "section[aria-labelledby=agents] p", /don't receive your conversation.*holds no IP address/
-    assert_select "section[aria-labelledby=agents] p", /one minute, then deleted/
+    assert_select "section[aria-labelledby=agents] p", /held in our server's memory to count requests over one minute/
     assert_select "section[aria-labelledby=agents] p", /PostHog for up to one year/
     assert_select "li", text: /MCP server/, count: 0
   end
