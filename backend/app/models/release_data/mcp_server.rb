@@ -9,8 +9,8 @@ module ReleaseData::McpServer
   def self.build(client:)
     server = MCP::Server.new(name: "nuclear-directory", title: "Nuclear Directory", version: "1.0.0", instructions: INSTRUCTIONS, capabilities: { tools: {} })
     ReleaseData::Tools.all.each do |tool|
-      server.define_tool(name: tool::NAME, description: tool::DESCRIPTION, input_schema: tool.schema,
-        annotations: { read_only_hint: true, destructive_hint: false, idempotent_hint: true, open_world_hint: false }) do |server_context:, **arguments|
+      server.define_tool(name: tool::NAME, title: tool::TITLE, description: tool::DESCRIPTION, input_schema: tool.schema,
+        annotations: { title: tool::TITLE, read_only_hint: true, destructive_hint: false, idempotent_hint: true, open_world_hint: false }) do |server_context:, **arguments|
         ReleaseData::McpServer.answer(tool::NAME, arguments, client: server_context.client_info&.then { |info| info[:name] } || client)
       end
     end

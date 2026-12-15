@@ -16,6 +16,12 @@ claude mcp add --transport http nuclear-directory https://nuclear-directory.org/
 Any MCP client that speaks Streamable HTTP can use it. The server is
 stateless: POST only, no session, no cookie.
 
+## Questions to try
+
+- Which nuclear plants in Illinois are operating, and who owns them?
+- Which states have the most operating nuclear capacity?
+- What does the directory know about TerraPower and who it works with?
+
 ## Tools
 
 | Tool | Inputs | Answers |
@@ -48,6 +54,19 @@ has more links, `next_offset` is where to go on.
   `Retry-After: 60`.
 - A request body of at most 16 KB; above that, `413`.
 
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| The app can't connect | Check the address ends in `/mcp`. Opening it in a browser returns an error: the server only takes POST. |
+| `429` | You've passed 60 requests a minute. Wait a minute. |
+| `413` | The request is over 16 KB. Ask a shorter question. |
+| No matching records | The answers come from the last monthly release. Check the website, or the spelling. |
+| "The dataset release can't be loaded right now" | The server couldn't fetch the release. Try again in a minute. |
+
+Still stuck, or something is wrong in an answer: email hello@nuclear-directory.org
+or [open an issue](https://github.com/tosinoladokun/nuclear-directory/issues).
+
 ## What is recorded
 
 For each tool call: the tool's name, how many records it found, the client's
@@ -55,6 +74,21 @@ name and, for `search_companies`, the words searched, in lower case. Words
 holding an email address or a phone number aren't recorded. The record holds no
 IP address. See
 [privacy](https://nuclear-directory.org/privacy).
+
+## MCP Registry
+
+The server is listed in the [MCP Registry](https://registry.modelcontextprotocol.io)
+from [`server.json`](../server.json). The registry has no license field: the code
+is MIT and the data CC BY 4.0. To publish a change, raise `version` there and in
+`McpServer`, then:
+
+```bash
+mcp-publisher login github
+```
+
+```bash
+mcp-publisher publish
+```
 
 ## In the code
 

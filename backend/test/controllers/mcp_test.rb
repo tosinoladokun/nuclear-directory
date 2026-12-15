@@ -41,6 +41,11 @@ class McpTest < ActionDispatch::IntegrationTest
 
     tools = rpc("tools/list")["result"]["tools"]
     assert_equal %w[search_companies get_company list_facilities get_facility get_summary], tools.map { |tool| tool["name"] }
+    # The Connectors Directory wants a title and these hints on every tool.
+    tools.each do |tool|
+      assert_predicate tool["title"], :present?, tool["name"]
+      assert_equal [ tool["title"], true, false ], tool["annotations"].values_at("title", "readOnlyHint", "destructiveHint"), tool["name"]
+    end
     assert tools.all? { |tool| tool.dig("annotations", "readOnlyHint") && tool["description"].present? }
 
     result = call_tool("search_companies", { query: "  Centrus " })

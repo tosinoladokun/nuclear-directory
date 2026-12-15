@@ -1,5 +1,6 @@
 class ReleaseData::Tools::SearchCompanies < ReleaseData::Tools::Base
   NAME = "search_companies".freeze
+  TITLE = "Search companies".freeze
   DESCRIPTION = "Find US nuclear supply chain companies, national labs, universities and agencies by name, industry group, category, " \
     "technology or headquarters state. Give at least one input; they narrow together. Use get_company with a returned slug for its links and sources.".freeze
   DEFAULT_LIMIT = 20
