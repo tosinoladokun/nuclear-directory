@@ -174,9 +174,10 @@ module DataQuality::Review
     # oldest first, optionally from one kind of source. Pending facts are
     # listed by pending_facts.
     def checks(category: "all", source_kind: nil, after_id: nil, limit: 50, directory: DataQuality::DirectoryClient.new)
-      scope = category_scope(category, source_kind:).includes(:source, :crawl_run).order(:id).limit(limit)
+      scope = category_scope(category, source_kind:).includes(:crawl_run).order(:id).limit(limit)
       scope = scope.where("candidates.id > ?", after_id) if after_id
-      scope.map { |candidate| item(candidate, directory) }
+      # An item names its page; it never reads the page's text (Infra, 1 Dec).
+      scope.to_a.then { |claims| ::Source.preload_light(claims) }.map { |candidate| item(candidate, directory) }
     end
 
     # The recommended claims a Checks filter shows, oldest first: what
@@ -185,14 +186,18 @@ module DataQuality::Review
     # is never approved in bulk, however it's recommended.
     def safe_ids(category: "all", source_kind: nil, directory: DataQuality::DirectoryClient.new)
       firsts = first_batches
-      claims = category_scope(category, source_kind:).where(id: Candidate.recommended.select(:id)).includes(:source).order(:id).to_a
+      claims = category_scope(category, source_kind:).where(id: Candidate.recommended.select(:id)).order(:id).to_a
+      # Their pages without the stored text (Infra, 1 Dec); a hold that reads it, a slice of pages at a time.
+      ::Source.preload_light(claims)
       # Which attached records a person decided, one query per kind of record.
       decided = claims.select(&:subject_id).group_by(&:subject_type).flat_map do |type, group|
         directory.human_decided_ids(type:, ids: group.map(&:subject_id)).map { |id| [ type, id ] }
       end.to_set
       # Never one Data Quality said no to (DQ, 12 Nov); its Checks row still shows it as theirs to decide.
-      claims.reject { |candidate| DataQuality::Recommendations.says_no?(candidate) || held_reason(candidate, directory:, firsts:, decided: decided.include?([ candidate.subject_type, candidate.subject_id ])) }
-        .map(&:id)
+      held = DataQuality::QuoteCheck.map_with_holds(claims) do |candidate|
+        DataQuality::Recommendations.says_no?(candidate) || held_reason(candidate, directory:, firsts:, decided: decided.include?([ candidate.subject_type, candidate.subject_id ]))
+      end
+      claims.reject { |candidate| held[candidate] }.map(&:id)
     end
 
     # Why a claim waits for Data Quality instead of being approved in bulk

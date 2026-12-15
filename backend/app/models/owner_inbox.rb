@@ -36,10 +36,7 @@ class OwnerInbox
       kind = ->(candidate) { DataQuality::Review.inbox_kind(candidate, directory: @directory, firsts:, actions:) }
       # A claim held for review by a source whose hold reads its text (Recommendations.source_hold?): sorted a slice of
       # those pages at a time, each slice's text let go after (Copilot); the rest without reading any page.
-      held, rest = waiting.partition { |claim| claim.status_needs_review? && holds_by_text?(claim.source.source_kind) }
-      sorted = rest.index_with(&kind)
-      DataQuality::QuoteCheck.with_text(held) { |slice| slice.each { |claim| sorted[claim] = kind.call(claim) } }
-      kinds = waiting.index_with { |candidate| sorted[candidate] }
+      kinds = DataQuality::QuoteCheck.map_with_holds(waiting, &kind)
       @kinds = kinds.transform_keys(&:id)
       mine = waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) }
       # A new company's field claims (#760) are decided with its Create, not on their own.
@@ -282,12 +279,6 @@ class OwnerInbox
   end
 
   private
-    def holds_by_text?(source_kind)
-      (@holds_by_text ||= {}).fetch(source_kind) do
-        @holds_by_text[source_kind] = "DataQuality::Plugins::#{source_kind.to_s.camelize}".safe_constantize&.holds_by_text? || false
-      end
-    end
-
     # A pending company is one Create (Data Quality, 11 Nov): its other claims (a website, a description, a
     # role from its own page) go with that row, not as Creates of their own. Those checked (the checker agreed
     # or Data Quality approved, quote still in its page, not contradicted) ride along; the rest wait.
