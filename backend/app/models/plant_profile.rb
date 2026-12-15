@@ -43,7 +43,7 @@ class PlantProfile
   def nrc_docket = (site.nrc_docket if site_facts?)
 
   def units
-    @units ||= Facility.published.where(parent: site).includes(:technology, evidence: :source).order(:name).select { |unit| unit.evidence.any? }
+    @units ||= light_sources(Facility.published.where(parent: site).includes(:technology, :evidence).order(:name).to_a).select { |unit| unit.evidence.any? }
   end
 
   # Current, published links (company and plant published) to the site, once
@@ -51,7 +51,8 @@ class PlantProfile
   def links
     @links ||= FacilityRelationship.published.where(facility: [ (site if site.verified?), *units ].compact)
       .where("facility_relationships.ended_on IS NULL OR facility_relationships.ended_on > ?", Date.current)
-      .includes(:organization, :facility, evidence: :source).to_a
+      .includes(:organization, :facility, :evidence).to_a
+      .then { |found| light_sources(found) }
       .select { |link| link.evidence.any? }
       .sort_by { |link| [ LINK_ORDER.index(link.relationship_type), link.organization.name, link.facility.name ] }
   end
@@ -175,10 +176,18 @@ class PlantProfile
 
   private
     def number_sources
-      ActiveRecord::Associations::Preloader.new(records: [ site ], associations: { evidence: :source }).call
+      ActiveRecord::Associations::Preloader.new(records: [ site ], associations: :evidence).call
+      Source.preload_light(site.evidence.to_a)
       cite(site) if site_fields_shown?
       links.each { |link| cite(link) }
       units.each { |unit| cite(unit) }
+    end
+
+    # The sources behind these facts' evidence, without their stored pages (#1054: the dataset export keeps a
+    # profile for every site, and the pages together ran the 512 MiB instance out of memory).
+    def light_sources(facts)
+      Source.preload_light(facts.flat_map { |fact| fact.evidence.to_a })
+      facts
     end
 
     # The site is cited only when the page shows one of its own fields, so

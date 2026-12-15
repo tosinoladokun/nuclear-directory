@@ -71,6 +71,23 @@ class Dataset::ExportTest < ActiveSupport::TestCase
     assert_equal [ "DOE award" ], read("sources").select { |row| row["url"].include?("energy.gov") }.map { |row| row["title"] }
   end
 
+  test "no source is loaded with its stored page: the export keeps a profile of every site (#1054)" do
+    unit = Facility.create!(name: "Hermes 1", parent: @site, facility_type: "research_reactor", verification_status: "verified", verified_by: BY)
+    unit.evidence.create!(source: sources(:nrc), quote: "Hermes 1.", found_by: "human", confidence: 1)
+
+    queries = []
+    counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM "sources"/) }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { export }
+
+    assert queries.any? { |sql| sql.include?("content_head") }, "the sites' sources were preloaded"
+    queries.each do |sql|
+      # content_text only as Source.without_content reads it: its size and first characters.
+      columns = sql.sub(/octet_length\(sources\.content_text\).*AS content_head/m, "")
+      assert_no_match(/"sources"\.\*|content_text/, columns)
+    end
+    assert_includes read("facilities").map { |row| row["slug"] }, unit.slug
+  end
+
   test "companies carry their aliases, buckets, roles and checked date; their own name isn't an alias" do
     export
     kairos = JSON.parse(file("companies.json")).find { |row| row["slug"] == "kairos-power" }
