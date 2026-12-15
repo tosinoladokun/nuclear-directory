@@ -46,10 +46,41 @@
     <p>Each column is described in the release's <%= link_to "data dictionary", "#{repo}/blob/v#{published_dataset[:version]}/DATA-DICTIONARY.md", class: "nd-link", rel: "noopener noreferrer" %>.</p>
   </section>
 
+  <% mcp_url = "#{root_url.chomp("/")}/mcp" %>
   <section class="nd-info__sec" aria-labelledby="agents">
-    <h2 id="agents" class="nd-info__h">Ask with an AI agent</h2>
-    <p>An AI agent can search the latest release through our MCP server, free and with no account. Add this address as a connector:</p>
-    <p class="type-data"><%= "#{root_url.chomp("/")}/mcp" %></p>
+    <h2 id="agents" class="nd-info__h">Use with AI</h2>
+    <div class="nd-askai">
+      <p>Claude, ChatGPT and Cursor can search the latest release through our MCP server. The server is free, with no account or key. Add this address:</p>
+      <p class="nd-askai__address type-data"><%= mcp_url %></p>
+
+      <h3 class="nd-askai__h">Claude</h3>
+      <ol>
+        <li>Open <%= link_to "Connectors", "https://claude.ai/customize/connectors", class: "nd-link", rel: "noopener noreferrer" %>, choose Add, then Add custom connector.</li>
+        <li>Paste the address and continue.</li>
+        <li>Choose No sign-in, then Add.</li>
+      </ol>
+      <p>On a Team or Enterprise plan, an owner adds it in Organization settings.</p>
+
+      <h3 class="nd-askai__h">ChatGPT</h3>
+      <p>For Business, Enterprise and Edu workspaces, on the web. Your admin may need to add it.</p>
+      <ol>
+        <li>Open <%= link_to "Plugins", "https://chatgpt.com/plugins", class: "nd-link", rel: "noopener noreferrer" %>, select the plus button, then Add custom MCP server.</li>
+        <li>Name it and paste the address as the server URL.</li>
+        <li>Choose No authentication, accept the warning and create the plugin.</li>
+        <li>Install it, then type @ in a new chat to pick it.</li>
+      </ol>
+
+      <h3 class="nd-askai__h">Cursor</h3>
+      <p>Add this to <span class="type-data">~/.cursor/mcp.json</span>:</p>
+      <pre class="nd-code type-data"><%= JSON.pretty_generate({ mcpServers: { "nuclear-directory": { url: mcp_url } } }) %></pre>
+
+      <h3 class="nd-askai__h">Questions to try</h3>
+      <ul class="nd-askai__questions">
+        <li>Which nuclear plants in Illinois are operating, and who owns them?</li>
+        <li>Which states have the most operating nuclear capacity?</li>
+        <li>What does the directory know about TerraPower and who it works with?</li>
+      </ul>
+    </div>
     <p>The <%= link_to "setup guide", "https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/mcp.md", class: "nd-link", rel: "noopener noreferrer" %> lists the tools and limits.</p>
   </section>
 
