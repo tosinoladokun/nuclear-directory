@@ -1123,8 +1123,9 @@
   .nd-co { display: flex; flex-direction: column; gap: var(--nd-space-4); padding: var(--nd-space-6) 0; border-top: var(--nd-hairline) solid var(--nd-rule); }
   .nd-co__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nd-space-2) var(--nd-space-3); }
   .nd-co__head h3 { overflow-wrap: anywhere; min-width: 0; }
-  .nd-facts { margin: 0; display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--nd-space-3) var(--nd-space-6); align-items: start; }
+  .nd-facts { margin: 0; display: grid; grid-template-columns: 144px minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--nd-space-3) var(--nd-space-6); align-items: start; }
   .nd-facts dt, .nd-facts dd { margin: 0; min-width: 0; }
+  .nd-facts > dt { white-space: nowrap; }
   .nd-facts__val { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nd-space-1) var(--nd-space-3); }
   .nd-facts__val[hidden] { display: none; }
   .nd-facts__value { overflow-wrap: anywhere; min-width: 0; }

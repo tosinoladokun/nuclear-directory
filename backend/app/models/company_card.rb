@@ -42,12 +42,13 @@ class CompanyCard
     claims.group_by { |c| { "Organization" => { c.subject_id => c.subject_id }, "OrganizationRole" => roles, "OrganizationTechnology" => technologies }.fetch(c.subject_type)[c.subject_id] }
   end
 
-  # Locks the company and its open claims, their pages first, as every decision does (Review.lock_for_decision).
+  # Locks a card's pages, then its claims, then the company: the order every decision takes them
+  # (Review.lock_for_decision, then the record), so two at once can't deadlock (Infra, #1070).
   def self.lock(company_id)
-    Organization.where(id: company_id).lock.pluck(:id)
     claims = open_claims([ company_id ]).fetch(company_id, [])
     Source.where(id: claims.map(&:source_id)).order(:id).lock.pluck(:id)
     Candidate.where(id: claims.map(&:id)).order(:id).lock.pluck(:id)
+    Organization.where(id: company_id).lock.pluck(:id)
   end
 
   def self.find(company_id)
