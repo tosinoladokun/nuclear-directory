@@ -35,6 +35,46 @@ class DataQuality::ClosedCompanyTest < ActiveSupport::TestCase
     assert_equal %w[merged matched new], [ merged, elsewhere, unattached ].map { |c| c.reload.status }
   end
 
+  test "news naming several companies is left for Today" do
+    story = claim(@company, kind: "news_item")
+    reject!(@company)
+    assert_equal "matched", story.reload.status
+  end
+
+  test "a person rejecting what an agent rejected closes the claims too" do
+    open = claim(@company)
+    reject!(@company, by: "agent:verifier/test")
+    assert_equal "matched", open.reload.status
+    reject!(Organization.find(@company.id))
+    assert_equal "rejected", open.reload.status
+  end
+
+  test "rejecting through Review.reject_fact closes the claims" do
+    open = claim(@company)
+    result = DataQuality::Review.reject_fact(type: "Organization", id: @company.id, by: "human:tosin", reason: "not nuclear")
+    assert result.ok?, result.errors.to_sentence
+    assert_equal "rejected", open.reload.status
+  end
+
+  test "a company verified again while the claims were being locked keeps them" do
+    open = claim(@company)
+    reject!(@company)
+    open.update_columns(status: "matched")
+    stale = Organization.find(@company.id)
+    @company.update_columns(verification_status: "verified")
+    assert_equal 0, DataQuality::ClosedCompany.close(stale)
+    assert_equal "matched", open.reload.status
+  end
+
+  test "a claim that was a lead's closes the lead with it" do
+    open = claim(@company)
+    lead = Lead.create!(candidate: open, status: "added", name: "Turner Test Co", normalized_name: "turner test co", kind: "company",
+      sources: [], first_seen_on: Date.current, last_seen_on: Date.current)
+    reject!(@company)
+    assert_equal "rejected", open.reload.status
+    assert_equal "ignored", lead.reload.status
+  end
+
   test "the closing note never reads as a No on a company, which declines it in Today" do
     claim(@company)
     reject!(@company)

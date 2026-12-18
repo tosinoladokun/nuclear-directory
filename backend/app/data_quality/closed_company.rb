@@ -26,22 +26,34 @@ module DataQuality
         "DealTerm" => terms.select(:id),
         "LicensingStage" => LicensingStage.where(organization_id: company_ids).select(:id)
       }
-      open = Candidate.where(status: Recommendations::OPEN)
+      # News is attached to the first company it names, but names others too: it stays for Today.
+      open = Candidate.where(status: Recommendations::OPEN).where.not(kind: "news_item")
       about.map { |type, ids| open.where(subject_type: type, subject_id: ids) }.reduce(:or)
     end
 
     # Closes the open claims of a company a person rejected. Returns how many. Their pages first, then the claims,
     # as a decision locks them, so one at the same moment waits and then sees the claim closed.
     def self.close(company)
-      return 0 unless company.verification_status == "rejected" && company.verified_by.to_s.start_with?("human:")
+      return 0 unless closes?(company)
 
       Candidate.transaction do
         claims = open_claims([ company.id ]).to_a
         Source.where(id: claims.map(&:source_id)).order(:id).lock.pluck(:id)
-        Candidate.where(id: claims.map(&:id), status: Recommendations::OPEN).order(:id).lock.update_all(
-          status: "rejected", notes: "#{NOTE}: #{company.name} was rejected by #{company.verified_by}.",
-          reviewed_by: company.verified_by, reviewed_at: company.verified_at || Time.current, updated_at: Time.current)
+        locked = Candidate.where(id: claims.map(&:id), status: Recommendations::OPEN).order(:id).lock.to_a
+        # The company as it is now, under its lock (after the claims', as a decision takes them): a person who verified
+        # it again while this waited has taken the rejection back.
+        company = Organization.lock.find(company.id)
+        next 0 unless closes?(company)
+
+        # One at a time, so a claim that was a lead's closes the lead with it (Candidate#close_its_lead).
+        locked.each do |claim|
+          claim.update!(status: "rejected", notes: "#{NOTE}: #{company.name} was rejected by #{company.verified_by}.",
+            reviewed_by: company.verified_by, reviewed_at: company.verified_at || Time.current)
+        end
+        locked.size
       end
     end
+
+    def self.closes?(company) = company.verification_status == "rejected" && company.verified_by.to_s.start_with?("human:")
   end
 end
