@@ -98,7 +98,7 @@ class Api::SocialImagePostsTest < ActionDispatch::IntegrationTest
     approve
     assert_response :created
     SocialPost.delete_all
-    other = Vips::Image.black(1080, 1350).linear([ 1 ], [ 40 ]).write_to_buffer(".png")
+    other = png(1000, 1250)
     refute_equal @sha, SocialPostImage.sha256(other)
     approve(image: other, content_payload_sha256: SocialAgent::ApprovedDraft.image_content_hash(text: TEXT, link: link("x"), annotations: [], image_sha256: @sha))
     assert_response :unprocessable_entity
