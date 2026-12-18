@@ -12,8 +12,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "section[aria-labelledby=counts] p", /We use PostHog to see how the site is used\. We record:/
     # Everything analytics records, one item each (Tosin's shorter list, 27 Nov).
     assert_equal [ "Pages viewed and how long they stay open", "Searches and how many results they found", "Links you follow off the site (the domain only)",
-      "Clicks on things that don't respond",
-      "Calls to our MCP server: which tool an AI agent used, how many records it found, the app's name and what a company search asked for. The record holds no IP address.", "How fast pages load",
+      "Clicks on things that don't respond", "How fast pages load",
       "Which homepage version you saw (we're testing two) and what you clicked on it",
       "Your browser and device type",
       "Your country, from your IP address, which also counts unique visitors and picks your homepage version, and isn't stored (IP Geolocation by DB-IP, CC BY 4.0)" ], css_select("section[aria-labelledby=counts] ul > li").map { |item| item.text.strip }
@@ -87,7 +86,15 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "main a[href=?]", "https://raw.githubusercontent.com/tosinoladokun/nuclear-directory-data/v2026.11/companies.csv"
     assert_select "main a[href^='https://raw.githubusercontent.com/'][href*='/main/']", count: 0
 
-    assert_select "section[aria-labelledby=agents] p", "http://www.example.com/mcp"
+    assert_select "section[aria-labelledby=agents] h2", "Use with AI"
+    assert_select "section[aria-labelledby=agents] .nd-codebox pre", "http://www.example.com/mcp"
+    assert_select "section[aria-labelledby=agents] .nd-codebox button[data-action='copy#copy']", 2
+    assert_select "section[aria-labelledby=agents] h3", "Claude"
+    assert_select "section[aria-labelledby=agents] h3", "ChatGPT"
+    assert_select "section[aria-labelledby=agents] h3", "Cursor"
+    cursor = JSON.parse(css_select("section[aria-labelledby=agents] pre.nd-codebox__text--lines[tabindex='0']").first.text)
+    assert_equal "http://www.example.com/mcp", cursor.dig("mcpServers", "nuclear-directory", "url"), "what he pastes into mcp.json"
+    assert_select "section[aria-labelledby=agents] ul li", 3
     assert_select "section[aria-labelledby=agents] a[href='https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/mcp.md']", "setup guide"
 
     get sitemap_path
@@ -151,7 +158,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the info pages are one About set: a menu, a plain summary, glance facts, short sections and a last-updated line (#660)" do
     { about_path => %w[what built data who contact], data_path => %w[what download schema agents licence cite],
-      privacy_path => %w[collect counts cookie corrections errors hosting contact], bot_path => %w[identity behaviour blocking contact],
+      privacy_path => %w[collect counts agents cookie corrections errors hosting contact], bot_path => %w[identity behaviour blocking contact],
       disclaimer_path => %w[sources currency advice endorsement mistakes] }.each do |path, sections|
       get path
       assert_select "nav.nd-idx[aria-label='About this site'] a", 5
@@ -164,7 +171,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     end
 
     get privacy_path
-    assert_equal [ "What we collect", "Analytics", "Cookies", "Corrections", "Error reports", "Hosting", "Questions" ], css_select("section h2").map(&:text)
+    assert_equal [ "What we collect", "Analytics", "AI agents (MCP)", "Cookies", "Corrections", "Error reports", "Hosting", "Questions" ], css_select("section h2").map(&:text)
     get disclaimer_path
     assert_equal %w[Sources Accuracy Advice Endorsement Corrections], css_select("section h2").map(&:text)
   end
@@ -336,5 +343,15 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_equal updates_feed_url, head.at("link[rel=alternate][type='application/atom+xml']")["href"]
     assert_equal llms_url, head.at("link[rel=alternate][type='text/plain']")["href"]
     assert_equal "https://doi.org/#{StructuredDataHelper::DATASET_DOI}", head.at("link[rel=describedby]")["href"]
+  end
+
+  test "the privacy page says what an AI agent's question records, and for how long (#1058)" do
+    get privacy_path
+    assert_select "section[aria-labelledby=agents] h2", "AI agents (MCP)"
+    assert_select "section[aria-labelledby=agents] p", /which tool it used.*those words aren't recorded/
+    assert_select "section[aria-labelledby=agents] p", /don't receive your conversation.*holds no IP address/
+    assert_select "section[aria-labelledby=agents] p", /held in our server's memory to count requests over one minute/
+    assert_select "section[aria-labelledby=agents] p", /PostHog for up to one year/
+    assert_select "li", text: /MCP server/, count: 0
   end
 end

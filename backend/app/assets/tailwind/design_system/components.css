@@ -1749,10 +1749,12 @@
   .nd-info__sec ol { list-style: decimal; }
   .nd-info__sec li::marker { color: var(--nd-ink-muted); }
   .nd-info__h { margin: 0; font: 600 22px/30px var(--font-text); }
+  .nd-info__h3 { margin: var(--nd-space-3) 0 0; font: 600 16px/26px var(--font-text); }
   .nd-info__updated { margin: var(--nd-space-6) 0 0; color: var(--nd-ink-muted); }
   .nd-info__chips { display: none; margin-bottom: var(--nd-space-4); }
   .nd-codebox { display: flex; align-items: center; justify-content: space-between; gap: var(--nd-space-4); padding: var(--nd-space-3) var(--nd-space-4); background: var(--nd-paper-raised); border-radius: var(--nd-radius-md, 8px); }
   .nd-codebox__text { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 13px/20px var(--font-mono); }
+  .nd-codebox__text--lines { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
   @media (max-width: 1023px) {
     .nd-info__chips { display: flex; }
     .nd-info__title { font-size: 30px; line-height: 34px; }

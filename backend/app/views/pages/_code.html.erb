@@ -1,5 +1,5 @@
-<%# A code block in a white panel with a Copy button (#660). Locals: text. %>
+<%# A code block in a white panel with a Copy button (#660). Locals: text; lines (code that keeps its lines and scrolls sideways). %>
 <div class="nd-codebox" data-controller="copy">
-  <pre class="nd-codebox__text type-data" data-copy-target="text"><%= text %></pre>
+  <pre class="nd-codebox__text type-data<%= " nd-codebox__text--lines" if local_assigns[:lines] %>" data-copy-target="text"<%= ' tabindex="0"'.html_safe if local_assigns[:lines] %>><%= text %></pre>
   <button type="button" class="nd-btn nd-btn--sm" data-action="copy#copy"><span data-copy-target="label">Copy</span></button>
 </div>
