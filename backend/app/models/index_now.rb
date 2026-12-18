@@ -19,6 +19,10 @@ module IndexNow
   PENDING = "indexnow/pending"
   LAST_SENT = "indexnow/last_sent_at"
 
+  # Change this when a template change alters what search engines show on every page (a title or description): a
+  # deploy alone moves no page's stamp, so without it the engines aren't told. Every page is then sent once.
+  PAGES = "descriptions-120-160"
+
   # (uri, json) => true when the engine accepted it. Tests replace it.
   # Short timeouts: it runs inside the warmer job, which a hung endpoint mustn't hold (Infra).
   TIMEOUT = 8
@@ -32,11 +36,11 @@ module IndexNow
   def self.key = ENV["INDEXNOW_KEY"].to_s.then { |value| value if value.match?(/\A[a-zA-Z0-9-]{8,128}\z/) }
 
   # map: PageStamps.map ({ company: { id => version }, plant: { id => version } }). A version ends with the
-  # page's own stamp; the deploy and the date in front of it don't count as a change.
+  # page's own stamp; the deploy and the date in front of it don't count as a change, a new PAGES does.
   def self.note_changes(map, host:)
     return unless key && host
 
-    stamps = map.to_h { |kind, versions| [ kind, versions.transform_values { |version| version.to_s.split("/").last } ] }
+    stamps = map.to_h { |kind, versions| [ kind, versions.transform_values { |version| "#{PAGES}:#{version.to_s.split("/").last}" } ] }
     sent = Rails.cache.read(SENT) || {}
     changed = stamps.to_h { |kind, now| [ kind, now.reject { |id, stamp| sent.dig(kind, id) == stamp }.keys ] }
     # A page taken off changes the lists, home and /updates though no other stamp moves.
