@@ -73,7 +73,8 @@ class DataQuality::Stages::VerifyTest < ActiveSupport::TestCase
   test "a record a human rejects between match and verify isn't changed by publishing" do
     c = candidate("organization", { "name" => "TP Nuclear Holdings", "domain" => "terrapower.com" })
     run_stage("match")
-    organizations(:terrapower).reject!(by: "human:tosin")
+    # Already rejected when the claim is read: held for Data Quality, not closed with its company (that happens at the rejection).
+    organizations(:terrapower).update_columns(verification_status: "rejected", verified_by: "human:tosin", verified_at: Time.current)
 
     verify = run_stage("verify", verifier: PublishEverything.new)
 
