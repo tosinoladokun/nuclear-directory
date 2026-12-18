@@ -10,6 +10,12 @@ class Organization < ApplicationRecord
 
   enum :status, %w[active acquired defunct].index_by(&:itself), default: "active", validate: true
 
+  # A person's rejection takes the company's open claims with it (#1074). After the commit, so the company's row
+  # isn't held while the claims are locked, which is the other way round from a decision in Today.
+  after_commit(if: -> { saved_change_to_verification_status? && verification_status == "rejected" }) do
+    DataQuality::ClosedCompany.close(self)
+  end
+
   has_many :aliases, class_name: "OrganizationAlias", dependent: :destroy
   has_many :organization_roles, dependent: :destroy
   has_many :roles, through: :organization_roles
