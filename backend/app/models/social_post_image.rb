@@ -1,22 +1,36 @@
 # The picture of an approved social post (#1062): a PNG, 4:5 (about 1080×1350), kept by its hash so the same bytes are one row, and served
 # at /social-images/<hash>.png for Buffer to read. Never changed: a different picture is a different hash and needs a new approval.
 class SocialPostImage < ApplicationRecord
-  MAX_BYTES = 5.megabytes
+  # Small on purpose: the database is shared and 1 GB. GTM exports optimised PNGs.
+  MAX_BYTES = 2.megabytes
+  # An unsent draft keeps its picture this long.
+  DRAFT_KEEPS = 14.days
   SIGNATURE = "\x89PNG\r\n\x1a\n".b
   # 4:5, from 800 pixels wide up to double the usual 1080.
   WIDTHS = (800..2160)
 
   validates :sha256, format: { with: /\A\h{64}\z/ }, uniqueness: true
-  validates :data, presence: true
 
   def self.sha256(bytes) = Digest::SHA256.hexdigest(bytes)
   def self.path(sha256) = "/social-images/#{sha256}.png"
   def self.url(sha256) = "#{SocialAgent::SITE}#{path(sha256)}"
 
+  scope :with_data, -> { where.not(data: nil) }
+
+  # The picture's bytes are needed only while a post can still send it: Buffer takes its own copy when the post is sent. Cleared (the row keeps its hash, size and
+  # when) once every post using it is sent and read back, or turned down, cancelled, failed, or a draft that is 14 days old and past its day. Run with the sync.
+  def self.sweep(now: Time.current)
+    today = now.in_time_zone(SocialAgent::ZONE).to_date
+    live = SocialPost.where.not(image_sha256: nil).where(status: %w[sending queued unknown])
+      .or(SocialPost.where.not(image_sha256: nil).where(status: "drafted").where("created_at > ? OR send_on >= ?", now - DRAFT_KEEPS, today))
+    # A picture no post has taken up yet is kept for the day it is saved in.
+    with_data.where.not(sha256: live.select(:image_sha256)).where("created_at < ?", now - 1.hour).update_all(data: nil, cleared_at: now, updated_at: now)
+  end
+
   # What is wrong with these bytes as a post picture, or nil: { width:, height: } read from the PNG's own header.
   def self.problem(bytes)
     return "the image is empty" if bytes.blank?
-    return "the image is over #{MAX_BYTES / 1.megabyte} MB" if bytes.bytesize > MAX_BYTES
+    return "the image is over #{MAX_BYTES / 1.megabyte} MB (export an optimised PNG)" if bytes.bytesize > MAX_BYTES
     return "the image isn't a PNG" unless bytes.b.start_with?(SIGNATURE) && bytes.b[12, 4] == "IHDR"
 
     width, height = dimensions(bytes)

@@ -30,6 +30,7 @@ class SocialAgent::BufferImageTest < ActiveSupport::TestCase
       assert_equal "Meet Acme.\n\n#{LINK}", input["text"], "the link is in the text: an image post has no card"
       assert_nil input.dig("metadata", "linkedin", "linkAttachment")
     end
+    assert_equal "asset-1", @buffer.call("x", "Meet Acme.", LINK, strict: true, image: IMAGE.merge(name: "b.png")).then { |sent| sent[:image_asset_id] } if @replies.push({ "data" => { "createPost" => { "post" => { "id" => "p9", "dueAt" => "2026-11-16T16:45:00Z" } } } })
     assert_equal({ "url" => IMAGE[:url], "metadata" => { "name" => IMAGE[:name], "organizationId" => "org-1" } }, @uploads.first)
   end
 

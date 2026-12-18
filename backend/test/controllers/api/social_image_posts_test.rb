@@ -140,4 +140,69 @@ class Api::SocialImagePostsTest < ActionDispatch::IntegrationTest
       assert_match(/its image is missing/, SocialAgent.send_draft(post.reload, now: monday).last)
     end
   end
+
+  test "a link may carry a lowercase utm_content format, kept on the post; anything else after the campaign is refused" do
+    approve(image: nil, link: "#{link('x')}&utm_content=stat-card")
+    assert_response :unprocessable_entity, "the text hash was made from the plain link"
+    link = "#{link('x')}&utm_content=stat-card"
+    approve(image: nil, link:, sha256: Digest::SHA256.hexdigest("#{TEXT}\n\n#{link}"))
+    assert_response :created, response.body
+    assert_equal "stat-card", SocialPost.last.utm_format
+    SocialPost.delete_all
+    %w[Stat-Card stat_card stat1].each do |bad|
+      bad_link = "#{link('x')}&utm_content=#{bad}"
+      approve(image: nil, link: bad_link, sha256: Digest::SHA256.hexdigest("#{TEXT}\n\n#{bad_link}"))
+      assert_response :unprocessable_entity, bad
+      assert_match(/the link must be/, response.parsed_body["errors"].join)
+    end
+  end
+
+  test "the picture's bytes are cleared once nothing can send it, and its address then stops serving" do
+    now = Time.current
+    approve
+    post = SocialPost.last
+    SocialPostImage.update_all(created_at: 2.hours.ago)
+    SocialPostImage.sweep(now:)
+    assert SocialPostImage.find_by(sha256: @sha).data, "a draft whose day is ahead keeps it"
+    post.update_columns(status: "queued")
+    SocialPostImage.sweep(now:)
+    assert SocialPostImage.find_by(sha256: @sha).data, "queued keeps it"
+    post.update_columns(status: "posted")
+    SocialPostImage.sweep(now:)
+    image = SocialPostImage.find_by(sha256: @sha)
+    assert_nil image.data
+    assert image.cleared_at
+    assert_equal [ @image.bytesize, @sha ], [ image.byte_size, image.sha256 ]
+    get "/social-images/#{@sha}.png"
+    assert_response :not_found
+  end
+
+  test "an unsent draft keeps its picture 14 days, then loses it; a recent upload is kept the first hour" do
+    now = Time.current
+    approve
+    post = SocialPost.last
+    post.update_columns(created_at: 15.days.ago, send_on: 10.days.ago.to_date)
+    SocialPostImage.update_all(created_at: 15.days.ago)
+    SocialPostImage.sweep(now:)
+    assert_nil SocialPostImage.find_by(sha256: @sha).data
+    SocialPostImage.update_all(data: @image, cleared_at: nil, created_at: 10.minutes.ago)
+    post.update_columns(status: "cancelled")
+    SocialPostImage.sweep(now:)
+    assert SocialPostImage.find_by(sha256: @sha).data
+  end
+
+  test "an image is never cleared while another post still needs the same picture" do
+    approve
+    first = SocialPost.last
+    first.update_columns(status: "posted")
+    link = link("linkedin")
+    approve(platform: "linkedin")
+    SocialPostImage.update_all(created_at: 2.hours.ago)
+    SocialPostImage.sweep
+    assert SocialPostImage.find_by(sha256: @sha).data
+  end
+
+  test "the image upload is a filtered parameter" do
+    assert_equal({ "image_base64" => "[FILTERED]" }, ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters).filter({ "image_base64" => "iVBOR" }))
+  end
 end

@@ -6,5 +6,7 @@ class SocialSyncJob < ApplicationJob
 
   def perform
     SocialAgent.sync if SocialPost.where(status: "queued").exists?
+    # Pictures nothing can send any more give their bytes back to the shared database (#1062).
+    SocialPostImage.sweep
   end
 end

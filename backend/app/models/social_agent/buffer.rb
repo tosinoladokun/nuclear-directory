@@ -75,7 +75,7 @@ class SocialAgent::Buffer
     input[:assets] = [ { image: { id: asset_id } } ] if asset_id
     if strict
       begin
-        return finish(create(input), due)
+        return finish(create(input), due, asset_id)
       rescue Error => error
         # PM: a graders-approved post may go out with its URL inline ONLY after a definite refusal of the card attachment, with the native mentions kept and the
         # fallback reported (the sender's caller records it on the post). Any other refusal, and every uncertain reply, is never retried.
@@ -84,7 +84,7 @@ class SocialAgent::Buffer
         retry_input = input.merge(text: "#{text}\n\n#{link}")
         retry_input[:metadata] = { linkedin: { annotations: }.compact } if annotations
         retry_input.delete(:metadata) unless annotations
-        return finish(create(retry_input), due).merge(fallback: "Buffer refused the card (#{error.message.truncate(120)}): posted with the URL inline#{' and the mentions kept' if annotations}")
+        return finish(create(retry_input), due, asset_id).merge(fallback: "Buffer refused the card (#{error.message.truncate(120)}): posted with the URL inline#{' and the mentions kept' if annotations}")
       end
     end
 
@@ -98,12 +98,12 @@ class SocialAgent::Buffer
 
         create(input.except(:metadata).merge(text: "#{text}\n\n#{link}"))
       end
-    finish(result, due)
+    finish(result, due, asset_id)
   end
 
-  def finish(result, due)
+  def finish(result, due, asset_id = nil)
     id = result.dig("post", "id") or raise SocialAgent::Uncertain, "Buffer didn't return the post's id"
-    { id:, due_at: Time.zone.parse(result.dig("post", "dueAt").to_s) || due }
+    { id:, due_at: Time.zone.parse(result.dig("post", "dueAt").to_s) || due, image_asset_id: asset_id }.compact
   end
 
   # Takes a scheduled post back out of Buffer (the kill switch).

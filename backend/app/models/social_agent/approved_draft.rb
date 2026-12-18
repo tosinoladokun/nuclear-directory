@@ -62,7 +62,10 @@ class SocialAgent::ApprovedDraft
     release = subject.is_a?(DatasetRelease)
     path = release ? "/data" : "/companies/#{subject.slug}"
     expected = "#{SocialAgent::SITE}#{path}?utm_source=#{@platform}&utm_medium=social&utm_campaign=#{subject.slug}"
-    err.("link", "the link must be #{expected}") unless @link == expected
+    # GTM may tag the post's format (utm_content, lowercase letters and hyphens) to see which formats work; it is kept on the post as its own field.
+    format_tag = @link.to_s[/&utm_content=([a-z-]+)\z/, 1]
+    base = format_tag ? @link.delete_suffix("&utm_content=#{format_tag}") : @link
+    err.("link", "the link must be #{expected} (optionally followed by &utm_content=<format>, lowercase letters and hyphens)") unless base == expected
     # X may carry our own company URL inside the text (then a handle after it): the text is stored and SENT VERBATIM, and its hash is the text's own.
     exact = @platform == "x" && @text.scan(%r{https?://\S+}i) == [ @link ]
     shapes = exact ? [ @text ] : [ @text, "#{@text}\n\n#{@link}" ]
@@ -93,7 +96,7 @@ class SocialAgent::ApprovedDraft
       next if again.any?
 
       post = SocialPost.create!(platform: @platform, status: "drafted", subject:, text: @text, link: @link, source_url: @source_url.presence || (subject.website unless release),
-        organization_ids: release ? [] : [ subject.id ], reason: "#{SocialPost::GRADED} #{@graders.join(', ')}", send_on:, warnings: warnings.presence&.join("\n"), approved_sha256: @sha, exact_text: exact, card:, annotations:, content_payload_sha256: @content_sha, opener_pattern_id: @opener, image_sha256: image&.fetch(:sha256), created_at: @now)
+        organization_ids: release ? [] : [ subject.id ], reason: "#{SocialPost::GRADED} #{@graders.join(', ')}", send_on:, warnings: warnings.presence&.join("\n"), approved_sha256: @sha, exact_text: exact, card:, annotations:, content_payload_sha256: @content_sha, opener_pattern_id: @opener, image_sha256: image&.fetch(:sha256), utm_format: format_tag, created_at: @now)
       SocialPostImage.store!(image[:bytes]) if image
     end
     return result(nil, again, warnings) if again.any?

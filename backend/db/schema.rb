@@ -635,7 +635,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_140000) do
 
   create_table "social_post_images", force: :cascade do |t|
     t.string "sha256", null: false
-    t.binary "data", null: false
+    t.binary "data"
+    t.datetime "cleared_at"
     t.integer "byte_size", null: false
     t.integer "width", null: false
     t.integer "height", null: false
@@ -671,6 +672,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_140000) do
     t.string "content_payload_sha256"
     t.string "opener_pattern_id"
     t.string "image_sha256"
+    t.string "image_asset_id"
+    t.string "utm_format"
     t.index ["platform", "created_at"], name: "index_social_posts_on_platform_and_created_at"
     t.index ["platform", "send_on"], name: "index_social_posts_on_platform_and_send_on", where: "(send_on IS NOT NULL)"
     t.index ["platform", "sent_on"], name: "index_social_posts_one_send_per_platform_day", unique: true, where: "((sent_on IS NOT NULL) AND ((status)::text = ANY (ARRAY[('sending'::character varying)::text, ('queued'::character varying)::text, ('posted'::character varying)::text, ('unknown'::character varying)::text])))"
