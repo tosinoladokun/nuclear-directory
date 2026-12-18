@@ -13,6 +13,9 @@ Rails.application.routes.draw do
   post "corrections" => "corrections#create", as: :corrections
   get "corrections/sent" => "corrections#sent", as: :correction_sent
 
+  # An approved social post's picture (#1062), by its hash.
+  get "social-images/:sha256.png" => "social_images#show", as: :social_image, format: false, constraints: { sha256: /\h{64}/ }
+
   # Link-preview images (#245), one per page, addressed by what they show.
   get "cards/:kind/:digest.png" => "link_cards#show", as: :link_card_default, format: false, constraints: { kind: "default" }
   get "cards/:kind/:key/:digest.png" => "link_cards#show", as: :link_card, format: false,

@@ -1,7 +1,10 @@
 # A draft the graders (GTM, Founder, Data Quality) approved, handed over without a console step (#896). It creates a DRAFTED
 # SocialPost that appears in Admin > Posts with "Send this draft"; nothing is ever sent from here.
 #
-#   POST /api/social/approved_drafts { platform, slug, text, link, sha256, graders: [...], source_url?, send_on? }
+#   POST /api/social/approved_drafts { platform, slug, text, link, sha256, graders: [...], source_url?, send_on?, image_base64?, content_payload_sha256? }
+#     image_base64 (#1062): the post's picture, a PNG at 4:5 (about 1080×1350, 5 MB at most), as base64. It replaces the link card: the link goes in the text,
+#     content_payload_sha256 is then required on both platforms (the hash of {text, link, annotations?, image_sha256}, SocialAgent::ApprovedDraft.image_content_hash)
+#     with Data Quality's PASS of it. The reply carries image_sha256 and image_url (the stable public address Buffer reads).
 #     slug: a published company's, or a published dataset release's ("dataset-v2026-12", #950); "company" in the readback is that slug.
 #     => 201 { id, status: "drafted", text_hash, send_on, warnings: [...] } or 422 { errors: [...], codes: [...] }
 #   Data Quality's PASS of the exact sha256 must be on file first (POST /api/dq/social_approvals). send_on (a weekday, today or later): the
@@ -12,13 +15,14 @@ class Api::Social::ApprovedDraftsController < ActionController::API
   def create
     result = SocialAgent::ApprovedDraft.call(platform: params[:platform].to_s, slug: params[:slug].to_s, text: params[:text].to_s, link: params[:link].to_s,
       sha256: params[:sha256].to_s, graders: Array(params[:graders]).map(&:to_s), source_url: params[:source_url].to_s.presence, send_on: params[:send_on].to_s.presence,
-      annotations: native_annotations, card: native_card, content_payload_sha256: params[:content_payload_sha256].to_s.presence, opener_pattern_id: params[:opener_pattern_id].to_s.presence)
+      annotations: native_annotations, card: native_card, content_payload_sha256: params[:content_payload_sha256].to_s.presence, opener_pattern_id: params[:opener_pattern_id].to_s.presence,
+      image_base64: params[:image_base64].to_s.presence)
     if result.errors.any?
       render json: { errors: result.errors, codes: result.codes }, status: :unprocessable_entity
     else
       post = result.post
       render json: { id: post.id, status: post.status, platform: post.platform, text_hash: post.text_hash, link: post.link, send_on: post.send_on, exact_text: post.exact_text,
-                     warnings: result.warnings }, status: :created
+                     image_sha256: post.image_sha256, image_url: (SocialPostImage.url(post.image_sha256) if post.image_sha256), warnings: result.warnings }, status: :created
     end
   end
 
@@ -28,7 +32,7 @@ class Api::Social::ApprovedDraftsController < ActionController::API
   def index
     row = ->(post) { { id: post.id, send_on: post.send_on, platform: post.platform, company: post.subject.try(:slug), status: post.status, text_sha256: Digest::SHA256.hexdigest(post.text.to_s),
                        approved_sha256: post.approved_sha256, content_payload_sha256: post.content_payload_sha256, opener_pattern_id: post.opener_pattern_id, exact_text: post.exact_text,
-                       warnings: post.warnings.to_s.split("\n") } }
+                       image_sha256: post.image_sha256, warnings: post.warnings.to_s.split("\n") } }
     sent = SocialPost.where.not(approved_sha256: nil).where(status: SocialPost::SENT).order(Arel.sql("COALESCE(sent_on, created_at::date) DESC"), id: :desc).limit(10).includes(:subject).map do |post|
       { id: post.id, platform: post.platform, company: post.subject.try(:slug), status: post.status, sent_on: post.sent_on, permalink: post.permalink }
     end

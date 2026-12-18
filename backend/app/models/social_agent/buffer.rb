@@ -32,10 +32,20 @@ class SocialAgent::Buffer
 
   def self.configured? = ENV["BUFFER_API_KEY"].present? && CHANNEL_KEYS.values.all? { |key| ENV[key].present? }
 
-  def initialize(http: method(:deliver), now: -> { Time.current }, card: method(:page_card))
+  # An image post (#1062): Buffer takes its own copy of the picture from our public address (POST UPLOADS/url), and the post attaches it by the asset id.
+  UPLOADS = URI("https://uploads.buffer.com/uploads/url")
+  ASSETS = <<~GQL.freeze
+    query($input: AssetsInput!) { assets(input: $input) { edges { node { id status } } } }
+  GQL
+  # Waits between reads of an asset Buffer is still preparing.
+  ASSET_WAITS = [ 5, 10, 20 ].freeze
+
+  def initialize(http: method(:deliver), now: -> { Time.current }, card: method(:page_card), upload: method(:post_upload), sleeper: ->(seconds) { sleep(seconds) })
     @http = http
     @now = now
     @card = card
+    @upload = upload
+    @sleeper = sleeper
   end
 
   # Schedules one post. Returns { id:, due_at: }.
@@ -45,22 +55,27 @@ class SocialAgent::Buffer
   # exact: the text is sent verbatim (our URL is already inside it); card / annotations: the graders' approved LinkedIn card and native mentions;
   # strict: no silent fallback of any kind (a changed body is a different post): a card that can't be read, or a request Buffer refuses, is an error
   # and nothing is posted. The last three are what a graders-approved post is sent with.
-  def call(platform, text, link, exact: false, card: nil, annotations: nil, strict: false)
+  # image: { url:, name: } (#1062): the post's picture, attached in place of any link card (Buffer allows one or the other): the link goes in the text
+  # on both platforms. Taking Buffer's copy happens before anything is posted, so a failure there is a definite refusal, never an unknown outcome.
+  def call(platform, text, link, exact: false, card: nil, annotations: nil, strict: false, image: nil)
     due = @now.call + DELAY
+    asset_id = upload_image(image) if image
+    card = nil if image
     card = card.to_h.deep_symbolize_keys.presence
     # The approved card is {title, description, image_url}; Buffer's link attachment is {url, title, description, thumbnail: {url}} with our tracked link.
     card = { url: link, title: card[:title], description: card[:description], thumbnail: { url: card[:image_url] } } if card && card[:image_url]
-    card ||= @card.call(link) if platform == "linkedin"
-    raise Error, "its link card couldn't be read, so nothing was posted" if strict && platform == "linkedin" && card.nil?
+    card ||= @card.call(link) if platform == "linkedin" && !image
+    raise Error, "its link card couldn't be read, so nothing was posted" if strict && platform == "linkedin" && card.nil? && !image
 
     annotations = Array(annotations).map { |annotation| annotation.to_h.deep_symbolize_keys }.presence if platform == "linkedin"
     body = exact || card ? text : "#{text}\n\n#{link}"
     input = { text: body, channelId: channel_id(platform), schedulingType: "automatic", mode: "customScheduled", dueAt: due.utc.iso8601 }
     metadata = { annotations:, linkAttachment: card }.compact
     input[:metadata] = { linkedin: metadata } if platform == "linkedin" && metadata.any?
+    input[:assets] = [ { image: { id: asset_id } } ] if asset_id
     if strict
       begin
-        return finish(create(input), due)
+        return finish(create(input), due, asset_id)
       rescue Error => error
         # PM: a graders-approved post may go out with its URL inline ONLY after a definite refusal of the card attachment, with the native mentions kept and the
         # fallback reported (the sender's caller records it on the post). Any other refusal, and every uncertain reply, is never retried.
@@ -69,7 +84,7 @@ class SocialAgent::Buffer
         retry_input = input.merge(text: "#{text}\n\n#{link}")
         retry_input[:metadata] = { linkedin: { annotations: }.compact } if annotations
         retry_input.delete(:metadata) unless annotations
-        return finish(create(retry_input), due).merge(fallback: "Buffer refused the card (#{error.message.truncate(120)}): posted with the URL inline#{' and the mentions kept' if annotations}")
+        return finish(create(retry_input), due, asset_id).merge(fallback: "Buffer refused the card (#{error.message.truncate(120)}): posted with the URL inline#{' and the mentions kept' if annotations}")
       end
     end
 
@@ -83,12 +98,12 @@ class SocialAgent::Buffer
 
         create(input.except(:metadata).merge(text: "#{text}\n\n#{link}"))
       end
-    finish(result, due)
+    finish(result, due, asset_id)
   end
 
-  def finish(result, due)
+  def finish(result, due, asset_id = nil)
     id = result.dig("post", "id") or raise SocialAgent::Uncertain, "Buffer didn't return the post's id"
-    { id:, due_at: Time.zone.parse(result.dig("post", "dueAt").to_s) || due }
+    { id:, due_at: Time.zone.parse(result.dig("post", "dueAt").to_s) || due, image_asset_id: asset_id }.compact
   end
 
   # Takes a scheduled post back out of Buffer (the kill switch).
@@ -101,6 +116,40 @@ class SocialAgent::Buffer
   end
 
   private
+    # Buffer's own copy of a picture, by its asset id. Any trouble is an Error: nothing has been posted yet.
+    def upload_image(image)
+      organization = ENV["BUFFER_ORGANIZATION_ID"].presence or raise Error, "BUFFER_ORGANIZATION_ID isn't set on Render"
+      reply = @upload.call({ "url" => image.fetch(:url), "metadata" => { "name" => image.fetch(:name), "organizationId" => organization } })
+      id = reply["id"] or raise Error, "Buffer didn't take the image"
+      status = reply["status"]
+      ASSET_WAITS.each do |seconds|
+        break if status == "ready"
+        raise Error, "Buffer couldn't prepare the image" if status == "failed"
+
+        @sleeper.call(seconds)
+        status = graphql(ASSETS, { input: { organizationId: organization, ids: [ id ] } }).dig("assets", "edges", 0, "node", "status")
+      end
+      raise Error, "Buffer didn't finish preparing the image (#{status || 'unknown'})" unless status == "ready"
+
+      id
+    rescue SocialAgent::Uncertain => error
+      # Reading the asset is not creating the post: a timeout or odd reply here means nothing was posted, so it is a definite refusal, not an unknown outcome.
+      raise Error, "couldn't read the image's state in Buffer (#{error.message.truncate(100)}), nothing posted"
+    end
+
+    def post_upload(body)
+      raise Error, "Buffer isn't set up: BUFFER_API_KEY on Render" if ENV["BUFFER_API_KEY"].blank?
+
+      request = Net::HTTP::Post.new(UPLOADS, "Content-Type" => "application/json", "Authorization" => "Bearer #{ENV.fetch('BUFFER_API_KEY')}", "Prefer" => "wait=30")
+      request.body = body.to_json
+      response = Net::HTTP.start(UPLOADS.host, UPLOADS.port, use_ssl: true, open_timeout: 10, read_timeout: 45) { |http| http.request(request) }
+      raise Error, "Buffer couldn't take the image (#{response.code}): #{response.body.to_s.truncate(200)}" unless %w[200 202].include?(response.code)
+
+      JSON.parse(response.body)
+    rescue JSON::ParserError, Net::OpenTimeout, Net::ReadTimeout, EOFError, Errno::ECONNRESET, OpenSSL::SSL::SSLError => error
+      raise Error, "Buffer couldn't take the image (#{error.class}), nothing posted"
+    end
+
     def create(input)
       result = graphql(CREATE, { input: })["createPost"] or raise SocialAgent::Uncertain, "Buffer's reply had no createPost"
       raise Error, "Buffer said: #{result['message']}" if result["message"]
