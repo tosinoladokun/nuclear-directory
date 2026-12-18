@@ -3,7 +3,7 @@
 # does the same for the companies rejected before. Each claim is marked rejected with a note, so the trail stays.
 #
 # Merging this PR is Tosin's approval. Only open claims attached to a company a person rejected (see
-# DataQuality::ClosedCompany); a rerun finds none left, and a company decided again since is read as it stands now.
+# ClosedCompany); a rerun finds none left, and a company decided again since is read as it stands now.
 class CloseClaimsOfRejectedCompanies < DeployData::Migration
   BY = "human:tosin"
 
@@ -11,7 +11,7 @@ class CloseClaimsOfRejectedCompanies < DeployData::Migration
     companies = Organization.where(verification_status: "rejected").where("verified_by LIKE 'human:%'").order(:id).to_a
     total = 0
     companies.each do |company|
-      closed = DataQuality::ClosedCompany.close(company)
+      closed = ClosedCompany.close(company)
       next if closed.zero?
 
       total += closed

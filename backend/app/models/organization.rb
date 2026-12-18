@@ -18,7 +18,7 @@ class Organization < ApplicationRecord
   after_commit do
     if @close_claims
       @close_claims = false
-      DataQuality::ClosedCompany.close(self)
+      ClosedCompany.close(self)
     end
   end
   after_rollback { @close_claims = false }

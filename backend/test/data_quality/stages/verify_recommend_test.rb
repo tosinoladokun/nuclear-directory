@@ -51,7 +51,8 @@ class DataQuality::Stages::VerifyRecommendTest < ActiveSupport::TestCase
     run_stage("match")
     run_stage("verify", verifier: CountingVerifier.new)
     first_run = kept.reload.verify_run_id
-    Organization.find(closed.reload.subject_id).reject!(by: "human:tosin")
+    # Decided before the claim could be closed with it (a claim matched to a company that was already rejected is held for Data Quality).
+    Organization.find(closed.reload.subject_id).update_columns(verification_status: "rejected", verified_by: "human:tosin", verified_at: Time.current)
     verifier = CountingVerifier.new
 
     again = run_stage("verify", verifier:)

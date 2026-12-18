@@ -1,7 +1,7 @@
 require "test_helper"
 
 # A company a person rejected takes its open attached claims with it (#1074).
-class DataQuality::ClosedCompanyTest < ActiveSupport::TestCase
+class ClosedCompanyTest < ActiveSupport::TestCase
   setup do
     @run = CrawlRun.create!(source_kind: "dummy", stage: "crawl", status: "succeeded", started_at: 1.day.ago)
     @company = Organization.create!(name: "Turner Test Co", verification_status: "pending")
@@ -62,7 +62,7 @@ class DataQuality::ClosedCompanyTest < ActiveSupport::TestCase
     open.update_columns(status: "matched")
     stale = Organization.find(@company.id)
     @company.update_columns(verification_status: "verified")
-    assert_equal 0, DataQuality::ClosedCompany.close(stale)
+    assert_equal 0, ClosedCompany.close(stale)
     assert_equal "matched", open.reload.status
   end
 
@@ -90,8 +90,8 @@ class DataQuality::ClosedCompanyTest < ActiveSupport::TestCase
   test "claims already open on a rejected company leave Today and a rerun changes nothing" do
     open = claim(@company)
     @company.update_columns(verification_status: "rejected", verified_by: "human:tosin", verified_at: Time.current)
-    assert_equal 1, DataQuality::ClosedCompany.close(@company)
-    assert_equal 0, DataQuality::ClosedCompany.close(@company)
+    assert_equal 1, ClosedCompany.close(@company)
+    assert_equal 0, ClosedCompany.close(@company)
     assert_equal "rejected", open.reload.status
   end
 end
