@@ -63,7 +63,7 @@
             <% if replaced.any? %>
               <p class="type-small m-0">Now: <%= replaced.map { |field| replaced.one? ? @company[field].to_s : "#{field_label(field)} #{@company[field]}" }.join(", ") %>. Approving replaces it.</p>
             <% end %>
-            <blockquote class="nd-quote m-0">“<%= item.quote %>”</blockquote>
+            <%= render "admin/quote", claim: item %>
             <p class="type-small m-0">
               <% if (url = safe_url(item.source.url)) %><%= link_to "#{source_host(url)} ↗", url, class: "nd-link", target: "_blank", rel: "noopener" %> · <% end %>
               <span class="<%= 'text-ink-muted' unless joy_accepts %>"><%= joy_accepts ? "✓ #{joy}: accept" : (item.ai_recommendation ? "#{joy}: check it" : "#{joy} hasn't checked it yet") %></span>

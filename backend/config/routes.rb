@@ -111,6 +111,7 @@ Rails.application.routes.draw do
     post "inbox/yes_all" => "inbox#yes_all", as: :inbox_yes_all
     post "inbox/records/:type/:id/:decision" => "inbox#decide_record", as: :inbox_decide_record,
       constraints: { type: /Organization|Facility/, id: /\d+/, decision: /yes|no/ }
+    post "inbox/company/:id/:decision" => "inbox#decide_company", as: :inbox_decide_company, constraints: { id: /\d+/, decision: /yes|no/ }
     post "inbox/selected" => "inbox#decide_selected", as: :inbox_decide_selected
     post "inbox/undo" => "inbox#undo", as: :inbox_undo
     # Data Quality's take-off proposals (#863): Yes takes off (reversible), No keeps; one row or a whole set.

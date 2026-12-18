@@ -23,7 +23,7 @@
       <% end %>
     </dl>
   <% end %>
-  <% if item.quote.present? %><blockquote class="nd-quote">“<%= item.quote %>”</blockquote><% end %>
+  <% if item.quote.present? %><%= render "admin/quote", claim: item %><% end %>
   <p class="type-small text-ink-muted">
     <% if source_url %>
       <%= link_to source_url, class: "nd-link nd-link--muted", target: "_blank", rel: "noopener" do %><%= item.source.title.presence || source_host(source_url) %> <%= icon("arrow-square-out", size: 12) %><% end %>

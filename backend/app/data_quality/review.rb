@@ -471,6 +471,22 @@ module DataQuality::Review
       result
     end
 
+    # Approves a claim without some of its values: ones a person didn't pick on a company's card (#1065).
+    def approve_without(candidate_id, keys:, by:, reason: nil, directory: DataQuality::DirectoryClient.new)
+      human!(by)
+      candidate = Candidate.find_by(id: candidate_id) or return gone(candidate_id)
+      return Result.new(candidate_id:, ref: nil, errors: [ LEAD ]) if lead?(candidate)
+
+      result = nil
+      Candidate.transaction(requires_new: true) do
+        lock_for_decision(candidate)
+        candidate.update!(payload: candidate.payload.except(*keys))
+        result = approve_one(candidate, by:, reason:, directory:, edited: true)
+        raise ActiveRecord::Rollback unless result.ok?
+      end
+      result
+    end
+
     # The company ends a waiting claim leaves as a question (#391): link ends
     # with no exact match, or a company claim with only similar names.
     # Returns [[end key or nil for the claim's own company, the name it gives]].

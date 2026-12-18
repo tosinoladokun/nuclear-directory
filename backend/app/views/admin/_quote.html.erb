@@ -1,0 +1,11 @@
+<%# A claim's quote. An EIA-860 owner row shows as labelled fields (#1065). %>
+<% if (fields = eia_owner_fields(claim)) %>
+  <dl class="nd-kv type-small">
+    <% fields.each do |label, value| %>
+      <dt class="type-label"><%= label %></dt>
+      <dd><%= value %></dd>
+    <% end %>
+  </dl>
+<% else %>
+  <blockquote class="nd-quote m-0">“<%= claim.quote %>”</blockquote>
+<% end %>

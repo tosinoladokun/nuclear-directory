@@ -76,10 +76,9 @@ class Api::DqNameProposalTest < ActionDispatch::IntegrationTest
     get admin_inbox_path
 
     assert_select "#inbox-item-#{@create.id}" do
-      assert_select "strong", "Fermi America"
+      assert_select "h3", "Fermi America"
       assert_select "#proposed-name-#{claim.id}", "Found as Fermi Nuclear, which stays as another name for it."
-      assert_select "#also-claim-#{claim.id}", /Name: Fermi America/
-      assert_select "#also-claim-#{claim.id} blockquote", /#{QUOTE}/
+      assert_select "dl.nd-facts", /#{QUOTE}/
     end
     assert_select "#inbox-item-#{claim.id}", 0, "on the Create's row, not its own"
   end
@@ -177,7 +176,7 @@ class Api::DqNameProposalTest < ActionDispatch::IntegrationTest
     get admin_inbox_path
 
     assert_select "#inbox-item-#{claim.id}" do
-      assert_select "strong", "Fermi America"
+      assert_select "h3", "Fermi America"
       assert_select "#proposed-name-#{claim.id}", "Found as Fermi Nuclear, which stays as another name for it."
     end
   end
@@ -219,7 +218,7 @@ class Api::DqNameProposalTest < ActionDispatch::IntegrationTest
     @create.destroy!
     sign_in_as users(:admin)
     get admin_inbox_path
-    assert_select "#inbox-item-#{claim.id} strong", "Fermi Holdings", "the row names the company it's on (Copilot)"
+    assert_select "#inbox-item-#{claim.id} h3", "Fermi Holdings", "the row names the company it's on (Copilot)"
     assert_select "#proposed-name-#{claim.id}", 0
     assert_select "#inbox-item-#{claim.id} #alias-name-#{claim.id}.type-small.text-ink-muted", "Adds “Fermi America” as another name for it.", "the alias approval adds is on the row (Design)"
     DataQuality::Review.approve([ claim.id ], by: "human:tosin", reason: "Approved in Today")
@@ -252,9 +251,9 @@ class Api::DqNameProposalTest < ActionDispatch::IntegrationTest
     DataQuality::Recommendations.record("#{@create.id} approve: named\n#{claim.id} approve: its site", by: "human:dq")
     sign_in_as users(:admin)
     get admin_inbox_path
-    ids = css_select("#inbox-item-#{@create.id} form[action='#{admin_inbox_decide_path(@create.id, "yes")}'] input[name='ids[]']").map { |input| input["value"] }
+    shown = css_select("#inbox-item-#{@create.id} input[name=shown]").first["value"]
 
-    post admin_inbox_decide_path(@create.id, "yes"), params: { ids: }, as: :turbo_stream
+    post admin_inbox_decide_company_path(@company.id, "yes"), params: { shown: }, as: :turbo_stream
 
     assert_equal "Fermi America", @company.reload.name
     assert_select "turbo-stream[action=replace][target=inbox-item-#{@create.id}] template span.type-body", "Created Fermi America"

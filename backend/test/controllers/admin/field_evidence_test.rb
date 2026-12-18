@@ -91,7 +91,7 @@ class Admin::FieldEvidenceTest < ActionDispatch::IntegrationTest
     get admin_inbox_path
     field = field_of(main)
     assert_select "#inbox-item-#{field.id}", 0, "not a row of its own"
-    assert_select "#field-claim-#{field.id}", /Headquarters city: Austin, Headquarters state: TX/
+    assert_select "#inbox-item-#{main.id} dl.nd-facts", /Austin, TX/
 
     entry = OwnerInbox.new.sections["new_record"].find { |e| e.item.candidate_id == main.id }
     assert_includes entry.ids, field.id
@@ -127,7 +127,7 @@ class Admin::FieldEvidenceTest < ActionDispatch::IntegrationTest
     assert DataQuality::Review.approve([ field.id ], by: "human:tosin").sole.ok?, "his explicit approve still works"
   end
 
-  test "Yes to all creates the company with its checked fields, and a changed field invalidates what was shown" do
+  test "the card's Create writes the checked fields, and a changed field invalidates what was shown" do
     main = claim
     match!
     company = Organization.find(main.reload.subject_id)
@@ -140,14 +140,14 @@ class Admin::FieldEvidenceTest < ActionDispatch::IntegrationTest
       subject_type: "Organization", subject_id: other.id, proposed_subject: true, ai_recommendation: "recommend_publish", ai_source_sha256: "sha")
     DataQuality::Recommendations.record("#{second.id} approve: their page", by: "human:dq")
 
-    shown = OwnerInbox.new.yes_all_fingerprint
+    shown = CompanyCard.find(company.id).fingerprint
     field.update_columns(quote: "#{HQ_QUOTE} ")
-    post admin_inbox_yes_all_path, params: { shown: }
+    post admin_inbox_decide_company_path(company.id, "yes"), params: { shown: }
     assert_not company.reload.verified?, "the field changed since it was shown"
     field.update_columns(quote: HQ_QUOTE)
 
-    post admin_inbox_yes_all_path, params: { shown: OwnerInbox.new.yes_all_fingerprint }
-    assert_equal [ "Austin", "TX" ], company.reload.values_at(:hq_city, :hq_state)
+    post admin_inbox_decide_company_path(company.id, "yes"), params: { shown: CompanyCard.find(company.id).fingerprint }
+    assert_equal [ "Austin", "TX" ], company.reload.values_at(:hq_city, :hq_state), flash[:alert]
     assert company.verified?
   end
 

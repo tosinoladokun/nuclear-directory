@@ -99,13 +99,19 @@
   <% next if entries.empty? && records.empty? && waiting.zero? %>
   <section class="nd-stack" aria-labelledby="inbox-<%= key %>">
     <h2 id="inbox-<%= key %>" class="type-admin-h2 m-0"><%= headings.fetch(key) %> <span class="type-count"><%= entries.size + records.size %></span></h2>
-    <label class="nd-row type-small"><input type="checkbox" class="nd-check" data-action="bulk-select#all" data-section="<%= key %>"> Select all</label>
+    <% if records.any? || entries.any? { |entry| !@inbox.cards.key?(entry.item.candidate_id) } %>
+      <label class="nd-row type-small"><input type="checkbox" class="nd-check" data-action="bulk-select#all" data-section="<%= key %>"> Select all</label>
+    <% end %>
     <% if waiting.positive? %>
       <p class="type-small text-ink-muted m-0"><%= pluralize(waiting, "more new company", plural: "more new companies") %> tomorrow. <%= OwnerInbox::CREATES_A_DAY %> a day, best-sourced first.</p>
     <% end %>
     <ol class="nd-waits">
       <% entries.each do |entry| %>
         <% item = entry.item %>
+        <% if (card = @inbox.cards[item.candidate_id]) %>
+          <%= render "admin/inbox/card", card:, entry: %>
+          <% next %>
+        <% end %>
         <li class="nd-wait nd-inbox__item" id="inbox-item-<%= item.candidate_id %>">
           <%# Data Quality said no, or hasn't checked it: decided on its own row only (DQ, 12 Nov; #777). %>
           <% if entry.ids.any? { |id| said_no.key?(id) } || !entry.checked %>
@@ -143,7 +149,7 @@
               <% end %>
               <% if key == "new_record" && (item.payload.to_h.keys - %w[name aliases]).empty? %>
                 <%# Only a name: the source's words say what it is (Design). %>
-                <p class="type-small text-ink-muted m-0">“<%= item.quote %>”</p>
+                <% if eia_owner_fields(item) %><%= render "admin/quote", claim: item %><% else %><p class="type-small text-ink-muted m-0">“<%= item.quote %>”</p><% end %>
               <% end %>
             <% end %>
             <% if (no = entry.ids.select { |id| said_no.key?(id) }.map { |id| said_no[id] }).any? %>
@@ -156,7 +162,7 @@
             <details class="nd-fold">
               <summary class="type-small">Why, and the source</summary>
               <div class="nd-fold__body nd-stack">
-                <blockquote class="nd-quote m-0">“<%= item.quote %>”</blockquote>
+                <%= render "admin/quote", claim: item %>
                 <%# What else goes with this Create: each field from its own source (#760), and the company's other checked
                     claims, such as its website from its own page (one Create per company, 11 Nov). %>
                 <% if key == "new_record" %>
@@ -174,7 +180,7 @@
                     <div class="nd-stack" id="<%= field.payload["field_of"] ? "field-claim" : "also-claim" %>-<%= field.id %>">
                       <p class="type-small m-0"><strong><%= values.map { |name, value| "#{DataQuality::Claim::LABELS.fetch(name, name.humanize).upcase_first}: #{value}" }.join(", ") %></strong>
                         <% if (url = safe_url(field.source&.url)) %> · <%= link_to source_host(url), url, class: "nd-link", target: "_blank", rel: "noopener" %><% end %></p>
-                      <blockquote class="nd-quote m-0">“<%= field.quote %>”</blockquote>
+                      <%= render "admin/quote", claim: field %>
                     </div>
                   <% end %>
                 <% end %>
@@ -217,7 +223,7 @@
             <% if quote&.quote.present? %>
               <details class="nd-fold">
                 <summary class="type-small">Why, and the source</summary>
-                <div class="nd-fold__body"><blockquote class="nd-quote m-0">“<%= quote.quote %>”</blockquote></div>
+                <div class="nd-fold__body"><%= render "admin/quote", claim: quote %></div>
               </details>
             <% end %>
           </div>

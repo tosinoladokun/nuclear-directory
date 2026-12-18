@@ -381,9 +381,11 @@ class Api::DqMatchingTest < ActionDispatch::IntegrationTest
     assert_equal "new_record", DataQuality::Review.inbox_kind(first.reload)
     inbox = OwnerInbox.new
     assert_includes inbox.sections["new_record"].map { |entry| entry.item.candidate_id }, first.id
-    result = DataQuality::Recommendations.accept(inbox.checked_items, by: "human:tosin").sole
-    assert result.ok?, result.errors.inspect
-    assert_equal "verified", pending.reload.verification_status, "his Yes to all publishes it"
+    # A new company is a card (#1065): his Create on it publishes it, not Yes to all.
+    assert_empty inbox.checked_items.map(&:candidate_id) & [ first.id ]
+    outcome = CompanyCard.find(pending.id).create(by: "human:tosin")
+    assert outcome.ok?, outcome.errors.inspect
+    assert_equal "verified", pending.reload.verification_status
   end
 
   test "a first-batch claim with no checker verdict shows in Today once Data Quality approves it, with its own Create" do
