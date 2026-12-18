@@ -15,7 +15,7 @@ class SocialAgent::ApprovedDraft
   # can't quietly become a warning (Infra).
   HARD = /own link|hashtag|emoji|too long|empty or a placeholder/
   # Stable codes for what is refused (the messages may be reworded).
-  CODES = %w[platform text_empty graders company dq_approval link sha256 url_in_text already_sent cooldown send_on_taken hard_check send_on length annotations card content_sha opener_repeat].freeze
+  CODES = %w[platform text_empty graders company dq_approval link sha256 url_in_text already_sent cooldown send_on_taken hard_check send_on length annotations card content_sha opener_repeat image].freeze
   X_WEIGHT = 280
   X_URL_WEIGHT = 23
   OPENER_RECENT = 5
@@ -40,11 +40,12 @@ class SocialAgent::ApprovedDraft
   end
 
   def initialize(platform:, slug:, text:, link:, sha256:, graders:, source_url: nil, send_on: nil, annotations: nil, card: nil, content_payload_sha256: nil,
-                 opener_pattern_id: nil, now: Time.current, fetcher: nil)
+                 opener_pattern_id: nil, image_base64: nil, now: Time.current, fetcher: nil)
     @platform, @slug, @text, @link, @sha, @graders, @source_url, @now = platform, slug, text.to_s.strip, link, sha256.to_s.downcase, graders, source_url, now
     @send_on = send_on
     @annotations, @card, @content_sha, @opener = annotations, card, content_payload_sha256.to_s.downcase.presence, opener_pattern_id.to_s.strip.presence
     @fetcher = fetcher
+    @image_base64 = image_base64.to_s.strip.presence
   end
 
   def call
@@ -69,7 +70,8 @@ class SocialAgent::ApprovedDraft
     err.("url_in_text", "the text carries a URL other than our own link (on X, our link exactly once; on LinkedIn none: the card carries it)") if !exact && @text.match?(%r{https?://}i)
     err.("url_in_text", "the text carries a second URL") if exact && @text.scan(%r{https?://\S+}i).size > 1
     err.("length", "over X's 280 weighted characters (the URL counts as 23): #{self.class.x_weight(@text)}") if exact && self.class.x_weight(@text) > X_WEIGHT
-    card, annotations = validate_native(err)
+    image = validate_image(err)
+    card, annotations = validate_native(err, image)
     err.("opener_repeat", "that opener pattern was used in the last #{OPENER_RECENT} posts on #{@platform}") if @opener && opener_recent(@opener)
     # Data Quality's recorded PASS of exactly this hash (POST /api/dq/social_approvals): "graders: DQ" is a fact on file, not the caller's word.
     err.("dq_approval", "Data Quality has not recorded a PASS for this exact sha256 (POST /api/dq/social_approvals)") unless ::SocialApproval.exists?(platform: @platform, slug: @slug, sha256: @sha)
@@ -91,7 +93,8 @@ class SocialAgent::ApprovedDraft
       next if again.any?
 
       post = SocialPost.create!(platform: @platform, status: "drafted", subject:, text: @text, link: @link, source_url: @source_url.presence || (subject.website unless release),
-        organization_ids: release ? [] : [ subject.id ], reason: "#{SocialPost::GRADED} #{@graders.join(', ')}", send_on:, warnings: warnings.presence&.join("\n"), approved_sha256: @sha, exact_text: exact, card:, annotations:, content_payload_sha256: @content_sha, opener_pattern_id: @opener, created_at: @now)
+        organization_ids: release ? [] : [ subject.id ], reason: "#{SocialPost::GRADED} #{@graders.join(', ')}", send_on:, warnings: warnings.presence&.join("\n"), approved_sha256: @sha, exact_text: exact, card:, annotations:, content_payload_sha256: @content_sha, opener_pattern_id: @opener, image_sha256: image&.fetch(:sha256), created_at: @now)
+      SocialPostImage.store!(image[:bytes]) if image
     end
     return result(nil, again, warnings) if again.any?
 
@@ -102,7 +105,48 @@ class SocialAgent::ApprovedDraft
 
   # The LinkedIn card and native mentions the graders approved, checked as a set: every annotation names the same Page in its id, urn, link and vanity name and
   # the name stands in the text where it says; the canonical JSON hash of the whole content payload is the one on file with Data Quality.
-  def validate_native(err)
+  # A picture, when the post carries one (#1062): a PNG, 4:5, sent as base64 in the request and kept by its hash. Returns { bytes:, sha256: } or nil.
+  def validate_image(err)
+    return unless @image_base64
+
+    bytes = begin
+      Base64.strict_decode64(@image_base64)
+    rescue ArgumentError
+      err.("image", "image_base64 isn't valid base64") && return
+    end
+    if (problem = SocialPostImage.problem(bytes))
+      err.("image", problem)
+      return
+    end
+    { bytes:, sha256: SocialPostImage.sha256(bytes) }
+  end
+
+  # A post with a picture: the picture is the post's image and has no link card. Its content hash covers the text, our link, the mentions and the
+  # picture's own hash, so a changed picture needs a new approval by Data Quality.
+  def validate_image_post(err, image)
+    err.("card", "a post with an image has no link card (the image is its picture; the link goes in the text)") if @card.present?
+    annotations = @platform == "linkedin" ? validate_annotations(err) : []
+    expected = self.class.image_content_hash(text: @text, link: @link, annotations:, image_sha256: image[:sha256])
+    err.("content_sha", "content_payload_sha256 doesn't match the canonical JSON of the text, link, annotations and image sha256") unless @content_sha == expected
+    err.("dq_approval", "Data Quality has not recorded a PASS for the content_payload_sha256") unless @content_sha && ::SocialApproval.exists?(platform: @platform, slug: @slug, sha256: @content_sha)
+    [ nil, annotations.presence ]
+  end
+
+  # Every annotation names the same Page in its id, urn, link and vanity name, and the name stands in the text where it says.
+  def validate_annotations(err)
+    annotations = Array(@annotations).map { |annotation| annotation.to_h.stringify_keys.slice("id", "entity", "start", "length", "link", "localizedName", "vanityName") }
+    annotations.each do |annotation|
+      name = annotation["localizedName"].to_s
+      ok = annotation["id"].to_s.match?(/\A\d+\z/) && annotation["entity"] == "urn:li:organization:#{annotation['id']}" &&
+        annotation["link"] == "https://www.linkedin.com/company/#{annotation['vanityName']}" && annotation["vanityName"].to_s.present? &&
+        annotation["start"].is_a?(Integer) && annotation["length"] == name.length && @text[annotation["start"], name.length] == name
+      err.("annotations", "annotation for #{name.inspect} doesn't match its id, urn, link, vanity name or its place in the text") unless ok
+    end
+    annotations
+  end
+
+  def validate_native(err, image = nil)
+    return validate_image_post(err, image) if image
     return [ nil, nil ] if @platform != "linkedin"
 
     # A LinkedIn post always carries its card and the content hash DQ approved (no page-read, unhashed card; DQ): mentions may be none.
@@ -118,14 +162,7 @@ class SocialAgent::ApprovedDraft
       ok = reply && reply.kind == :ok && reply.status == 200 && (reply.content_type.to_s.empty? || reply.content_type.to_s.start_with?("image/"))
       err.("card", "the card's image_url doesn't answer 200 as an image") unless ok
     end
-    annotations = Array(@annotations).map { |annotation| annotation.to_h.stringify_keys.slice("id", "entity", "start", "length", "link", "localizedName", "vanityName") }
-    annotations.each do |annotation|
-      name = annotation["localizedName"].to_s
-      ok = annotation["id"].to_s.match?(/\A\d+\z/) && annotation["entity"] == "urn:li:organization:#{annotation['id']}" &&
-        annotation["link"] == "https://www.linkedin.com/company/#{annotation['vanityName']}" && annotation["vanityName"].to_s.present? &&
-        annotation["start"].is_a?(Integer) && annotation["length"] == name.length && @text[annotation["start"], name.length] == name
-      err.("annotations", "annotation for #{name.inspect} doesn't match its id, urn, link, vanity name or its place in the text") unless ok
-    end
+    annotations = validate_annotations(err)
     expected = self.class.content_hash(text: @text, link: @link, annotations:, card:)
     err.("content_sha", "content_payload_sha256 doesn't match the canonical JSON of the text, annotations and card") unless @content_sha == expected
     err.("dq_approval", "Data Quality has not recorded a PASS for the content_payload_sha256") unless @content_sha && ::SocialApproval.exists?(platform: @platform, slug: @slug, sha256: @content_sha)
@@ -140,6 +177,13 @@ class SocialAgent::ApprovedDraft
     linkedin = { "linkAttachment" => { "url" => link, "title" => card["title"], "description" => card["description"], "thumbnail" => { "url" => card["image_url"] } } }
     linkedin["annotations"] = Array(annotations) if Array(annotations).any?
     payload = { "text" => text, "metadata" => { "linkedin" => linkedin } }
+    Digest::SHA256.hexdigest(JSON.generate(canonical(payload)))
+  end
+
+  # A post with a picture (#1062): {text, link, image_sha256, annotations?}, in the same canonical JSON. Computed again at send.
+  def self.image_content_hash(text:, link:, annotations:, image_sha256:)
+    payload = { "text" => text, "link" => link, "image_sha256" => image_sha256 }
+    payload["annotations"] = Array(annotations) if Array(annotations).any?
     Digest::SHA256.hexdigest(JSON.generate(canonical(payload)))
   end
 

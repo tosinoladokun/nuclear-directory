@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -633,6 +633,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_090000) do
     t.check_constraint "platform::text = ANY (ARRAY['x'::character varying::text, 'linkedin'::character varying::text])", name: "social_channels_platform_check"
   end
 
+  create_table "social_post_images", force: :cascade do |t|
+    t.string "sha256", null: false
+    t.binary "data", null: false
+    t.integer "byte_size", null: false
+    t.integer "width", null: false
+    t.integer "height", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["sha256"], name: "index_social_post_images_on_sha256", unique: true
+  end
+
   create_table "social_posts", force: :cascade do |t|
     t.string "platform", null: false
     t.string "status", null: false
@@ -659,6 +670,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_090000) do
     t.jsonb "card"
     t.string "content_payload_sha256"
     t.string "opener_pattern_id"
+    t.string "image_sha256"
     t.index ["platform", "created_at"], name: "index_social_posts_on_platform_and_created_at"
     t.index ["platform", "send_on"], name: "index_social_posts_on_platform_and_send_on", where: "(send_on IS NOT NULL)"
     t.index ["platform", "sent_on"], name: "index_social_posts_one_send_per_platform_day", unique: true, where: "((sent_on IS NOT NULL) AND ((status)::text = ANY (ARRAY[('sending'::character varying)::text, ('queued'::character varying)::text, ('posted'::character varying)::text, ('unknown'::character varying)::text])))"
