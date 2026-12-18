@@ -232,12 +232,15 @@ module SocialAgent
       if post.image_sha256.present?
         # A post with a picture (#1062): the stored picture must still be the approved one, and the hash of text, link, mentions and picture the one on file.
         stored = SocialPostImage.find_by(sha256: post.image_sha256)
-        return "its image is missing, so it can't be sent as approved" unless stored && SocialPostImage.sha256(stored.data) == post.image_sha256
+        return "its image is missing, so it can't be sent as approved" unless stored&.data && SocialPostImage.sha256(stored.data) == post.image_sha256
         return "its image content hash is missing, so it can't be sent as approved" if post.content_payload_sha256.blank?
 
         content = SocialAgent::ApprovedDraft.image_content_hash(text: text, link: post.link, annotations: post.annotations, image_sha256: post.image_sha256)
         return "its content no longer matches the content hash the graders approved" unless content == post.content_payload_sha256
         return "Data Quality's approval of its content hash is no longer on file" unless SocialApproval.exists?(platform: post.platform, slug: post.subject.try(:slug).to_s, sha256: post.content_payload_sha256)
+      elsif post.platform == "x" && post.content_payload_sha256.present?
+        # Only a post approved with a picture has a content hash on X: with the picture's reference gone it can't go out as plain text.
+        return "it was approved with an image, which is missing, so it can't be sent as approved"
       elsif post.platform == "linkedin"
         return "its card or content hash is missing, so it can't be sent as approved" if post.card.blank? || post.content_payload_sha256.blank?
 

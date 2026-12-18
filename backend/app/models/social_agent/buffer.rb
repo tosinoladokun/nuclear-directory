@@ -132,6 +132,9 @@ class SocialAgent::Buffer
       raise Error, "Buffer didn't finish preparing the image (#{status || 'unknown'})" unless status == "ready"
 
       id
+    rescue SocialAgent::Uncertain => error
+      # Reading the asset is not creating the post: a timeout or odd reply here means nothing was posted, so it is a definite refusal, not an unknown outcome.
+      raise Error, "couldn't read the image's state in Buffer (#{error.message.truncate(100)}), nothing posted"
     end
 
     def post_upload(body)

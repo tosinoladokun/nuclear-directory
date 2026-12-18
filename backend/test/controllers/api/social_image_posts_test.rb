@@ -205,4 +205,36 @@ class Api::SocialImagePostsTest < ActionDispatch::IntegrationTest
   test "the image upload is a filtered parameter" do
     assert_equal({ "image_base64" => "[FILTERED]" }, ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters).filter({ "image_base64" => "iVBOR" }))
   end
+
+  test "a truncated or header-only PNG is an image refusal, never an error" do
+    approve(image: @image[0, 40], content_payload_sha256: "0" * 64)
+    assert_response :unprocessable_entity
+    assert_match(/can't be read/, response.parsed_body["errors"].join)
+    approve(image: @image[0, 20], content_payload_sha256: "0" * 64)
+    assert_response :unprocessable_entity
+    assert_match(/isn't a PNG/, response.parsed_body["errors"].join)
+    assert_equal 0, SocialPostImage.count
+  end
+
+  test "the same picture saved twice is one row, and a cleared one gets its bytes back" do
+    2.times { SocialPostImage.store!(@image) }
+    assert_equal 1, SocialPostImage.count
+    SocialPostImage.update_all(data: nil, cleared_at: Time.current)
+    SocialPostImage.store!(@image)
+    row = SocialPostImage.first
+    assert_equal [ @image.b, nil ], [ row.data, row.cleared_at ]
+  end
+
+  test "an X image draft that lost its image reference is not sent as plain text" do
+    monday = Time.find_zone(SocialAgent::ZONE).local(2026, 11, 23, 10, 0)
+    ENV["SOCIAL_POSTING_ENABLED"] = "on"
+    SocialChannel.for("x").update!(mode: "drafts")
+    SocialAgent.senders["x"] = ->(*) { flunk "never sent" }
+    travel_to(monday) do
+      approve
+      post = SocialPost.last
+      post.update_columns(image_sha256: nil)
+      assert_match(/approved with an image/, SocialAgent.send_draft(post.reload, now: monday).last)
+    end
+  end
 end

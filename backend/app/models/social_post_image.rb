@@ -9,7 +9,7 @@ class SocialPostImage < ApplicationRecord
   # 4:5, from 800 pixels wide up to double the usual 1080.
   WIDTHS = (800..2160)
 
-  validates :sha256, format: { with: /\A\h{64}\z/ }, uniqueness: true
+  validates :sha256, format: { with: /\A\h{64}\z/ }
 
   def self.sha256(bytes) = Digest::SHA256.hexdigest(bytes)
   def self.path(sha256) = "/social-images/#{sha256}.png"
@@ -31,8 +31,14 @@ class SocialPostImage < ApplicationRecord
   def self.problem(bytes)
     return "the image is empty" if bytes.blank?
     return "the image is over #{MAX_BYTES / 1.megabyte} MB (export an optimised PNG)" if bytes.bytesize > MAX_BYTES
-    return "the image isn't a PNG" unless bytes.b.start_with?(SIGNATURE) && bytes.b[12, 4] == "IHDR"
+    return "the image isn't a PNG" unless bytes.bytesize >= 24 && bytes.b.start_with?(SIGNATURE) && bytes.b[12, 4] == "IHDR"
 
+    # The whole file is decoded, so a header with no picture behind it is refused too.
+    begin
+      Vips::Image.new_from_buffer(bytes.b, "", access: :sequential).avg
+    rescue Vips::Error
+      return "the image can't be read (is it a complete PNG?)"
+    end
     width, height = dimensions(bytes)
     "the image must be 4:5 (about 1080×1350); this one is #{width}×#{height}" unless WIDTHS.cover?(width) && width * 5 == height * 4
   end
@@ -42,11 +48,11 @@ class SocialPostImage < ApplicationRecord
   # The row for these bytes, kept once. Only bytes that passed `problem`.
   def self.store!(bytes)
     sha = sha256(bytes)
-    find_by(sha256: sha) || begin
-      width, height = dimensions(bytes)
-      create!(sha256: sha, data: bytes.b, byte_size: bytes.bytesize, width:, height:)
-    rescue ActiveRecord::RecordNotUnique
-      find_by!(sha256: sha)
-    end
+    width, height = dimensions(bytes)
+    # One insert that skips a duplicate, never an error: two drafts (X and LinkedIn) saving the same picture at once can't abort each other's transaction.
+    insert_all([ { sha256: sha, data: bytes.b, byte_size: bytes.bytesize, width:, height: } ], unique_by: :sha256)
+    row = find_by!(sha256: sha)
+    row.update_columns(data: bytes.b, cleared_at: nil, updated_at: Time.current) if row.data.nil?
+    row
   end
 end

@@ -72,4 +72,11 @@ class SocialAgent::BufferImageTest < ActiveSupport::TestCase
     http = SocialAgent::Buffer.new(http: ->(_) { raise SocialAgent::Uncertain, "timeout" }, now: -> { Time.utc(2026, 11, 16, 16, 30) }, card: ->(_) { nil }, upload: ->(_) { @upload_reply })
     assert_raises(SocialAgent::Uncertain) { http.call("x", "Meet Acme.", LINK, strict: true, image: IMAGE) }
   end
+
+  test "a failed read of the asset's state is a definite refusal, not an unknown post" do
+    @upload_reply = { "id" => "asset-1", "status" => "processing" }
+    @buffer = SocialAgent::Buffer.new(http: ->(_) { raise SocialAgent::Uncertain, "timeout" }, now: -> { Time.utc(2026, 11, 16, 16, 30) },
+      card: ->(_) { nil }, upload: ->(_) { @upload_reply }, sleeper: ->(_) { })
+    assert_raises(SocialAgent::Buffer::Error) { @buffer.call("x", "Meet Acme.", LINK, strict: true, image: IMAGE) }
+  end
 end
