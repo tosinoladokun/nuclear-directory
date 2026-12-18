@@ -237,4 +237,22 @@ class Api::SocialImagePostsTest < ActionDispatch::IntegrationTest
       assert_match(/approved with an image/, SocialAgent.send_draft(post.reload, now: monday).last)
     end
   end
+
+  test "a draft whose picture's bytes were cleared is refused, not an error, and resubmitting the picture serves it again" do
+    monday = Time.find_zone(SocialAgent::ZONE).local(2026, 11, 23, 10, 0)
+    ENV["SOCIAL_POSTING_ENABLED"] = "on"
+    SocialChannel.for("x").update!(mode: "drafts")
+    SocialAgent.senders["x"] = ->(*) { flunk "never sent" }
+    travel_to(monday) do
+      approve
+      post = SocialPost.last
+      SocialPostImage.update_all(data: nil, cleared_at: Time.current)
+      assert_match(/its image is missing/, SocialAgent.send_draft(post.reload, now: monday).last)
+      get "/social-images/#{@sha}.png"
+      assert_response :not_found
+      SocialPostImage.store!(@image)
+      get "/social-images/#{@sha}.png"
+      assert_response :success
+    end
+  end
 end
