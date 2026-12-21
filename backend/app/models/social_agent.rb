@@ -162,9 +162,12 @@ module SocialAgent
     sender = senders[post.platform] or return post.tap { |failed| failed.update!(status: "failed", reason: "#{post.platform} isn't connected") }
     # A graders-approved post goes out exactly as approved: the text verbatim when it carries its own URL, the approved card and native mentions,
     # and no fallback of any kind (strict). Anything else keeps the plain call.
-    sent = post.graded? ? sender.call(post.text, post.link, exact: post.exact_text, card: post.card, annotations: post.annotations, strict: true) : sender.call(post.text, post.link)
+    # A post with a picture (#1062) sends it from its stable address, with no card.
+    image = ({ image: { url: SocialPostImage.url(post.image_sha256), name: "#{post.image_sha256}.png" } } if post.image_sha256.present?).to_h
+    sent = post.graded? ? sender.call(post.text, post.link, exact: post.exact_text, card: post.card, annotations: post.annotations, strict: true, **image) : sender.call(post.text, post.link)
     # An actual fallback is recorded on the post (the row and the DQ API show it), never silent.
     post.update!(warnings: [ post.warnings.presence, "FALLBACK: #{sent[:fallback]}" ].compact.join("\n")) if sent[:fallback]
+    post.update!(image_asset_id: sent[:image_asset_id]) if sent[:image_asset_id]
     if sent[:permalink]
       post.tap { |done| done.update!(status: "posted", external_id: sent[:id], permalink: sent[:permalink], posted_at: Time.current) }
     else
@@ -226,7 +229,19 @@ module SocialAgent
 
       # A LinkedIn post goes out with the card and mentions DQ approved: the content hash is recomputed from what is stored and must still be the one on
       # file, with DQ's approval of it, or nothing is sent.
-      if post.platform == "linkedin"
+      if post.image_sha256.present?
+        # A post with a picture (#1062): the stored picture must still be the approved one, and the hash of text, link, mentions and picture the one on file.
+        stored = SocialPostImage.find_by(sha256: post.image_sha256)
+        return "its image is missing, so it can't be sent as approved" unless stored&.data && SocialPostImage.sha256(stored.data) == post.image_sha256
+        return "its image content hash is missing, so it can't be sent as approved" if post.content_payload_sha256.blank?
+
+        content = SocialAgent::ApprovedDraft.image_content_hash(text: text, link: post.link, annotations: post.annotations, image_sha256: post.image_sha256)
+        return "its content no longer matches the content hash the graders approved" unless content == post.content_payload_sha256
+        return "Data Quality's approval of its content hash is no longer on file" unless SocialApproval.exists?(platform: post.platform, slug: post.subject.try(:slug).to_s, sha256: post.content_payload_sha256)
+      elsif post.platform == "x" && post.content_payload_sha256.present?
+        # Only a post approved with a picture has a content hash on X: with the picture's reference gone it can't go out as plain text.
+        return "it was approved with an image, which is missing, so it can't be sent as approved"
+      elsif post.platform == "linkedin"
         return "its card or content hash is missing, so it can't be sent as approved" if post.card.blank? || post.content_payload_sha256.blank?
 
         content = SocialAgent::ApprovedDraft.content_hash(text: post.text.to_s.strip, link: post.link, annotations: post.annotations, card: post.card)
