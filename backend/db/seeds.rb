@@ -14,7 +14,7 @@ ROLES = [
   [ "fabrication", "Fuel fabrication", "Makes finished fuel such as fuel assemblies or TRISO particles.", "fuel" ],
   [ "reactor_vendor", "Reactor vendor", "Designs and sells reactors, from large light-water plants to SMRs and microreactors." ],
   [ "project_developer", "Project developer", "Develops, finances and will own or run new nuclear plants." ],
-  [ "components", "Components", "Makes equipment for nuclear or fusion plants: pumps, valves, forgings, magnets, instrumentation and control hardware." ],
+  [ "components", "Components", "Makes equipment for nuclear or fusion plants (pumps, valves, forgings, magnets, instrumentation and control hardware), or nuclear batteries." ],
   [ "isotopes", "Isotopes", "Produces medical or industrial isotopes." ],
   [ "waste_decommissioning", "Waste and decommissioning", "Stores, transports or disposes of spent fuel and waste, or decommissions plants." ],
   [ "reactor_services", "Reactor services", "Maintains, inspects, refuels or upgrades operating reactors." ],
