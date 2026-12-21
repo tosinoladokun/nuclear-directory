@@ -10,6 +10,19 @@ class Organization < ApplicationRecord
 
   enum :status, %w[active acquired defunct].index_by(&:itself), default: "active", validate: true
 
+  # A person's rejection takes the company's open claims with it (#1074). Noted as it is saved (a person rejecting
+  # what an agent rejected changes only who decided; FactWriter reloads before the commit, which forgets what changed),
+  # and done after the commit, so the company's row isn't held while the claims are locked, which is the other way
+  # round from a decision in Today.
+  after_save { @close_claims = true if verification_status == "rejected" && (saved_change_to_verification_status? || saved_change_to_verified_by?) }
+  after_commit do
+    if @close_claims
+      @close_claims = false
+      ClosedCompany.close(self)
+    end
+  end
+  after_rollback { @close_claims = false }
+
   has_many :aliases, class_name: "OrganizationAlias", dependent: :destroy
   has_many :organization_roles, dependent: :destroy
   has_many :roles, through: :organization_roles
