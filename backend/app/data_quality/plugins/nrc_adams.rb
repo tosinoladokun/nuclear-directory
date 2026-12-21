@@ -119,8 +119,9 @@ class DataQuality::Plugins::NrcAdams < DataQuality::Plugin
     end
   end
 
-  # A name worth a lead: a company by its own form, from a document's header (DQ, 29 Oct).
-  def self.lead_name?(name) = name.match?(COMPANY_FORM)
+  # A name worth a lead: a company by its own form, from a document's header (DQ, 29 Oct), and ending with it:
+  # "State of VA, Corporation Commission, Division of ..." is an office (#1080).
+  def self.lead_name?(name) = name.delete_suffix(".").match?(CLOSING_FORM)
 
   # [[stored line, document]] for documents on a developer's docket: a
   # pre-application project, or a new reactor's that isn't an operating
@@ -155,17 +156,22 @@ class DataQuality::Plugins::NrcAdams < DataQuality::Plugin
   end
 
   # The words of a document's own name, never part of a company's.
-  DOCUMENT_WORDS = /\b(?:report|summary|audit|letter|assignment|project number|topical|plan|application|submittal|request|review|meeting|response|acceptance|approval|notice|safety evaluation)\b/i
+  DOCUMENT_WORDS = /\b(?:report|summary|audit|letter|assignment|project number|topical|plan|application|submittal|request|review|meeting|response|acceptance|approval|notice|safety evaluation|agreement)\b/i
+  # A company form closing a name, a parenthetical at most after it (#1080).
+  CLOSING_FORM = /#{COMPANY_FORM.source}(?:\s*\([^)]*\))?\z/
 
   # The company a title's head names: after its last "of/for/from/by/regarding",
   # without leading document-name parts ("Summary Report on the Regulatory
-  # Audit of Topical Report, Oklo, Inc" is "Oklo, Inc"; DQ, 11 Nov).
+  # Audit of Topical Report, Oklo, Inc" is "Oklo, Inc"; DQ, 11 Nov). Only a
+  # head that ends as a company's name does: "Ltr to Virginia State Corporation
+  # Commission" and a public comment's title aren't one (#1080).
   def self.company_in(head)
     name = head.to_s.squish.delete_suffix(".").split(/\s+(?:of|for|from|by|regarding|re:?)\s+(?:the\s+)?/i).last.to_s
     parts = name.split(/,\s*/)
     parts.shift while parts.size > 1 && parts.first.match?(DOCUMENT_WORDS)
     name = parts.join(", ")
-    name if name.match?(COMPANY_FORM) && !name.match?(DOCUMENT_WORDS)
+    # A form alone ("Inc", left when the rest was document-name parts) names no one.
+    name if name.match?(CLOSING_FORM) && name.sub(COMPANY_FORM, "").match?(/\p{L}/) && !name.match?(DOCUMENT_WORDS)
   end
 
   def rows_sha256(source) = (Digest::SHA256.hexdigest("#{EXTRACT_VERSION}\n#{source.content_text}") if source.content_text.present?)
