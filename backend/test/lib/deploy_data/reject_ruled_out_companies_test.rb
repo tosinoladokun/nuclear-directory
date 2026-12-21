@@ -48,4 +48,14 @@ class DeployData::RejectRuledOutCompaniesTest < ActiveSupport::TestCase
     assert_match "it is now named Fuceltech Fusion", log
     assert_match "it is already verified", log
   end
+
+  test "locks the pages and claims of the whole batch before any company" do
+    claim(company(420, "Ltr to Virginia State Corporation Commission"))
+    claim(company(331, "GaNify"))
+    locked = []
+    record = ->(*, payload) { locked << payload[:sql][/FROM "(\w+)"/, 1] if payload[:sql].include?("FOR UPDATE") }
+
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record") { run_step }
+    assert_equal %w[sources candidates organizations], locked.first(3)
+  end
 end

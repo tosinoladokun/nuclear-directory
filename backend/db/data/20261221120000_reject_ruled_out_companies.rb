@@ -29,11 +29,20 @@ class RejectRuledOutCompanies < DeployData::Migration
   ].freeze
 
   def up
+    lock_claims
     rejected = COMPANIES.count { |id, name, why| reject(id, name, why) }
     say "Rejected #{rejected} of #{COMPANIES.size} companies"
   end
 
   private
+    # Every page, then every claim, before any company: the order an approval locks them in, so one made at the same
+    # moment waits for this step instead of deadlocking with it.
+    def lock_claims
+      claims = ClosedCompany.open_claims(COMPANIES.map(&:first)).to_a
+      Source.where(id: claims.map(&:source_id)).order(:id).lock.pluck(:id)
+      Candidate.where(id: claims.map(&:id)).order(:id).lock.pluck(:id)
+    end
+
     def reject(id, name, why)
       company = Organization.lock.find_by(id:)
       skip = if company.nil? then "no company has this id"
