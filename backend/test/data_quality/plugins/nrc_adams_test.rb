@@ -169,6 +169,30 @@ class DataQuality::Plugins::NrcAdamsTest < ActiveSupport::TestCase
     assert(Candidate.where(source: letter, kind: "organization").any? { |c| c.payload["name"] == "Leapfrog Nuclear Co" })
   end
 
+  test "document and public-comment titles are not companies (#1080)" do
+    company = ->(head) { DataQuality::Plugins::NrcAdams.company_in(head) }
+    matador = "Fermi America LLC (dba Fermi America); Project Matador Advanced Energy and Intelligence Campus AP1000 Units 1-4; " \
+      "Project Matador Nuclear Units 1-4; Draft Environmental Impact Statement"
+    portal = "Online Reference Portal Information Access Agreement Between Nuclear Regulatory Commission and BlueCore Energy, Inc."
+    [ "X Energy, LLC (X-energy), Presentation Materials: Xe-100 Fire Protection Program Approach, Revision 1",
+      "Letter Regarding #{portal}", "Enclosure, #{portal}", portal,
+      "Comment (50) of Mike McCullowugh on #{matador}", "Comment (53) of Anonymous on #{matador}", "Comment (49) of Robert Posert on #{matador}",
+      "Ltr to Virginia State Corporation Commission", "Agreement, Inc" ].each { |head| assert_nil company.(head), head }
+    { "Oklo, Inc." => "Oklo, Inc", "Leapfrog Nuclear Co." => "Leapfrog Nuclear Co", "Holtec International, LLC" => "Holtec International, LLC",
+      "Advanced Float Co., Ltd" => "Advanced Float Co., Ltd", "Acme Energy, Inc. (AEI)" => "Acme Energy, Inc. (AEI)" }.each do |head, name|
+      assert_equal name, company.(head)
+    end
+  end
+
+  test "a letter to a state commission proposes no company, and one to a developer still finds it (#1080)" do
+    names = ->(title, addressee) do
+      DataQuality::Plugins::NrcAdams.organizations("DocumentTitle" => title, "AuthorAffiliation" => [ "NRC/OAR" ], "AddresseeAffiliation" => [ addressee ])
+        .select { |name| DataQuality::Plugins::NrcAdams.lead_name?(name) }
+    end
+    assert_empty names.("Ltr to Virginia State Corporation Commission - North Anna - NOI for Scoping", "State of VA, Corporation Commission, Division of Public Utility Regulation")
+    assert_equal [ "BlueCore Energy, Inc" ], names.("Letter Regarding Online Reference Portal Information Access Agreement Between Nuclear Regulatory Commission and BlueCore Energy, Inc.", "BlueCore Energy, Inc")
+  end
+
   test "a title's company is the company only, never the document's own name (DQ, 11 Nov)" do
     company = ->(head) { DataQuality::Plugins::NrcAdams.company_in(head) }
     assert_equal "Oklo, Inc", company.("Summary Report on the Regulatory Audit of Topical Report, Oklo, Inc")
