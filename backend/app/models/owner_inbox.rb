@@ -60,15 +60,10 @@ class OwnerInbox
   end
 
   # Findings of the owner's own Enrich clicks: shown on that company's Enrich page, where he decides them, not here.
-  # The nightly gap fill's and Data Quality's batch findings stay in Today. Pages read for a click carry the company
-  # (enrich_organization_id); only claims made since the click, and about that company by name (as the Enrich page picks them).
+  # The nightly gap fill's and Data Quality's batch findings stay in Today. The Enrich page's own rule picks them
+  # (its company_pages sources, its SEC record, its found website), since its request.
   def own_enrich_findings
-    Candidate.joins(:source).joins("JOIN organizations ON organizations.id = sources.enrich_organization_id")
-      .where(organizations: { enrich_requested_by: "owner" }).where("candidates.created_at >= organizations.enrich_requested_at")
-      .where(<<~SQL.squish).select(:id)
-        organizations.name IN (candidates.payload->>'name', candidates.payload->'organization'->>'name',
-          candidates.payload->'from_organization'->>'name', candidates.payload->'to_organization'->>'name')
-      SQL
+    Organization.where(enrich_requested_by: "owner").where.not(enrich_requested_at: nil).flat_map { |company| EnrichFindings.ids(company) }
   end
 
   # A claim's inbox kind, read with this page's prefetched records and Data Quality's actions (#1008):

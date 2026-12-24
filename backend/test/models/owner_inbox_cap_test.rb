@@ -91,6 +91,25 @@ class OwnerInboxCapTest < ActiveSupport::TestCase
     assert_includes OwnerInbox.new.groups.values.flatten.map(&:id), claims[mine].id
   end
 
+  test "his own click's SEC record findings stay off Today too; other sources naming the company stay in it (Copilot)" do
+    company = give_sourced_role(Organization.create!(name: "Filer Co", verification_status: "verified", verified_by: "human:tosin", sec_cik: "0001234567",
+      enrich_requested_at: 1.hour.ago, enrich_requested_by: "owner"))
+    make = lambda do |url, kind, organization_id|
+      page = Source.create!(url:, source_kind: kind, crawl_status: "ok", content_sha256: "sha", content_text: "q", enrich_organization_id: organization_id)
+      Candidate.create!(source: page, crawl_run: CrawlRun.create!(source_kind: kind, stage: "crawl", status: "succeeded", started_at: 2.days.ago),
+        kind: "organization", payload: { "name" => "x" }, quote: "q", status: "rejected", created_at: 3.days.ago)
+      Candidate.create!(source: page, crawl_run: @run, kind: "organization", payload: { "name" => "Filer Co", "hq_city" => "Austin" }, quote: "q", status: "matched",
+        subject_type: "Organization", subject_id: company.id, ai_recommendation: "recommend_publish", ai_source_sha256: "sha", dq_recommendation: "approve").tap do |claim|
+        claim.update_columns(dq_payload_sha256: DataQuality::Recommendations.digest(claim))
+      end
+    end
+    edgar = make.call(format(DataQuality::Plugins::CompanyPages::EDGAR, 1234567), "company_pages", nil)
+    ticker = make.call("https://www.sec.gov/files/company_tickers.json#0001234567", "sec_ticker_ciks", company.id)
+    shown = OwnerInbox.new.groups.values.flatten.map(&:id)
+    assert_not_includes shown, edgar.id, "its SEC record is read for his click"
+    assert_includes shown, ticker.id, "the nightly CIK claims stay in Today"
+  end
+
   test "the waiting count covers every pending company, beyond the rows fetched" do
     3.times { |n| give_sourced_role(Organization.create!(name: "Bare Co #{n}", verification_status: "pending")) }
     inbox = OwnerInbox.new

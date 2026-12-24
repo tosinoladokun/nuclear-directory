@@ -231,6 +231,21 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "p", /Nothing waiting/
   end
 
+  test "his retry of a Data Quality request starts a request of its own with a fresh time (Copilot)" do
+    @company.update_columns(enrich_requested_at: 3.hours.ago, enriched_at: 2.hours.ago, enrich_requested_by: "dq")
+    CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "failed", error: "x", started_at: 90.minutes.ago)
+    post enrich_path
+    @company.reload
+    assert_equal "owner", @company.enrich_requested_by
+    assert_operator @company.enrich_requested_at, :>, 1.minute.ago, "not DQ's old time: its earlier findings stay in Today"
+
+    # His own failed request resumes as before: the request time and findings stay.
+    @company.update_columns(enrich_requested_at: 3.hours.ago, enriched_at: 2.hours.ago, enrich_requested_by: "owner")
+    post enrich_path
+    assert_nil @company.reload.enriched_at
+    assert_operator @company.enrich_requested_at, :<, 2.hours.ago
+  end
+
   test "a role decided by a person after the page loaded isn't approved again by Approve all" do
     role = Role.first || Role.create!(key: "reactor_developer", name: "Reactor developer")
     link = OrganizationRole.create!(organization: @company, role:, verification_status: "pending")
@@ -268,7 +283,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "its page already saved as a source can be read again; a retry after a failed extraction keeps that request's findings" do
     Source.create!(url: @company.website, source_kind: "company_pages", crawl_status: "ok")
-    @company.update_columns(enrich_requested_at: 10.minutes.ago, enriched_at: 9.minutes.ago)
+    @company.update_columns(enrich_requested_at: 10.minutes.ago, enriched_at: 9.minutes.ago, enrich_requested_by: "owner")
     requested = @company.enrich_requested_at
     CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "failed", error: "x", started_at: 8.minutes.ago)
     assert_enqueued_with(job: DataQuality::RunJob) { post enrich_path }
