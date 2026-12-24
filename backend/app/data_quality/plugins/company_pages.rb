@@ -292,6 +292,16 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     claims
   end
 
+  # A claim a person rejected isn't proposed again by a later read of the same page (a re-read after a click, DQ and PM, #758):
+  # its field stays blank on purpose. Open claims and decisions on other claims are handled as before.
+  def earlier_claims(source)
+    source.candidates.where(kind: "organization", status: "rejected").where("candidates.review_origin IS DISTINCT FROM 'dropped'")
+  end
+
+  def waiting_claim(attrs, earlier_claims)
+    earlier_claims.find { |claim| claim.kind == attrs[:kind].to_s && claim.payload.to_h == attrs[:payload].to_h }
+  end
+
   PAGE_DATA_NOTE = "Quote from page data (meta, structured or embedded data), not the page's visible text".freeze
 
   private
@@ -300,14 +310,18 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # one), an About-like page wins, then the home page, then the oldest.
     ABOUT_PAGE = %r{/(?:about(?:-us)?|who-we-are|our-company|company)(?:\.html?)?/?\z}i
     def description_page?(source, company)
+      chosen = description_page_id(company.id, source.domain)
+      chosen.nil? || chosen == source.id
+    end
+
+    # The id of the page that states what the company is (nil when it has one readable page or none).
+    def description_page_id(company_id, domain)
       pages = Source.crawl_ok.where(source_kind:).where.not(content_text: [ nil, "" ])
-      pages = pages.where(enrich_organization_id: company.id)
-        .or(pages.where(enrich_organization_id: nil, domain: source.domain)).pluck(:id, :url)
-      return true if pages.size <= 1
+      pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)).pluck(:id, :url)
+      return if pages.size <= 1
 
       path = ->(url) { URI(url).path.to_s rescue "" }
-      chosen = pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)
-      chosen.first == source.id
+      (pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)).first
     end
 
     def gap_filled_today?
@@ -380,7 +394,15 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       domain = @directory.organization(id:)&.domain.presence
       pages = Source.where(source_kind:, enrich_organization_id: id)
       pages = pages.or(Source.where(source_kind:, enrich_organization_id: nil, domain: [ domain, "www.#{domain}" ])) if domain
-      ids = pages.where.not(extracted_sha256: nil).where.not("sources.url LIKE ?", "https://data.sec.gov/%").order(fetched_at: :desc).limit(DEEP_PAGES + 1).ids
+      pages = pages.where.not("sources.url LIKE ?", "https://data.sec.gov/%")
+      # The 13-page budget counts pages already waiting for their read (a click's new pages), so no more go to the model.
+      room = DEEP_PAGES + 1 - pages.where(extracted_sha256: nil).where.not(content_text: [ nil, "" ]).count
+      return 0 if room <= 0
+
+      done = pages.where.not(extracted_sha256: nil)
+      # The page that states what the company is comes first when it lacks a description: it alone may fill it.
+      first = description_page_id(id, domain) if @directory.profile_gaps(id).include?("description")
+      ids = (done.where(id: first).ids + done.where.not(id: first).order(fetched_at: :desc).ids).first(room)
       # Both hashes, so Extract's unchanged-rows shortcut can't skip it.
       Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
       ids.size

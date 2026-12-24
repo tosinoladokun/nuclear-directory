@@ -546,6 +546,32 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_equal 6, stats["pages"]
   end
 
+  test "a rejected proposal isn't proposed again by a re-read; a different one is (#758, Copilot)" do
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    source = Source.create!(url: HOME_KEY, source_kind: "company_pages", crawl_status: "ok", content_text: "<p>x</p>", content_sha256: "a")
+    payload = { "name" => "Acme Fission", "hq_city" => "Austin" }
+    Candidate.create!(source:, kind: "organization", status: "rejected", payload:, quote: "q")
+    Candidate.create!(source:, kind: "organization", status: "needs_review", payload: { "name" => "Acme Fission", "hq_city" => "Dallas" }, quote: "q")
+    earlier = plugin.earlier_claims(source).to_a
+    assert_equal 1, earlier.size, "only decisions are held back"
+    assert plugin.waiting_claim({ kind: "organization", payload: }, earlier), "the same proposal stays rejected"
+    assert_nil plugin.waiting_claim({ kind: "organization", payload: payload.merge("hq_city" => "Houston") }, earlier)
+  end
+
+  test "a click's re-read keeps to 13 pages counting those already waiting, and the description page goes first (#758, Copilot)" do
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    waiting = (1..10).map { |n| Source.create!(url: "https://www.acmefission.com/new#{n}", source_kind: "company_pages", enrich_organization_id: @company.id, crawl_status: "ok", content_text: "<p>#{n}</p>", content_sha256: "n#{n}") }
+    old = (1..8).map { |n| Source.create!(url: "https://www.acmefission.com/old#{n}", source_kind: "company_pages", enrich_organization_id: @company.id, crawl_status: "ok", content_text: "<p>#{n}</p>", content_sha256: "o#{n}", extracted_sha256: "o#{n}", extracted_rows_sha256: "o#{n}", fetched_at: n.days.ago) }
+    about = Source.create!(url: ABOUT, source_kind: "company_pages", enrich_organization_id: @company.id, crawl_status: "ok", content_text: "<p>About</p>", content_sha256: "ab",
+      extracted_sha256: "ab", extracted_rows_sha256: "ab", fetched_at: 90.days.ago)
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0)
+    marked = plugin.send(:reread_own_pages, @company.id)
+    total_pending = Source.where(id: waiting.map(&:id) + old.map(&:id) + [ about.id ], extracted_sha256: nil).count
+    assert_equal 13, total_pending, "10 waiting + 3 more"
+    assert_equal 3, marked
+    assert_nil about.reload.extracted_sha256, "the About page is read though it is the oldest"
+  end
+
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
     @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
     plugin = -> { DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })) }
