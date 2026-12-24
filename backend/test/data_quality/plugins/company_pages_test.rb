@@ -33,7 +33,7 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
 
     @company.update_columns(enrich_requested_at: Time.current)
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
-    assert_equal({ "companies" => 1, "pages" => 2 }, stats)
+    assert_equal({ "companies" => 1, "pages" => 2, "by_company" => { @company.id => 2 } }, stats)
     assert_equal %w[company_pages company_pages], Source.where(url: [ HOME, ABOUT ]).pluck(:source_kind)
     assert_not_requested :get, "https://other.com/about"
     assert @company.reload.enriched_at
@@ -46,7 +46,7 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     @company.update_columns(enrich_requested_at: Time.current)
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
 
-    assert_equal({ "companies" => 1, "pages" => 2 }, stats)
+    assert_equal({ "companies" => 1, "pages" => 2, "by_company" => { @company.id => 2 } }, stats)
     home = Source.find_by!(url: HOME_KEY)
     assert_equal "ok", home.crawl_status
     assert_includes home.content_text, "<p>Founded in 2019.</p>"
@@ -529,6 +529,55 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
   # A click on Enrich, as Backend's flag will say it (#758).
   DeepDirectory = Class.new(DataQuality::DirectoryClient) do
     def enrich_queue(**) = super.map { |row| row[0, 5] + [ true ] }
+  end
+
+  test "a rejected proposal isn't proposed again by a re-read; a different one is (#758, Copilot)" do
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    source = Source.create!(url: HOME_KEY, source_kind: "company_pages", crawl_status: "ok", content_text: "<p>x</p>", content_sha256: "a")
+    payload = { "name" => "Acme Fission", "hq_city" => "Austin" }
+    Candidate.create!(source:, kind: "organization", status: "rejected", payload:, quote: "q")
+    Candidate.create!(source:, kind: "organization", status: "needs_review", payload: { "name" => "Acme Fission", "hq_city" => "Dallas" }, quote: "q")
+    earlier = plugin.earlier_claims(source).to_a
+    assert_equal 1, earlier.size, "only decisions are held back"
+    assert plugin.waiting_claim({ kind: "organization", payload: }, earlier), "the same proposal stays rejected"
+    assert_nil plugin.waiting_claim({ kind: "organization", payload: payload.merge("hq_city" => "Houston") }, earlier)
+  end
+
+  test "a click's re-read keeps to 13 pages counting those already waiting, and the description page goes first (#758, Copilot)" do
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    waiting = (1..10).map { |n| Source.create!(url: "https://www.acmefission.com/new#{n}", source_kind: "company_pages", enrich_organization_id: @company.id, crawl_status: "ok", content_text: "<p>#{n}</p>", content_sha256: "n#{n}") }
+    old = (1..8).map { |n| Source.create!(url: "https://www.acmefission.com/old#{n}", source_kind: "company_pages", enrich_organization_id: @company.id, crawl_status: "ok", content_text: "<p>#{n}</p>", content_sha256: "o#{n}", extracted_sha256: "o#{n}", extracted_rows_sha256: "o#{n}", fetched_at: n.days.ago) }
+    about = Source.create!(url: ABOUT, source_kind: "company_pages", enrich_organization_id: @company.id, crawl_status: "ok", content_text: "<p>About</p>", content_sha256: "ab",
+      extracted_sha256: "ab", extracted_rows_sha256: "ab", fetched_at: 90.days.ago)
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0)
+    marked = plugin.send(:reread_own_pages, @company.id)
+    total_pending = Source.where(id: waiting.map(&:id) + old.map(&:id) + [ about.id ], extracted_sha256: nil).count
+    assert_equal 13, total_pending, "10 waiting + 3 more"
+    assert_equal 3, marked
+    assert_nil about.reload.extracted_sha256, "the About page is read though it is the oldest"
+  end
+
+  test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    plugin = -> { DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })) }
+    plugin.call.crawl(nil)
+    pages = Source.where(url: [ HOME_KEY, ABOUT ])
+    # Extracted as it is now (a thin page's rows hash is its own, so a new version isn't read again by itself).
+    pages.each { |page| page.update!(extracted_sha256: "x", extracted_rows_sha256: plugin.call.rows_sha256(page)) }
+
+    # No gap: the pages stay extracted.
+    @company.update_columns(description: "Designs reactors.", hq_city: "Austin, TX", enrich_requested_at: Time.current, enrich_deep: true)
+    stats = plugin.call.crawl(nil)
+    assert_nil stats["gap_rereads"]
+    assert_equal [ "x" ], pages.pluck(:extracted_sha256).uniq
+
+    # A gap: both pages are marked to be read again, with both hashes.
+    @company.update_columns(hq_city: nil, enrich_requested_at: Time.current, enrich_deep: true)
+    stats = plugin.call.crawl(nil)
+    assert_equal 2, stats["gap_rereads"]
+    assert_equal [ nil ], pages.reload.pluck(:extracted_sha256).uniq
+    assert_equal [ nil ], pages.pluck(:extracted_rows_sha256).uniq
+    assert_equal({ @company.id => stats["by_company"][@company.id] }, stats["by_company"])
   end
 
   test "a click on Enrich reads deeper: up to #{DataQuality::Plugins::CompanyPages::DEEP_PAGES} own pages, news and partners first, and stored sources naming it again (#758)" do

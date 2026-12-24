@@ -197,6 +197,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
   # One company's request: its SEC record, its home page and own pages, and on a click the deeper read.
   def read_company(id, website, sec_cik, deep, stats)
+    before = stats["pages"]
     # Part 3: a public company's SEC record (EDGAR), the primary source for
     # its legal name, listing and headquarters address (Data Quality).
     if sec_cik.present? && (edgar = page(format(EDGAR, sec_cik.to_i)))
@@ -222,7 +223,13 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         stats["pages"] += 1
       end
     end
+    # How many pages were read for this company, for Data Quality's report.
+    (stats["by_company"] ||= {})[id] = stats["pages"] - before
     return unless deep
+
+    # A click on a company that still lacks a field (#758): its own pages are read again for it, even
+    # unchanged ones, since an earlier read may have left it out (a model miss, a rule since changed).
+    stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if @directory.profile_gaps(id).any?
 
     stats["deep"] = stats.fetch("deep", 0) + 1
     room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
@@ -272,6 +279,16 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     claims
   end
 
+  # A claim a person rejected isn't proposed again by a later read of the same page (a re-read after a click, DQ and PM, #758):
+  # its field stays blank on purpose. Open claims and decisions on other claims are handled as before.
+  def earlier_claims(source)
+    source.candidates.where(kind: "organization", status: "rejected").where("candidates.review_origin IS DISTINCT FROM 'dropped'")
+  end
+
+  def waiting_claim(attrs, earlier_claims)
+    earlier_claims.find { |claim| claim.kind == attrs[:kind].to_s && claim.payload.to_h == attrs[:payload].to_h }
+  end
+
   PAGE_DATA_NOTE = "Quote from page data (meta, structured or embedded data), not the page's visible text".freeze
 
   private
@@ -280,14 +297,18 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # one), an About-like page wins, then the home page, then the oldest.
     ABOUT_PAGE = %r{/(?:about(?:-us)?|who-we-are|our-company|company)(?:\.html?)?/?\z}i
     def description_page?(source, company)
+      chosen = description_page_id(company.id, source.domain)
+      chosen.nil? || chosen == source.id
+    end
+
+    # The id of the page that states what the company is (nil when it has one readable page or none).
+    def description_page_id(company_id, domain)
       pages = Source.crawl_ok.where(source_kind:).where.not(content_text: [ nil, "" ])
-      pages = pages.where(enrich_organization_id: company.id)
-        .or(pages.where(enrich_organization_id: nil, domain: source.domain)).pluck(:id, :url)
-      return true if pages.size <= 1
+      pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)).pluck(:id, :url)
+      return if pages.size <= 1
 
       path = ->(url) { URI(url).path.to_s rescue "" }
-      chosen = pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)
-      chosen.first == source.id
+      (pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)).first
     end
 
     def gap_filled_today?
@@ -355,6 +376,25 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # Stored sources of the kinds that hold deals, partners, funding and
     # plants which name the company: their next extraction reads them again
     # (each in its own plug-in's way, with its own checks). Returns how many.
+    # A company's own site pages (read for it, or on its domain and read for no one), marked to be extracted again.
+    def reread_own_pages(id)
+      domain = @directory.organization(id:)&.domain.presence
+      pages = Source.where(source_kind:, enrich_organization_id: id)
+      pages = pages.or(Source.where(source_kind:, enrich_organization_id: nil, domain: [ domain, "www.#{domain}" ])) if domain
+      pages = pages.where.not("sources.url LIKE ?", "https://data.sec.gov/%")
+      # The 13-page budget counts pages already waiting for their read (a click's new pages), so no more go to the model.
+      room = DEEP_PAGES + 1 - pages.where(extracted_sha256: nil).where.not(content_text: [ nil, "" ]).count
+      return 0 if room <= 0
+
+      done = pages.where.not(extracted_sha256: nil)
+      # The page that states what the company is comes first when it lacks a description: it alone may fill it.
+      first = description_page_id(id, domain) if @directory.profile_gaps(id).include?("description")
+      ids = (done.where(id: first).ids + done.where.not(id: first).order(fetched_at: :desc).ids).first(room)
+      # Both hashes, so Extract's unchanged-rows shortcut can't skip it.
+      Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
+      ids.size
+    end
+
     def reread_sources_naming(id, limit: DEEP_SOURCES)
       names = @directory.organization_names(id)
       # Short all-capital aliases (TVA) count too, in capitals only, as the wire reads them (Copilot).
