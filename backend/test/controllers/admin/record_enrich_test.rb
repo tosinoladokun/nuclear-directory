@@ -153,7 +153,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     run.update!(status: "failed", error: "model timeout")
     get enrich_path
     assert_select "p", /stopped with an error\. Read its pages again to retry\./
-    assert_select "p", text: /Nothing waiting/, count: 0
+    assert_select "p", text: /Found nothing new/, count: 0
   end
 
   test "one click on Enrich queues the read and lands on the Enrich page with its status (#1082)" do
@@ -165,6 +165,43 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     follow_redirect!
     assert_match "Reading its pages", flash[:notice]
     assert_select ".nd-panel", /Reading .* now/
+  end
+
+  test "while it runs the Enrich page shows its step and refreshes itself; when done it stops (#1082)" do
+    @company.update_columns(enrich_requested_at: 2.minutes.ago, enriched_at: nil)
+    get enrich_path
+    assert_select "meta[http-equiv=refresh]"
+    assert_select "#enrich-progress", /Reading Acme Fission's pages…/
+    assert_select "#enrich-progress li", text: "Reading its pages: now"
+
+    @company.update_columns(enriched_at: 1.minute.ago)
+    get enrich_path
+    assert_select "#enrich-progress li", text: "Reading its pages: done"
+    assert_select "#enrich-progress li", text: "Pulling out what they state: now"
+
+    extract = CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "succeeded", started_at: 50.seconds.ago, finished_at: 40.seconds.ago, stats: { "sources" => 0 })
+    get enrich_path
+    assert_select "#enrich-progress li", text: "Checking each finding: now"
+    assert_select "meta[http-equiv=refresh]"
+
+    CrawlRun.create!(stage: "match", source_kind: "company_pages", status: "failed", error: "x", started_at: 35.seconds.ago, finished_at: 33.seconds.ago)
+    get enrich_path
+    assert_select "#enrich-progress", 0, "a failed later stage ends the checking: no refresh forever"
+    CrawlRun.last.destroy
+    CrawlRun.create!(stage: "verify", source_kind: "company_pages", status: "succeeded", started_at: 30.seconds.ago, finished_at: 20.seconds.ago)
+    Candidate.where(id: [ @agreed.id, @unsure.id ]).update_all(status: "rejected")
+    get enrich_path
+    assert_select "#enrich-progress", 0
+    assert_select "meta[http-equiv=refresh]", 0
+    assert_select "p", /Found nothing new/
+    assert_select "p", /haven't changed since they were last read/
+    extract.update!(stats: { "sources" => 3 })
+    get enrich_path
+    assert_select "p", /already, or isn't on the list|decided already/
+
+    @company.update_columns(enrich_requested_at: nil, enriched_at: nil)
+    get enrich_path
+    assert_select "meta[http-equiv=refresh]", 0, "never asked: nothing running"
   end
 
   test "the company's admin page says where its Enrich is: queued, reading, stopped, then its findings (#758)" do
@@ -205,7 +242,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "failed", error: "x", started_at: 2.minutes.ago) # another company's
     get enrich_path
     assert_select "p", text: /stopped with an error/, count: 0
-    assert_select "p", /Nothing waiting/
+    assert_select "p", /Found nothing new/
   end
 
   test "a role decided by a person after the page loaded isn't approved again by Approve all" do

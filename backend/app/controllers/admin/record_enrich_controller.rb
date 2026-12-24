@@ -20,6 +20,7 @@ class Admin::RecordEnrichController < Admin::BaseController
     # stopped. The first extraction after its read (runs go one at a time),
     # so a later company's read never stands in for this one's.
     @extract = CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: @company.enriched_at..).order(:started_at).first if @company.enriched_at
+    @step = self.class.step(@company)
     # Its home page, when the last read couldn't use it (blocked, an error): said, with Read again.
     @home = Source.find_by(url: @company.website.to_s.strip) if @company.website.present?
     # Its SEC record (part 3), read too when it has a CIK: its own status.
@@ -85,6 +86,21 @@ class Admin::RecordEnrichController < Admin::BaseController
     return :stopped if extract.failed?
 
     :done
+  end
+
+  # Where a running request is, for the Enrich page's progress (#1082): :reading (queued, its pages being fetched),
+  # :pulling (what they state is being worked out), :checking (each finding is checked), or nil when nothing is running
+  # (never asked, finished or stopped).
+  def self.step(company)
+    case status(company)
+    when :queued then :reading
+    when :looking then :pulling
+    when :done
+      extract = CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: company.enriched_at..).order(:started_at).first
+      later = CrawlRun.where(source_kind: SOURCE_KIND, started_at: extract.started_at..)
+      # Checking is over when its verify stage ended, or a later stage failed (nothing more is coming).
+      later.where(stage: "verify").where.not(status: "running").or(later.where(stage: %w[match verify], status: "failed")).exists? ? nil : :checking
+    end
   end
 
   # The address's form only: its page may be a saved source already.
