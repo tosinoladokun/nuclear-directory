@@ -173,7 +173,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
           next
         end
         read_for[found.website] = id
-        read_company(id, found.website, nil, deep, stats, search: false)
+        read_company(id, found.website, nil, deep, stats, search: false, read_for:)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
       stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
@@ -188,7 +188,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         next
       end
       read_for[home_url] = id if home_url
-      read_company(id, website, sec_cik, deep, stats)
+      # Its searched site couldn't be asked (Brave busy or capped): the request stays waiting for the next run.
+      next if read_company(id, website, sec_cik, deep, stats, read_for:) == :retry
+
       @directory.mark_enriched(id, requested_at)
       stats["companies"] += 1
     end
@@ -198,7 +200,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   # One company's request: its SEC record, its home page and own pages, and on a click the deeper read.
   def thin_home?(home) = home.nil? || !home.crawl_ok? || home.content_text.blank? || body_text(home).length < THIN_PAGE
 
-  def read_company(id, website, sec_cik, deep, stats, search: true)
+  def read_company(id, website, sec_cik, deep, stats, search: true, read_for: {})
     before = stats["pages"]
     home = nil
     # Part 3: a public company's SEC record (EDGAR), the primary source for
@@ -238,7 +240,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if gaps
     # Still short of a field and its own site says little (a one-page parent's site, a site that won't load, #758 parts 3 and 4):
     # the other sites it names for itself are read, else its website is searched for (the nightly search's own daily limit).
-    follow_other_sites(id, home, stats, search:) if gaps && thin_home?(home)
+    return :retry if gaps && thin_home?(home) && follow_other_sites(id, home, stats, search:, read_for:) == :retry
 
     stats["deep"] = stats.fetch("deep", 0) + 1
     room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
@@ -404,8 +406,28 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     end
 
     # Other sites the company's thin home page links to, whose name carries its own (moltexenergyltd.com names moltexenergy.com):
-    # [[home page address, the link as written]]. Never a social, news or reference site, and at most OTHER_SITES.
+    # [[home page address, the link's href attribute exactly as written on the page]]. Never a social, news or
+    # reference site, and at most OTHER_SITES.
     OTHER_SITES = 2
+    HREF = /<a\b[^>]*?\b(href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))/i
+    def other_site_links(name, home)
+      return [] unless home&.crawl_ok? && home.content_text.present?
+
+      token = name.to_s.downcase.gsub(/[^a-z0-9 ]/, " ").split.first.to_s
+      return [] if token.length < 4
+
+      base = home.final_url.presence || home.url
+      own = registrable(URI(base).host)
+      home.content_text.scan(HREF).filter_map do |raw, double, single, bare|
+        uri = (URI.join(base, CGI.unescapeHTML(double || single || bare)) rescue next)
+        host = uri.host.to_s.downcase
+        next unless uri.scheme == "https" && host.present? && registrable(host) != own && !host.match?(DataQuality::Plugins::LeadFinder::NOT_OWN)
+        next unless registrable(host).split(".").first.include?(token)
+
+        [ "https://#{host}/", raw ]
+      end.uniq(&:first).first(OTHER_SITES)
+    end
+
     # The company's saved home page, thin, names another site carrying its name: that site is proposed as its website
     # (the owner decides; never applied on its own), the link as written on the page being the quote.
     def other_site_claim(company, source)
@@ -415,27 +437,8 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       uri = (URI(source.url) rescue nil)
       return unless uri && [ "", "/" ].include?(uri.path.to_s) && uri.host.to_s.downcase.delete_prefix("www.") == (URI(saved).host.to_s.downcase.delete_prefix("www.") rescue nil)
 
-      url, raw = other_site_links(company.name, source).first
-      quote = %(href="#{raw}") if raw && source.content_text.include?(%(href="#{raw}"))
-      { kind: "organization", payload: { "name" => company.name, "website" => url.chomp("/") }, quote: } if url && quote
-    end
-
-    def other_site_links(name, home)
-      return [] unless home&.crawl_ok? && home.content_text.present?
-
-      token = name.to_s.downcase.gsub(/[^a-z0-9 ]/, " ").split.first.to_s
-      return [] if token.length < 4
-
-      base = home.final_url.presence || home.url
-      own = registrable(URI(base).host)
-      Nokogiri::HTML(home.content_text).css("a[href]").filter_map do |link|
-        uri = (URI.join(base, link["href"]) rescue next)
-        host = uri.host.to_s.downcase
-        next unless uri.scheme == "https" && host.present? && registrable(host) != own && !host.match?(DataQuality::Plugins::LeadFinder::NOT_OWN)
-        next unless registrable(host).split(".").first.include?(token)
-
-        [ "https://#{host}/", link["href"] ]
-      end.uniq(&:first).first(OTHER_SITES)
+      url, quote = other_site_links(company.name, source).first
+      { kind: "organization", payload: { "name" => company.name, "website" => url.chomp("/") }, quote: } if url
     end
 
     # A host's registrable domain: its last two labels, three under a country's second level (co.uk).
@@ -445,24 +448,33 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       labels.last(keep).join(".")
     end
 
-    def follow_other_sites(id, home, stats, search:)
+    # Returns :retry when the search couldn't be asked (the request then stays waiting). A site another request holds
+    # tonight (read_for, #534) waits for tomorrow rather than taking its pages.
+    def follow_other_sites(id, home, stats, search:, read_for:)
       name = @directory.organization(id:)&.name
       return if name.blank?
 
-      links = other_site_links(name, home)
-      links.each do |url, _|
+      read = lambda do |url|
+        if read_for.key?(url) && read_for[url] != id
+          stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
+          next false
+        end
+        read_for[url] = id
         read_site(id, url, stats)
-        stats["other_sites"] = stats.fetch("other_sites", 0) + 1
+        true
       end
-      return if links.any? || !search
+      links = other_site_links(name, home)
+      links.each { |url, _| stats["other_sites"] = stats.fetch("other_sites", 0) + 1 if read.(url) }
+      # A search once a week at most for a company (the finder's own rest), and never when its page named another site.
+      return if links.any? || !search || @site_finder.searched_recently?(id)
 
       found = @site_finder.find_site(id, name)
-      return stats["site_retries"] = stats.fetch("site_retries", 0) + 1 if found.outcome == :retry
-
-      if found.outcome == :proposed && found.website
-        read_site(id, found.website, stats)
-        stats["sites_searched"] = stats.fetch("sites_searched", 0) + 1
+      if found.outcome == :retry
+        stats["site_retries"] = stats.fetch("site_retries", 0) + 1
+        return :retry
       end
+      stats["sites_searched"] = stats.fetch("sites_searched", 0) + 1 if found.outcome == :proposed && found.website && read.(found.website)
+      nil
     end
 
     SITEMAP_BYTES = 512.kilobytes
