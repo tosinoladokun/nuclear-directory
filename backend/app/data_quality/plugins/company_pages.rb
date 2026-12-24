@@ -292,6 +292,23 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     claims
   end
 
+  # A link quote (a thin page naming the company's other site) is the href attribute as written on the page: it
+  # isn't visible text, so it is checked against the stored page itself, and the verifier is shown the markup around it.
+  LINK_QUOTE = /\Ahref\s*=/i
+
+  def quote_in_source?(source, quote)
+    return source.content_text.to_s.include?(quote.to_s) if quote.to_s.match?(LINK_QUOTE)
+
+    super
+  end
+
+  def verification_context(source, quote)
+    return super unless quote.to_s.match?(LINK_QUOTE)
+
+    html = source.content_text.to_s
+    html[[ (html.index(quote.to_s) || 0) - 300, 0 ].max, 900 + quote.to_s.length]
+  end
+
   # A claim a person rejected isn't proposed again by a later read of the same page (a re-read after a click, DQ and PM, #758):
   # its field stays blank on purpose. Open claims and decisions on other claims are handled as before.
   def earlier_claims(source)
@@ -317,9 +334,17 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # The id of the page that states what the company is (nil when it has one readable page or none).
     def description_page_id(company_id, domain)
       pages = Source.crawl_ok.where(source_kind:).where.not(content_text: [ nil, "" ])
-      pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)).pluck(:id, :url)
+      pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)) if domain.present?
+      pages = pages.where(enrich_organization_id: company_id) if domain.blank?
+      # One at a time (memory): each page's address and whether it says anything.
+      pages = pages.select(:id, :url, :content_text, :crawl_status).find_each.map { |page| [ page.id, page.url, thin_home?(page) ] }
       return if pages.size <= 1
 
+      # A thin shell (a JavaScript menu, a landing page) can't state what the company is: a page that can, such as
+      # a followed site's home page, wins over it.
+      readable = pages.reject(&:last)
+      pages = readable if readable.any?
+      pages = pages.map { |id, url, _| [ id, url ] }
       path = ->(url) { URI(url).path.to_s rescue "" }
       (pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)).first
     end
