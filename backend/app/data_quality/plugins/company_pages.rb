@@ -187,6 +187,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         read_company(id, found.website, nil, deep, stats, search: false, read_for:)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
+      # No site confirmed: a click still searches the web for what it lacks.
+      next if !(found.outcome == :proposed && found.website) && deep && search_fields(id, stats, read_for:) == :defer
+
       stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
       @directory.mark_enriched(id, requested_at)
       stats["companies"] += 1
@@ -256,10 +259,12 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       return waiting
     end
 
-    search_fields(id, stats) if gaps && search
+    # (not held back with the site search: that is for the nightly pass's own search, this has its own limit)
+    waiting = search_fields(id, stats, read_for:) if gaps
+    return waiting if waiting
 
     stats["deep"] = stats.fetch("deep", 0) + 1
-    room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
+    room = deep_room(stats)
     stats["deep_sources"] = stats.fetch("deep_sources", 0) + reread_sources_naming(id, limit: [ room, DEEP_SOURCES ].min)
   end
 
@@ -337,7 +342,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     claims = candidates(company.name, found, text, url: source.url, roles:)
     # One description per company per read (DQ, 31 Oct): only from the page
     # that says what the company is (its About page, else its home page).
-    claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless description_page?(source, company)
+    claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless found_page?(company, source) || description_page?(source, company)
     claims
   end
 
@@ -620,30 +625,50 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     end
 
     # A click on a company that still lacks a field: the web is searched for each missing one, and the top results are
-    # read as pages for the company. Best effort: a search that can't be asked (the day's limit, Brave) never holds the click.
-    def search_fields(id, stats)
+    # read as pages for the company. Best effort: a search that can't be asked (the day's limit, Brave) never holds the
+    # click. Returns :defer when a result is held by another request tonight (#534): it waits, and its search's results are
+    # kept for the retry.
+    def search_fields(id, stats, read_for: {})
       name = @directory.organization(id:)&.name or return
       done = 0
       @directory.profile_gaps(id).each do |field|
         template = FIELD_QUERIES[field] or next
         break if done >= FIELD_SEARCHES_PER_CLICK
-        next if @site_finder.field_searched_recently?(id, field)
 
         status, urls = @site_finder.search_field(id, field, format(template, "\"#{name}\""))
-        if status != :ok
+        if %i[capped failed].include?(status)
           stats["field_search_#{status}"] = stats.fetch("field_search_#{status}", 0) + 1
           break
         end
         done += 1
-        stats["field_searches"] = stats.fetch("field_searches", 0) + 1
+        stats["field_searches"] = stats.fetch("field_searches", 0) + 1 if status == :ok
         urls.reject { |url| (URI(url).host.to_s.downcase rescue "").match?(SEARCH_SKIP) }.each do |url|
+          key = site_key(url)
+          if read_for.key?(key) && read_for[key] != id
+            stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
+            return :defer
+          end
+          # The shared daily budget of deep reads (#758): found pages are charged to it, and stop when it is spent.
+          if deep_room(stats) <= 0
+            stats["search_pages_over_budget"] = stats.fetch("search_pages_over_budget", 0) + 1
+            next
+          end
+          # A page another plugin already holds (a wire release, a newsroom item) is read by that one, never taken over.
+          kept = Source.find_by(url: key)
+          next if kept && !%w[web_page company_pages].include?(kept.source_kind)
+
+          read_for[key] = id
           found = page(url, for_id: id) or next
           DataQuality::Snapshot.take(found, fetcher: @fetcher)
           stats["pages"] += 1
           stats["search_pages"] = stats.fetch("search_pages", 0) + 1
+          stats["deep_sources"] = stats.fetch("deep_sources", 0) + 1
         end
       end
+      nil
     end
+
+    def deep_room(stats) = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
 
     # A page the web search found for the company that isn't on its own domain: only basics are taken from it.
     def found_page?(company, source)
