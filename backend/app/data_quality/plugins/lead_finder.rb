@@ -102,6 +102,41 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       .pluck(Arel.sql("(stats->>'#{SITE_FOR}')::bigint")).to_set
   end
 
+  # Searches for one missing field of a company, on an Enrich click (#1030): its own daily limit, apart from the nightly
+  # finder's, so a day of clicks can't starve the nightly. Each is counted by where it came from.
+  ENRICH_USAGE = "brave_enrich_searches".freeze
+  ENRICH_FIELD = "enrich_field".freeze
+  FIELD_RESULTS = 3
+  FIELD_REST = 7.days
+  def self.enrich_searches_per_day = ENV.fetch("ENRICH_SEARCHES_PER_DAY", 40).to_i
+
+  # Whether this company's field was searched for in the last week (its rest).
+  def field_searched_recently?(id, field)
+    CrawlRun.where(source_kind:, stage: "crawl", started_at: FIELD_REST.ago..).where("stats @> ?", { ENRICH_FIELD => "#{id}:#{field}" }.to_json).exists?
+  end
+
+  # The top results for a search about one field of the company: [:ok, [urls]], or [:capped, []] when today's limit or
+  # Brave's is reached, or [:failed, []] when Brave couldn't be asked. Nothing is fetched here. A result's host is not
+  # narrowed to the company's own: any page can carry a fact, and each fact is checked against its own quote.
+  def search_field(id, field, query)
+    return [ :failed, [] ] if @search_key.blank? && @search.nil?
+    return [ :capped, [] ] if counted_today(STOPPED).positive?
+    run = reserve(ENRICH_USAGE, self.class.enrich_searches_per_day, ENRICH_FIELD => "#{id}:#{field}", "source" => "click")
+    return [ :capped, [] ] unless run
+
+    Rails.logger.info("[lead_finder] Brave Enrich search #{counted_today(ENRICH_USAGE)}/#{self.class.enrich_searches_per_day} today")
+    wait = @@last_search && (SEARCH_GAP - (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @@last_search))
+    @sleeper.call(wait) if wait&.positive?
+    @@last_search = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    @search_failed = false
+    urls = (@search || method(:brave)).call(query).first(FIELD_RESULTS)
+    return [ :failed, [] ] if @search_failed
+
+    # The addresses are kept with the search, so a page read from it is known to be a found page, not the company's own.
+    run.update!(stats: run.stats.merge("urls" => urls))
+    [ :ok, urls ]
+  end
+
   def find_sites(limit: SITES_PER_NIGHT)
     tried = tried_sites
     # A pending company whose proposing claim DQ rejected is junk: never searched for (DQ, 19 Nov).
@@ -723,13 +758,13 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
     # Takes one of today's places atomically (a transaction-scoped advisory lock), so two finders can't both take the last.
     # Each place is a recorded crawl run (never a search's results), so the cap and the monthly cost count from the database.
-    def reserve(key, limit)
+    def reserve(key, limit, extra = {})
       CrawlRun.transaction do
         CrawlRun.connection.execute("SELECT pg_advisory_xact_lock(#{Zlib.crc32("lead_finder:#{key}")})")
         next false if counted_today(key) >= limit
 
-        CrawlRun.create!(source_kind:, stage: "crawl", status: "succeeded", finished_at: Time.current, stats: { key => 1 })
-      end.present?
+        CrawlRun.create!(source_kind:, stage: "crawl", status: "succeeded", finished_at: Time.current, stats: { key => 1 }.merge(extra))
+      end
     end
     def counted_today(key) = CrawlRun.where(source_kind:, stage: "crawl", started_at: Time.current.all_day).where("stats ? '#{key}'").count
 

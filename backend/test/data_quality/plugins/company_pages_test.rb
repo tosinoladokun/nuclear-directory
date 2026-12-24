@@ -666,11 +666,66 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     bare = Source.create!(url: "https://nolinks.example", source_kind: "company_pages", crawl_status: "ok", content_text: "<html><body>Hi</body></html>", content_sha256: "n")
     finder = Class.new do
       define_method(:searched_recently?) { |_id| false }
+      define_method(:field_searched_recently?) { |_id, _field| false }
+      define_method(:search_field) { |*| [ :failed, [] ] }
       define_method(:find_site) { |_id, _name| Struct.new(:outcome, :website).new(:proposed, "https://www.moltexfoo.com/") }
     end.new
     plugin.instance_variable_set(:@site_finder, finder)
     assert_nil plugin.send(:follow_other_sites, @company.id, bare, { "pages" => 0 }, search: true, read_for: held), "proposed by the finder; not read tonight, and no second search"
     assert_empty read
+  end
+
+  test "a click that still lacks fields searches the web for each, once a week, within the day's click limit; found pages are read for the company (#1030)" do
+    stub_request(:get, HOME).to_return(body: "<html><body><p>#{'Acme Fission builds reactors. ' * 30}</p></body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    stub_request(:get, "https://news.example/robots.txt").to_return(status: 404)
+    stub_request(:get, "https://news.example/acme-hq").to_return(body: "<html><body><p>Acme Fission is based in Austin.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    queries = []
+    finder = DataQuality::Plugins::LeadFinder.new(search: ->(query) { queries << query; [ "https://www.linkedin.com/company/acme", "https://news.example/acme-hq" ] }, sleeper: ->(_) { })
+    crawl = -> { DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil) }
+    stats = crawl.call
+
+    assert_equal [ '"Acme Fission" nuclear company', '"Acme Fission" headquarters' ], queries
+    assert_equal 2, stats["field_searches"]
+    assert_equal 2, CrawlRun.where(source_kind: "lead_finder").where("stats ? 'brave_enrich_searches'").count
+    assert_equal [ "click" ], CrawlRun.where("stats ? 'brave_enrich_searches'").map { |run| run.stats["source"] }.uniq
+    assert_equal @company.id, Source.find_by!(url: "https://news.example/acme-hq").enrich_organization_id
+    assert_not_requested :get, %r{linkedin}
+
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    crawl.call
+    assert_equal 2, queries.size, "each field rests a week"
+  end
+
+  test "the click searches stop at their own daily limit, and never hold the click (#1030)" do
+    stub_request(:get, HOME).to_return(body: "<html><body><p>#{'Acme Fission builds reactors. ' * 30}</p></body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    queries = []
+    finder = DataQuality::Plugins::LeadFinder.new(search: ->(query) { queries << query; [] }, sleeper: ->(_) { })
+    ENV["ENRICH_SEARCHES_PER_DAY"] = "1"
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal 1, queries.size
+    assert_equal 1, stats["field_search_capped"]
+    assert @company.reload.enriched_at, "the click is answered; the cap only skips the search"
+    assert_equal 0, CrawlRun.where("stats ? 'brave_searches'").count, "the nightly finder's own limit is untouched"
+  ensure
+    ENV.delete("ENRICH_SEARCHES_PER_DAY")
+  end
+
+  test "a page found by a search gives a company's basics only; its deals and links stay with its own pages and official records (#1030)" do
+    html = "<html><body><p>Acme Fission Inc. designs small modular reactors.</p><p>Headquartered in Austin, Texas.</p><p>Acme Fission supplies fuel to Bright Power.</p></body></html>"
+    news = Source.create!(url: "https://news.example/acme", source_kind: "company_pages", crawl_status: "ok", content_text: html, content_sha256: "n", enrich_organization_id: @company.id)
+    CrawlRun.create!(source_kind: "lead_finder", stage: "crawl", status: "succeeded", finished_at: Time.current, stats: { "brave_enrich_searches" => 1, "urls" => [ news.url ] })
+    found = { "description" => { "value" => "Acme Fission Inc. designs small modular reactors.", "quote" => "Acme Fission Inc. designs small modular reactors." },
+      "hq_city" => { "value" => "Austin", "quote" => "Headquartered in Austin, Texas." }, "hq_state" => nil, "founded_year" => nil, "legal_name" => nil,
+      "roles" => [], "technologies" => [ { "key" => "smr", "quote" => "small modular reactors" } ],
+      "links" => [ { "other" => "Bright Power", "other_is" => "company", "verb" => "supplies", "company_first" => true, "quote" => "Acme Fission supplies fuel to Bright Power." } ] }
+    plugin = DataQuality::Plugins::CompanyPages.new(llm: FakeLLM.new(found))
+
+    assert_equal %w[organization organization organization_technology], plugin.extract(news, nil).map { |claim| claim[:kind] }.sort
+    # The same page, not recorded as found by a search, is the company's own: links stay.
+    own = Source.create!(url: "https://own.example/acme", source_kind: "company_pages", crawl_status: "ok", content_text: html, content_sha256: "o", enrich_organization_id: @company.id)
+    assert_includes plugin.extract(own, nil).map { |claim| claim[:kind] }, "relationship"
   end
 
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
@@ -727,6 +782,8 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
       define_method(:initialize) { |asked| @asked = asked }
       define_method(:find_sites) { |**| {} }
       define_method(:searched_recently?) { |_id| false }
+      define_method(:field_searched_recently?) { |_id, _field| false }
+      define_method(:search_field) { |*| [ :failed, [] ] }
       define_method(:find_site) { |id, name| @asked << [ id, name ]; Struct.new(:outcome, :website).new(:retry, nil) }
     end.new(asked)
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)

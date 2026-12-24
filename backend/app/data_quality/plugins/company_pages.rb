@@ -128,6 +128,17 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     @site_finder = site_finder || DataQuality::Plugins::LeadFinder.new(fetcher:, directory:)
   end
 
+  # A click that still lacks a field searches the web for it (#1030): at most this many searches, each field once a week
+  # (the finder's own rest), within the finder's separate daily limit for clicks.
+  FIELD_SEARCHES_PER_CLICK = 5
+  FIELD_QUERIES = { "description" => "%s nuclear company", "hq_city" => "%s headquarters" }.freeze
+  # Never fetched from a search: social and directory pages, and the leads-only sources (DATA.md): they name a company
+  # but never state its facts for the directory.
+  SEARCH_SKIP = /(?:\A|\.)(?:linkedin|facebook|twitter|x|youtube|instagram|crunchbase|bloomberg|wikipedia|github|medium|smrintel|gem|globalenergymonitor|world-nuclear|ans|gain\.inl)\.[a-z.]+\z|buyers-?guide/i
+  # What a page found by a search may say about a company: its basics only. Deals, investments, awards, links to other
+  # companies or plants, listings and licensing stay with the company's own pages and official records (DATA.md).
+  BASIC_FIELDS = %w[description hq_city hq_state founded_year].freeze
+
   # Companies a night whose site a click asked to be found (each search is a paid call, capped by the finder's own daily limit too).
   SITE_CLICKS = 5
 
@@ -245,6 +256,8 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       return waiting
     end
 
+    search_fields(id, stats) if gaps && search
+
     stats["deep"] = stats.fetch("deep", 0) + 1
     room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
     stats["deep_sources"] = stats.fetch("deep_sources", 0) + reread_sources_naming(id, limit: [ room, DEEP_SOURCES ].min)
@@ -279,6 +292,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     claims = text.blank? ? [] : model_claims(company, source, text, run)
     website_claim = other_site_claim(company, source)
     claims << website_claim if website_claim
+    claims = basics_only(claims) if found_page?(company, source)
     # A quote found only in the page's data (a thin JavaScript page, #802) says so, for DQ's review.
     body = body_text(source) if claims.any?
     claims.each { |claim| claim[:notes] = PAGE_DATA_NOTE if claim[:quote].present? && !body.include?(claim[:quote].squish) }
@@ -325,6 +339,17 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # that says what the company is (its About page, else its home page).
     claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless description_page?(source, company)
     claims
+  end
+
+  # Only a company's basics, from a page found by a search (#1030): its description, headquarters, founding year, roles and technologies.
+  def basics_only(claims)
+    claims.select do |claim|
+      case claim[:kind]
+      when "organization" then (claim[:payload].keys - [ "name" ]).all? { |key| BASIC_FIELDS.include?(key) }
+      when "organization_role", "organization_technology" then true
+      else false
+      end
+    end
   end
 
   PAGE_DATA_NOTE = "Quote from page data (meta, structured or embedded data), not the page's visible text".freeze
@@ -592,6 +617,39 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       urls.sort_by { |url| URI(url).path.match?(/about|company|who-we-are/i) ? 0 : 1 }.first(4)
     rescue URI::Error, Nokogiri::XML::SyntaxError
       []
+    end
+
+    # A click on a company that still lacks a field: the web is searched for each missing one, and the top results are
+    # read as pages for the company. Best effort: a search that can't be asked (the day's limit, Brave) never holds the click.
+    def search_fields(id, stats)
+      name = @directory.organization(id:)&.name or return
+      done = 0
+      @directory.profile_gaps(id).each do |field|
+        template = FIELD_QUERIES[field] or next
+        break if done >= FIELD_SEARCHES_PER_CLICK
+        next if @site_finder.field_searched_recently?(id, field)
+
+        status, urls = @site_finder.search_field(id, field, format(template, "\"#{name}\""))
+        if status != :ok
+          stats["field_search_#{status}"] = stats.fetch("field_search_#{status}", 0) + 1
+          break
+        end
+        done += 1
+        stats["field_searches"] = stats.fetch("field_searches", 0) + 1
+        urls.reject { |url| (URI(url).host.to_s.downcase rescue "").match?(SEARCH_SKIP) }.each do |url|
+          found = page(url, for_id: id) or next
+          DataQuality::Snapshot.take(found, fetcher: @fetcher)
+          stats["pages"] += 1
+          stats["search_pages"] = stats.fetch("search_pages", 0) + 1
+        end
+      end
+    end
+
+    # A page the web search found for the company that isn't on its own domain: only basics are taken from it.
+    def found_page?(company, source)
+      return false if company.domain.present? && registrable(source.domain) == registrable(company.domain)
+
+      CrawlRun.where(source_kind: "lead_finder", stage: "crawl").where("stats @> ?", { "urls" => [ source.url ] }.to_json).exists?
     end
 
     # A page extracted under an older version of what's read from it is extracted again.
