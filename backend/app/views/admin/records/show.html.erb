@@ -44,8 +44,8 @@
       <% if @record.is_a?(Organization) && %w[verified pending].include?(@fact.verification_status) && (enrich = Admin::RecordEnrichController.status(@record)) %>
         <% found = Admin::RecordEnrichController.finding_ids(@record).size if enrich == :done %>
         <p class="type-small" id="enrich-status"><%= link_to admin_record_enrich_path(type: "Organization", id: @record.id), class: "nd-link" do %><%= {
-          queued: "Enrich: queued", looking: "Enrich: reading its pages", stopped: "Enrich: stopped. Read again",
-          done: found&.positive? ? "Enrich: #{pluralize(found, 'finding')} to decide" : "Enrich: nothing waiting" }.fetch(enrich) %><% end %></p>
+          queued: "Enrich: queued. See progress", looking: "Enrich: reading its pages. See progress", stopped: "Enrich: stopped. See why",
+          done: found&.positive? ? "Enrich: #{pluralize(found, 'finding')} to decide" : "Enrich: nothing new found" }.fetch(enrich) %><% end %></p>
       <% end %>
     </div>
 
@@ -60,7 +60,8 @@
     <% if %w[verified pending].include?(@fact.verification_status) && (@fact.type == "Organization" || (@fact.type == "Facility" && @fact.values.to_h["parent_id"].blank?)) %>
       <%= link_to "Add a fact", admin_record_new_fact_path(type: @fact.type, id: @fact.id, back: params[:back].presence), class: "nd-btn nd-btn--outline type-ui" %>
       <% if @fact.type == "Organization" %>
-        <%= link_to "Enrich", admin_record_enrich_path(type: "Organization", id: @fact.id), class: "nd-btn nd-btn--outline type-ui" %>
+        <%# One click: it starts the read, then opens the Enrich page to show how it's going (#1082). %>
+        <%= button_to "Enrich", admin_record_enrich_path(type: "Organization", id: @fact.id), class: "nd-btn nd-btn--outline type-ui" %>
       <% end %>
     <% end %>
     <% if %w[verified pending].include?(@fact.verification_status) %>
