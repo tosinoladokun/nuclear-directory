@@ -215,6 +215,8 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       links = own_links(home, deep:)
       # A home page that links little (a JavaScript menu): its sitemap names the About and Company pages (#802).
       links = (links + sitemap_links(home)).uniq if links.size < 2
+      # A click on a one-page site with no links and no sitemap (#758): the usual About and Contact addresses are tried.
+      links = (links + guessed_links(home)).uniq if deep && links.size < 2
       links.first(deep ? DEEP_PAGES : PAGES).each do |url|
         own = page(url, for_id: id) or next
         DataQuality::Snapshot.take(own, fetcher: @fetcher)
@@ -375,6 +377,20 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     end
 
     SITEMAP_BYTES = 512.kilobytes
+    GUESSED_PATHS = %w[/about /about-us /contact /contact-us /company].freeze
+
+    # The usual About and Contact addresses on the home page's own site, for a site that links to none of them.
+    # A page that isn't there is stored as unreadable and read as nothing (robots.txt and spacing apply as to any page).
+    def guessed_links(home)
+      return [] unless home.crawl_ok?
+
+      uri = URI(home.final_url.presence || home.url)
+      return [] unless uri.scheme == "https" && uri.host.present?
+
+      GUESSED_PATHS.map { |path| URI.join("https://#{uri.host}", path).to_s }
+    rescue URI::Error
+      []
+    end
 
     # The site's sitemap.xml (read like any page: robots, spacing, once a day),
     # its own pages worth reading, About and Company first. At most 4.

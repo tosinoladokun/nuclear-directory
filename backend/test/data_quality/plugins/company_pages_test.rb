@@ -25,6 +25,8 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     stub_request(:get, "https://www.acmefission.com/sitemap.xml").to_return(status: 404)
     stub_request(:get, HOME).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
     stub_request(:get, ABOUT).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
+    # The usual addresses a click tries on a site that links to none (#758).
+    stub_request(:get, %r{\Ahttps://www\.acmefission\.com/(about-us|contact|contact-us|company)\z}).to_return(status: 404)
   end
 
   test "crawl reads only requested companies: the home page and its own about page, then marks it read" do
@@ -529,6 +531,19 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
   # A click on Enrich, as Backend's flag will say it (#758).
   DeepDirectory = Class.new(DataQuality::DirectoryClient) do
     def enrich_queue(**) = super.map { |row| row[0, 5] + [ true ] }
+  end
+
+  test "a click on a one-page site with no links tries its usual About and Contact addresses; a nightly read doesn't (#758)" do
+    stub_request(:get, HOME).to_return(body: "<html><body><p>Acme Fission Inc. designs reactors.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    stub_request(:get, %r{\Ahttps://www\.acmefission\.com/(about-us|contact|contact-us|company)\z}).to_return(status: 404)
+    @company.update_columns(enrich_requested_at: Time.current)
+    DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
+    assert_not_requested :get, "https://www.acmefission.com/contact"
+
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    %w[about about-us contact contact-us company].each { |path| assert_requested :get, "https://www.acmefission.com/#{path}" }
+    assert_equal 6, stats["pages"]
   end
 
   test "a click on Enrich reads deeper: up to #{DataQuality::Plugins::CompanyPages::DEEP_PAGES} own pages, news and partners first, and stored sources naming it again (#758)" do
