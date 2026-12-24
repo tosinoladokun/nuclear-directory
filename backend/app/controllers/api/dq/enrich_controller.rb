@@ -29,7 +29,7 @@ class Api::Dq::EnrichController < ActionController::API
       company = Organization.where(verification_status: %w[verified pending]).find_by(id:)
       return { id:, ok: false, error: "no live or pending company has this number" } unless company
 
-      refusal = Admin::RecordEnrichController.request!(company, queue: false)
+      refusal = Admin::RecordEnrichController.request!(company, queue: false, by: "dq")
       refusal ? { id:, name: company.name, ok: false, error: refusal } : { id:, name: company.name, ok: true, status: Admin::RecordEnrichController.status(company.reload) }
     end
 end

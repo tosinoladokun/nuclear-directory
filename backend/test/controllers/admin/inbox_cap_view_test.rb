@@ -11,6 +11,6 @@ class Admin::InboxCapViewTest < ActionDispatch::IntegrationTest
     assert_select "#inbox-new_record"
     assert_select "p", /more new compan(y|ies) tomorrow\. 0 a day/
   ensure
-    silence_warnings { OwnerInbox.const_set(:CREATES_A_DAY, 10) }
+    silence_warnings { OwnerInbox.const_set(:CREATES_A_DAY, 20) }
   end
 end

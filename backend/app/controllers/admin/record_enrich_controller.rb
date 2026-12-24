@@ -38,7 +38,7 @@ class Admin::RecordEnrichController < Admin::BaseController
   # Asks for a company's pages to be read (also from Leads, #484): nil once
   # queued, or why it can't be. A retry after a read whose extraction failed
   # resumes that request, so findings already made from its pages stay.
-  def self.request!(company, queue: true)
+  def self.request!(company, queue: true, by: "owner")
     return "It has no website or SEC number to read yet. Add one with Edit first." if company.website.blank? && company.sec_cik.blank?
     if company.website.present? && !usable_website?(company.website)
       return "Its website needs to be a full https:// address before its pages can be read. Fix it with Edit first."
@@ -47,7 +47,8 @@ class Admin::RecordEnrichController < Admin::BaseController
     failed = company.enriched_at && CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: company.enriched_at..)
       .order(:started_at).first&.failed?
     # A person's click reads deep (#758); the nightly gap fill doesn't set this.
-    company.update_columns(failed ? { enriched_at: nil, enrich_deep: true } : { enrich_requested_at: Time.current, enrich_deep: true })
+    # Who asked decides where its findings show: the owner's own click, only here; Data Quality's batch, in Today too.
+    company.update_columns((failed ? { enriched_at: nil, enrich_deep: true } : { enrich_requested_at: Time.current, enrich_deep: true }).merge(enrich_requested_by: by))
     DataQuality::RunJob.perform_later(SOURCE_KIND) if queue
     nil
   end

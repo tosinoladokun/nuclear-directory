@@ -7,9 +7,9 @@ class OwnerInbox
   # Everything he needs to do (Tosin, 26 Oct): what's new, and changes to
   # something already there.
   RECORDS = 200
-  # New companies to create, at most this many a day (PM, 10 Nov): the rest wait for the next day,
+  # New companies to create, at most this many a day (PM, 10 Nov; 20 from 24 Dec, Tosin): the rest wait for the next day,
   # best-sourced first. Plants aren't counted.
-  CREATES_A_DAY = 10
+  CREATES_A_DAY = 20
   # The reason a No in Today is recorded with (a ticked one adds " (selected)").
   SAID_NO = "Said no in Today".freeze
   SECTIONS = %w[new_record new_fact change].freeze
@@ -30,7 +30,7 @@ class OwnerInbox
       # Plus open claims Data Quality approved, which may have no checker verdict yet.
       approved = Candidate.where(status: DataQuality::Recommendations::OPEN, dq_recommendation: "approve").select(:id)
       waiting = Candidate.where(id: DataQuality::Review.check_ids(category: "all")).or(Candidate.where(id: approved))
-        .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").order(id: :desc).to_a
+        .where("candidates.payload->>'lead' IS DISTINCT FROM 'true'").where.not(id: own_enrich_findings).order(id: :desc).to_a
       # Their pages without the stored text (Infra, 1 Dec): a page's text is read only for a row whose quote is checked.
       Source.preload_light(waiting)
       @directory.prefetch(waiting) if @directory.respond_to?(:prefetch)
@@ -57,6 +57,18 @@ class OwnerInbox
       end
       one_create_per_company(grouped)
     end
+  end
+
+  # Findings of the owner's own Enrich clicks: shown on that company's Enrich page, where he decides them, not here.
+  # The nightly gap fill's and Data Quality's batch findings stay in Today. Pages read for a click carry the company
+  # (enrich_organization_id); only claims made since the click, and about that company by name (as the Enrich page picks them).
+  def own_enrich_findings
+    Candidate.joins(:source).joins("JOIN organizations ON organizations.id = sources.enrich_organization_id")
+      .where(organizations: { enrich_requested_by: "owner" }).where("candidates.created_at >= organizations.enrich_requested_at")
+      .where(<<~SQL.squish).select(:id)
+        organizations.name IN (candidates.payload->>'name', candidates.payload->'organization'->>'name',
+          candidates.payload->'from_organization'->>'name', candidates.payload->'to_organization'->>'name')
+      SQL
   end
 
   # A claim's inbox kind, read with this page's prefetched records and Data Quality's actions (#1008):

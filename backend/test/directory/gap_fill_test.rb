@@ -21,10 +21,12 @@ class Directory::GapFillTest < ActiveSupport::TestCase
     pending = Organization.create!(name: "Pending Fission")
 
     company("Broken Site Fission", website: "https://bad host")
+    bare.update_columns(enrich_requested_by: "owner")
     first = Directory::Lookup.request_gap_fill(limit: 1)
     assert_equal 1, first[:requested]
     assert_equal [ "Broken Site Fission", "Siteless Fission" ], first[:without_website], "missing or unreadable websites, for Data Quality"
     assert bare.reload.enrich_requested_at, "most gaps first"
+    assert_nil bare.enrich_requested_by, "the nightly request isn't the owner's click: its findings show in Today"
     assert_nil half.reload.enrich_requested_at
 
     Directory::Lookup.request_gap_fill(limit: 5)

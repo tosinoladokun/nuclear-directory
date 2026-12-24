@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_090000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -516,6 +516,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_140000) do
     t.datetime "enrich_requested_at"
     t.datetime "enriched_at"
     t.boolean "enrich_deep", default: false, null: false
+    t.string "enrich_requested_by"
     t.string "exchange"
     t.string "ticker"
     t.string "eia_utility_id"
