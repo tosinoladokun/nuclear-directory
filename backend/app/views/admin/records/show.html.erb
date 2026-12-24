@@ -44,8 +44,8 @@
       <% if @record.is_a?(Organization) && %w[verified pending].include?(@fact.verification_status) && (enrich = Admin::RecordEnrichController.status(@record)) %>
         <% found = Admin::RecordEnrichController.finding_ids(@record).size if enrich == :done %>
         <p class="type-small" id="enrich-status"><%= link_to admin_record_enrich_path(type: "Organization", id: @record.id), class: "nd-link" do %><%= {
-          queued: "Enrich: queued. See results", looking: "Enrich: reading its pages. See results", stopped: "Enrich: stopped. See results",
-          done: found&.positive? ? "Enrich: #{pluralize(found, 'finding')} to decide. See results" : "Enrich: nothing waiting. See results" }.fetch(enrich) %><% end %></p>
+          queued: "Enrich: queued. See progress", looking: "Enrich: reading its pages. See progress", stopped: "Enrich: stopped. See why",
+          done: found&.positive? ? "Enrich: #{pluralize(found, 'finding')} to decide" : "Enrich: nothing new found" }.fetch(enrich) %><% end %></p>
       <% end %>
     </div>
 
