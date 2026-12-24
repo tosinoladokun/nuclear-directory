@@ -128,6 +128,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     @site_finder = site_finder || DataQuality::Plugins::LeadFinder.new(fetcher:, directory:)
   end
 
+  # Companies a night whose site a click asked to be found (each search is a paid call, capped by the finder's own daily limit too).
+  SITE_CLICKS = 5
+
   def crawl(_run)
     stats = { "companies" => 0, "pages" => 0 }
     # Once a day, whatever starts the run (a manual Enrich runs this too):
@@ -148,6 +151,21 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       gap = @directory.request_gap_fill(limit: @gap_fill, new_limit: NEW_PER_NIGHT)
       stats["gap_fill"] = gap[:requested]
       stats["gaps_without_website"] = gap[:without_website] if gap[:without_website].any?
+    end
+    # A click on a company with no website (#1084): its site is looked for now, as at night, and read in this run.
+    # A site found is proposed as its website claim for the owner to approve, with the page as its source.
+    @directory.enrich_site_queue(limit: SITE_CLICKS).each do |id, name, requested_at|
+      found = @site_finder.find_site(id, name)
+      # Today's search limit or a busy search: it stays waiting, and the next run asks again.
+      next stats["site_retries"] = stats.fetch("site_retries", 0) + 1 if found.outcome == :retry
+
+      stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
+      if found.outcome == :proposed && found.website
+        read_site(id, found.website, stats)
+        stats["sites_read"] = stats.fetch("sites_read", 0) + 1
+      end
+      @directory.mark_enriched(id, requested_at)
+      stats["companies"] += 1
     end
     read_for = {}
     @directory.enrich_queue(limit: @gap_fill + NEW_PER_NIGHT + 5).each do |id, _name, website, requested_at, sec_cik, deep|

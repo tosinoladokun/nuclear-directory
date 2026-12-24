@@ -72,10 +72,16 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert @unsure.reload.status_needs_review?
   end
 
-  test "a company with no website says to add one; another company's claims can't be decided here" do
-    @company.update_columns(website: nil)
+  test "a company with no website: the click asks for a search for its site (#1084); another company's claims can't be decided here" do
+    @company.update_columns(website: nil, enrich_requested_at: nil, enriched_at: nil)
     get enrich_path
-    assert_select ".nd-panel", /It has no website to read yet/
+    assert_select ".nd-panel", /It has no website yet\. It searches the web for one/
+
+    assert_enqueued_with(job: DataQuality::RunJob, args: [ "company_pages" ]) { post enrich_path }
+    assert_match "Looking for its website", flash[:notice]
+    assert @company.reload.enrich_requested_at
+    get enrich_path
+    assert_select ".nd-panel", /Looking for its website now/
 
     other = Organization.create!(name: "Other Co")
     elsewhere = Candidate.create!(source: Source.create!(url: "https://other.example/x", source_kind: "web_page"), kind: "organization",

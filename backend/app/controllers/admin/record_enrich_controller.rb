@@ -30,7 +30,11 @@ class Admin::RecordEnrichController < Admin::BaseController
     if (refusal = self.class.request!(@company))
       flash[:alert] = refusal
     else
-      flash[:notice] = "Reading its pages. What they state comes back here to decide, usually within a few minutes."
+      flash[:notice] = if @company.website.blank? && @company.sec_cik.blank?
+        "Looking for its website. It comes back here to approve, with what its pages state, usually within a few minutes."
+      else
+        "Reading its pages. What they state comes back here to decide, usually within a few minutes."
+      end
     end
     redirect_after admin_record_enrich_path(type: "Organization", id: @company.id)
   end
@@ -39,7 +43,7 @@ class Admin::RecordEnrichController < Admin::BaseController
   # queued, or why it can't be. A retry after a read whose extraction failed
   # resumes that request, so findings already made from its pages stay.
   def self.request!(company)
-    return "It has no website or SEC number to read yet. Add one with Edit first." if company.website.blank? && company.sec_cik.blank?
+    # No website and no SEC number: the crawl looks for the site first (#1084).
     if company.website.present? && !usable_website?(company.website)
       return "Its website needs to be a full https:// address before its pages can be read. Fix it with Edit first."
     end

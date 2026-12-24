@@ -73,6 +73,14 @@ module Directory
         .pluck(:id, :name, :website, :enrich_requested_at, :sec_cik, enrich_deep_column)
     end
 
+    # A click on Enrich for a company with no website and no SEC number (#1084): it has to look for the site first.
+    # [id, name, requested_at], oldest request first.
+    def enrich_site_queue(limit: 5)
+      Organization.where("enrich_requested_at IS NOT NULL AND (enriched_at IS NULL OR enriched_at < enrich_requested_at)")
+        .where("COALESCE(website, '') = '' AND sec_cik IS NULL").order(:enrich_requested_at).limit(limit)
+        .pluck(:id, :name, :enrich_requested_at)
+    end
+
     # Gap fill (Tosin, 29 Oct): asks Enrich to read the own site of up to
     # limit published companies missing their headquarters city or
     # description, most missing first, whose pages weren't read in
