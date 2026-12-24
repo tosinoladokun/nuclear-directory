@@ -610,6 +610,59 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_nil home.reload.extracted_sha256, "extracted before the page-data version: read again"
   end
 
+  test "Enrich clicked on a company with no website looks for its site now and reads it in the same run (#1084)" do
+    bare = Organization.create!(name: "Acme Fission Three", verification_status: "pending", enrich_requested_at: Time.current, enrich_deep: true)
+    outcome = DataQuality::Plugins::LeadFinder::Outcome.new(outcome: :proposed, candidate_id: nil, organization_id: bare.id, name: bare.name,
+      website: HOME, reason: nil, found: {})
+    asked = []
+    finder = Object.new.tap { |f| f.define_singleton_method(:find_site) { |id, name| asked << [ id, name ]; outcome } }
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal [ [ bare.id, "Acme Fission Three" ] ], asked
+    assert_equal 1, stats["site_clicks"]
+    assert_equal 1, stats["sites_read"]
+    assert_equal bare.id, Source.find_by!(url: HOME_KEY).enrich_organization_id, "its pages are read for the company"
+    assert bare.reload.enriched_at, "the request is answered"
+
+    # Nothing asked again once it's answered.
+    asked.clear
+    DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_empty asked
+  end
+
+  test "a site search that finds nothing answers the click without reading; one held back by a limit waits for the next run (#1084)" do
+    none = Organization.create!(name: "Nowhere Fission", verification_status: "pending", enrich_requested_at: Time.current)
+    waits = Organization.create!(name: "Later Fission", verification_status: "pending", enrich_requested_at: Time.current + 1.second)
+    result = ->(kind, org) { DataQuality::Plugins::LeadFinder::Outcome.new(outcome: kind, candidate_id: nil, organization_id: org.id, name: org.name, website: nil, reason: "x", found: {}) }
+    finder = Object.new.tap do |f|
+      f.define_singleton_method(:find_site) { |id, _name| id == none.id ? result.call(:unconfirmed, none) : result.call(:retry, waits) }
+    end
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal 1, stats["site_clicks"]
+    assert_equal 1, stats["site_retries"]
+    assert_nil stats["sites_read"]
+    assert none.reload.enriched_at
+    assert_nil waits.reload.enriched_at, "still waiting"
+  end
+
+  test "a clicked company's site is read deep, shared with no other request, and not searched twice in one run (#1084, Copilot)" do
+    twin_a = Organization.create!(name: "Acme Fission Four", verification_status: "pending", enrich_requested_at: Time.current, enrich_deep: true)
+    twin_b = Organization.create!(name: "Acme Fission Five", verification_status: "pending", enrich_requested_at: Time.current + 1.second)
+    outcome = ->(org) { DataQuality::Plugins::LeadFinder::Outcome.new(outcome: :proposed, candidate_id: nil, organization_id: org.id, name: org.name, website: HOME, reason: nil, found: {}) }
+    searches = []
+    finder = Object.new.tap do |f|
+      f.define_singleton_method(:find_site) { |id, name| searches << id; outcome.call(Organization.find(id)) }
+      f.define_singleton_method(:find_sites) { { twin_a.id => outcome.call(twin_a) } }
+    end
+    # The nightly pass searched twin_a; the click reuses that outcome. twin_b resolves to the same site and waits.
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 1, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal [ twin_b.id ], searches, "twin_a was not searched a second time"
+    assert_equal 1, stats["deep"], "a click's deep read"
+    assert_equal 1, stats["deferred_shared_website"]
+    assert_equal twin_a.id, Source.find_by!(url: HOME_KEY).enrich_organization_id, "the first company keeps its page"
+    assert twin_a.reload.enriched_at
+    assert_nil twin_b.reload.enriched_at, "the later request stays unanswered"
+  end
+
   test "a pending company's site found tonight is read tonight, so its category is proposed before anyone approves the site (PM, 19 Nov)" do
     pending = Organization.create!(name: "Acme Fission Two")
     outcome = DataQuality::Plugins::LeadFinder::Outcome.new(outcome: :proposed, candidate_id: nil, organization_id: nil, name: "Acme Fission Two",

@@ -73,10 +73,16 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert @unsure.reload.status_needs_review?
   end
 
-  test "a company with no website says to add one; another company's claims can't be decided here" do
-    @company.update_columns(website: nil)
+  test "a company with no website: the click asks for a search for its site (#1084); another company's claims can't be decided here" do
+    @company.update_columns(website: nil, enrich_requested_at: nil, enriched_at: nil)
     get enrich_path
-    assert_select ".nd-panel", /It has no website to read yet/
+    assert_select ".nd-panel", /It has no website yet\. It searches the web for one/
+
+    assert_enqueued_with(job: DataQuality::RunJob, args: [ "company_pages" ]) { post enrich_path }
+    assert_match "Looking for its website", flash[:notice]
+    assert @company.reload.enrich_requested_at
+    get enrich_path
+    assert_select ".nd-panel", /Looking for its website now/
 
     other = Organization.create!(name: "Other Co")
     elsewhere = Candidate.create!(source: Source.create!(url: "https://other.example/x", source_kind: "web_page"), kind: "organization",
@@ -154,6 +160,22 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     get enrich_path
     assert_select "p", /stopped with an error\. Read its pages again to retry\./
     assert_select "p", text: /Found nothing new/, count: 0
+  end
+
+  test "the website claim from the search for its site is on the Enrich page and can be approved there (#1084)" do
+    @company.update_columns(website: nil, enrich_requested_at: 1.hour.ago)
+    page = Source.create!(url: "https://acmefission.example/#lead", source_kind: "lead_finder", title: "Acme Fission", crawl_status: "ok", enrich_organization_id: @company.id)
+    claim = Candidate.create!(source: page, kind: "organization", payload: { "name" => "ACME Fission Inc", "website" => "https://acmefission.example" },
+      quote: "ACME Fission Inc builds reactors.", status: "matched", subject_type: "Organization", subject_id: @company.id)
+    other = Source.create!(url: "https://other.example/#lead", source_kind: "lead_finder", title: "Other", crawl_status: "ok")
+    elsewhere = Candidate.create!(source: other, kind: "organization", payload: { "name" => "Other", "website" => "https://other.example" },
+      quote: "Other.", status: "matched", subject_type: "Organization", subject_id: @company.id)
+    assert_includes Admin::RecordEnrichController.finding_ids(@company), claim.id
+    assert_not_includes Admin::RecordEnrichController.finding_ids(@company), elsewhere.id, "a finder page made for another company"
+    get enrich_path
+    assert_select "#finding-#{claim.id}"
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: claim.id, decision: "reject")
+    assert_equal "Rejected.", flash[:notice], flash[:alert]
   end
 
   test "one click on Enrich queues the read and lands on the Enrich page with its status (#1082)" do
