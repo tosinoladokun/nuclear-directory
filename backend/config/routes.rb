@@ -64,6 +64,7 @@ Rails.application.routes.draw do
     post "edits/undo" => "edits#undo", as: :api_dq_edits_undo
     # Data Quality asks Enrich for up to 5 companies (#1082), as the admin button does.
     post "enrich" => "enrich#create", as: :api_dq_enrich
+    post "website_claims" => "website_claims#create", as: :api_dq_website_claims
     # The pipeline's health (#811): today's counts and problems, and the last two weeks.
     get "health" => "health#show", as: :api_dq_health
   end

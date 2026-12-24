@@ -173,7 +173,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
           next
         end
         read_for[found.website] = id
-        read_company(id, found.website, nil, deep, stats)
+        read_company(id, found.website, nil, deep, stats, search: false)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
       stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
@@ -196,8 +196,11 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   end
 
   # One company's request: its SEC record, its home page and own pages, and on a click the deeper read.
-  def read_company(id, website, sec_cik, deep, stats)
+  def thin_home?(home) = home.nil? || !home.crawl_ok? || home.content_text.blank? || body_text(home).length < THIN_PAGE
+
+  def read_company(id, website, sec_cik, deep, stats, search: true)
     before = stats["pages"]
+    home = nil
     # Part 3: a public company's SEC record (EDGAR), the primary source for
     # its legal name, listing and headquarters address (Data Quality).
     if sec_cik.present? && (edgar = page(format(EDGAR, sec_cik.to_i)))
@@ -231,7 +234,11 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
     # A click on a company that still lacks a field (#758): its own pages are read again for it, even
     # unchanged ones, since an earlier read may have left it out (a model miss, a rule since changed).
-    stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if @directory.profile_gaps(id).any?
+    gaps = @directory.profile_gaps(id).any?
+    stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if gaps
+    # Still short of a field and its own site says little (a one-page parent's site, a site that won't load, #758 parts 3 and 4):
+    # the other sites it names for itself are read, else its website is searched for (the nightly search's own daily limit).
+    follow_other_sites(id, home, stats, search:) if gaps && thin_home?(home)
 
     stats["deep"] = stats.fetch("deep", 0) + 1
     room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
@@ -275,6 +282,8 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # One description per company per read (DQ, 31 Oct): only from the page
     # that says what the company is (its About page, else its home page).
     claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless description_page?(source, company)
+    website_claim = other_site_claim(company, source)
+    claims << website_claim if website_claim
     # A quote found only in the page's data (a thin JavaScript page, #802) says so, for DQ's review.
     body = body_text(source) if claims.any?
     claims.each { |claim| claim[:notes] = PAGE_DATA_NOTE if claim[:quote].present? && !body.include?(claim[:quote].squish) }
@@ -392,6 +401,68 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       # Both hashes, so Extract's unchanged-rows shortcut can't skip it (Copilot).
       Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
       ids.size
+    end
+
+    # Other sites the company's thin home page links to, whose name carries its own (moltexenergyltd.com names moltexenergy.com):
+    # [[home page address, the link as written]]. Never a social, news or reference site, and at most OTHER_SITES.
+    OTHER_SITES = 2
+    # The company's saved home page, thin, names another site carrying its name: that site is proposed as its website
+    # (the owner decides; never applied on its own), the link as written on the page being the quote.
+    def other_site_claim(company, source)
+      saved = @directory.organization_website(company.id).to_s
+      return unless saved.present? && thin_home?(source) && source.crawl_ok?
+
+      uri = (URI(source.url) rescue nil)
+      return unless uri && [ "", "/" ].include?(uri.path.to_s) && uri.host.to_s.downcase.delete_prefix("www.") == (URI(saved).host.to_s.downcase.delete_prefix("www.") rescue nil)
+
+      url, raw = other_site_links(company.name, source).first
+      quote = %(href="#{raw}") if raw && source.content_text.include?(%(href="#{raw}"))
+      { kind: "organization", payload: { "name" => company.name, "website" => url.chomp("/") }, quote: } if url && quote
+    end
+
+    def other_site_links(name, home)
+      return [] unless home&.crawl_ok? && home.content_text.present?
+
+      token = name.to_s.downcase.gsub(/[^a-z0-9 ]/, " ").split.first.to_s
+      return [] if token.length < 4
+
+      base = home.final_url.presence || home.url
+      own = registrable(URI(base).host)
+      Nokogiri::HTML(home.content_text).css("a[href]").filter_map do |link|
+        uri = (URI.join(base, link["href"]) rescue next)
+        host = uri.host.to_s.downcase
+        next unless uri.scheme == "https" && host.present? && registrable(host) != own && !host.match?(DataQuality::Plugins::LeadFinder::NOT_OWN)
+        next unless registrable(host).split(".").first.include?(token)
+
+        [ "https://#{host}/", link["href"] ]
+      end.uniq(&:first).first(OTHER_SITES)
+    end
+
+    # A host's registrable domain: its last two labels, three under a country's second level (co.uk).
+    def registrable(host)
+      labels = host.to_s.downcase.delete_prefix("www.").split(".")
+      keep = labels.size > 2 && labels[-1].length == 2 && %w[co com gov ac org net edu].include?(labels[-2]) ? 3 : 2
+      labels.last(keep).join(".")
+    end
+
+    def follow_other_sites(id, home, stats, search:)
+      name = @directory.organization(id:)&.name
+      return if name.blank?
+
+      links = other_site_links(name, home)
+      links.each do |url, _|
+        read_site(id, url, stats)
+        stats["other_sites"] = stats.fetch("other_sites", 0) + 1
+      end
+      return if links.any? || !search
+
+      found = @site_finder.find_site(id, name)
+      return stats["site_retries"] = stats.fetch("site_retries", 0) + 1 if found.outcome == :retry
+
+      if found.outcome == :proposed && found.website
+        read_site(id, found.website, stats)
+        stats["sites_searched"] = stats.fetch("sites_searched", 0) + 1
+      end
     end
 
     SITEMAP_BYTES = 512.kilobytes

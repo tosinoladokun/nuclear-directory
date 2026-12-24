@@ -544,6 +544,7 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
     %w[about about-us contact contact-us company].each { |path| assert_requested :get, "https://www.acmefission.com/#{path}" }
     assert_equal 6, stats["pages"]
+  end
 
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
     @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
@@ -566,6 +567,43 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_equal [ nil ], pages.reload.pluck(:extracted_sha256).uniq
     assert_equal [ nil ], pages.pluck(:extracted_rows_sha256).uniq
     assert_equal({ @company.id => stats["by_company"][@company.id] }, stats["by_company"])
+  end
+
+  test "a thin site that names its company's other site: that site is read for it, and proposed as its website (#758)" do
+    thin = %(<html><body><a href="https://www.moltexfoo.com/">Moltex</a><a href="https://www.linkedin.com/company/moltex">LinkedIn</a></body></html>)
+    parent = Organization.create!(name: "Moltex Foo", website: "https://moltexfooltd.com/", domain: "moltexfooltd.com", verification_status: "verified", verified_by: "human:tosin",
+      enrich_requested_at: Time.current, enrich_deep: true)
+    stub_request(:get, %r{\Ahttps://moltexfooltd\.com/(robots\.txt|sitemap\.xml|about|about-us|contact|contact-us|company)\z}).to_return(status: 404)
+    stub_request(:get, "https://moltexfooltd.com/").to_return(body: thin, headers: { "Content-Type" => "text/html" })
+    stub_request(:get, %r{\Ahttps://www\.moltexfoo\.com/(robots\.txt|sitemap\.xml)\z}).to_return(status: 404)
+    stub_request(:get, "https://www.moltexfoo.com/").to_return(body: "<html><body><p>Moltex Foo builds molten salt reactors.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(website: nil, domain: nil)
+
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal 1, stats["other_sites"]
+    assert_requested :get, "https://www.moltexfoo.com/"
+    assert_not_requested :get, %r{linkedin}
+    assert_equal parent.id, Source.find_by!(url: "https://www.moltexfoo.com").enrich_organization_id
+
+    claims = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({})).extract(Source.find_by!(url: "https://moltexfooltd.com"), nil)
+    website = claims.find { |claim| claim[:payload].key?("website") }
+    assert_equal({ "name" => "Moltex Foo", "website" => "https://www.moltexfoo.com" }, website[:payload])
+    assert_equal 'href="https://www.moltexfoo.com/"', website[:quote]
+  end
+
+  test "a thin site that names no other site of its company is searched for once, within the search's daily limit (#758)" do
+    Source.where(url: [ HOME_KEY, ABOUT ]).delete_all
+    stub_request(:get, HOME).to_return(body: "<html><body><p>Hi.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    asked = []
+    finder = Class.new do
+      define_method(:initialize) { |asked| @asked = asked }
+      define_method(:find_sites) { |**| {} }
+      define_method(:find_site) { |id, name| @asked << [ id, name ]; Struct.new(:outcome, :website).new(:retry, nil) }
+    end.new(asked)
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal [ [ @company.id, "Acme Fission" ] ], asked
+    assert_equal 1, stats["site_retries"]
   end
 
   test "a click on Enrich reads deeper: up to #{DataQuality::Plugins::CompanyPages::DEEP_PAGES} own pages, news and partners first, and stored sources naming it again (#758)" do
