@@ -9,6 +9,8 @@ class Admin::RecordEnrichController < Admin::BaseController
 
   before_action :load_company
 
+  REFRESH_FOR = 1.hour
+
   def show
     @items = DataQuality::Review.items(finding_ids)
     # The shortcut takes what Joy recommends and nothing holds back from a
@@ -20,6 +22,10 @@ class Admin::RecordEnrichController < Admin::BaseController
     # stopped. The first extraction after its read (runs go one at a time),
     # so a later company's read never stands in for this one's.
     @extract = CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: @company.enriched_at..).order(:started_at).first if @company.enriched_at
+    @progress = self.class.progress(@company)
+    @step = (@progress if %i[reading pulling checking].include?(@progress))
+    # A request held for over an hour (a daily limit) stops refreshing the page by itself.
+    @refreshing = @step && @company.enrich_requested_at > REFRESH_FOR.ago
     # Its home page, when the last read couldn't use it (blocked, an error): said, with Read again.
     @home = Source.find_by(url: @company.website.to_s.strip) if @company.website.present?
     # Its SEC record (part 3), read too when it has a CIK: its own status.
@@ -86,14 +92,39 @@ class Admin::RecordEnrichController < Admin::BaseController
   # :queued, :looking (its pages are being read), :stopped (the read failed) or :done with its findings.
   def self.status(company)
     return if company.enrich_requested_at.nil?
-    return :queued if company.enriched_at.nil? || company.enriched_at < company.enrich_requested_at
+
+    # The latest crawl since the request failed: nothing more is coming for it until it's asked again.
+    crawl_failed = CrawlRun.where(source_kind: SOURCE_KIND, stage: "crawl").where(started_at: company.enrich_requested_at..).order(:started_at).last&.failed?
+    return (crawl_failed ? :stopped : :queued) if company.enriched_at.nil? || company.enriched_at < company.enrich_requested_at
 
     extract = CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: company.enriched_at..).order(:started_at).first
-    return :looking if extract.nil? || extract.running?
+    return (crawl_failed ? :stopped : :looking) if extract.nil?
+    return :looking if extract.running?
     return :stopped if extract.failed?
 
     :done
   end
+
+  # Where the request is, for the Enrich page's progress (#1082): :reading (queued, its pages being fetched),
+  # :pulling (what they state is being worked out), :checking (each finding is checked), :stopped (a stage
+  # failed), :done (every stage ended well), or nil when never asked.
+  def self.progress(company)
+    case status(company)
+    when :queued then :reading
+    when :looking then :pulling
+    when :stopped then :stopped
+    when :done
+      extract = CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: company.enriched_at..).order(:started_at).first
+      later = CrawlRun.where(source_kind: SOURCE_KIND, started_at: extract.started_at..)
+      if later.where(stage: %w[match verify], status: "failed").exists? then :stopped
+      elsif later.where(stage: "verify", status: "succeeded").exists? then :done
+      else :checking
+      end
+    end
+  end
+
+  # The step still running, or nil (never asked, finished or stopped): the page refreshes only while there is one.
+  def self.step(company) = progress(company).then { |step| %i[reading pulling checking].include?(step) ? step : nil }
 
   # The address's form only: its page may be a saved source already.
   def self.usable_website?(url) = Organization.readable_website?(url)
