@@ -25,6 +25,8 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     stub_request(:get, "https://www.acmefission.com/sitemap.xml").to_return(status: 404)
     stub_request(:get, HOME).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
     stub_request(:get, ABOUT).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
+    # The usual addresses a click tries on a site that links to none (#758).
+    stub_request(:get, %r{\Ahttps://www\.acmefission\.com/(about-us|contact|contact-us|company)\z}).to_return(status: 404)
   end
 
   test "crawl reads only requested companies: the home page and its own about page, then marks it read" do
@@ -531,6 +533,19 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     def enrich_queue(**) = super.map { |row| row[0, 5] + [ true ] }
   end
 
+  test "a click on a one-page site with no links tries its usual About and Contact addresses; a nightly read doesn't (#758)" do
+    stub_request(:get, HOME).to_return(body: "<html><body><p>Acme Fission Inc. designs reactors.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    stub_request(:get, %r{\Ahttps://www\.acmefission\.com/(about-us|contact|contact-us|company)\z}).to_return(status: 404)
+    @company.update_columns(enrich_requested_at: Time.current)
+    DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
+    assert_not_requested :get, "https://www.acmefission.com/contact"
+
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    %w[about about-us contact contact-us company].each { |path| assert_requested :get, "https://www.acmefission.com/#{path}" }
+    assert_equal 6, stats["pages"]
+  end
+
   test "a rejected proposal isn't proposed again by a re-read; a different one is (#758, Copilot)" do
     plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
     source = Source.create!(url: HOME_KEY, source_kind: "company_pages", crawl_status: "ok", content_text: "<p>x</p>", content_sha256: "a")
@@ -555,6 +570,21 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_equal 13, total_pending, "10 waiting + 3 more"
     assert_equal 3, marked
     assert_nil about.reload.extracted_sha256, "the About page is read though it is the oldest"
+  end
+
+  test "a guessed address that answers 200 with a not-found page never wins the description page; a blank domain takes no one's pages (#758, Copilot)" do
+    home = Source.create!(url: HOME_KEY, source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id, content_sha256: "h",
+      content_text: "<html><body><p>#{'Acme Fission designs small reactors. ' * 25}</p></body></html>")
+    missing = Source.create!(url: "https://www.acmefission.com/about", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id, content_sha256: "m",
+      content_text: "<html><head><title>Page not found</title></head><body><h1>Oops</h1><p>We couldn't find that page.</p></body></html>")
+    stray = Source.create!(url: "https://stray.example/", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: nil, domain: nil, content_sha256: "s",
+      content_text: "<html><body><p>#{'Stray. ' * 200}</p></body></html>")
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0)
+    assert_equal home.id, plugin.send(:description_page_id, @company.id, "acmefission.com"), "the About address is an error page"
+    assert plugin.send(:description_page?, home, @company)
+    assert_not plugin.send(:description_page?, missing, @company)
+    assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, nil)
+    assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, "")
   end
 
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do

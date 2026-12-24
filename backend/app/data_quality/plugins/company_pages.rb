@@ -216,6 +216,8 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       links = own_links(home, deep:)
       # A home page that links little (a JavaScript menu): its sitemap names the About and Company pages (#802).
       links = (links + sitemap_links(home)).uniq if links.size < 2
+      # A click on a one-page site with no links and no sitemap (#758): the usual About and Contact addresses are tried.
+      links = (links + guessed_links(home)).uniq if deep && links.size < 2
       links.first(deep ? DEEP_PAGES : PAGES).each do |url|
         own = page(url, for_id: id) or next
         DataQuality::Snapshot.take(own, fetcher: @fetcher)
@@ -304,11 +306,27 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # The id of the page that states what the company is (nil when it has one readable page or none).
     def description_page_id(company_id, domain)
       pages = Source.crawl_ok.where(source_kind:).where.not(content_text: [ nil, "" ])
-      pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)).pluck(:id, :url)
+      # A company with no domain has no unattributed pages on it: blank would match every page that has none.
+      pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)) if domain.present?
+      pages = pages.where(enrich_organization_id: company_id) if domain.blank?
+      # One page at a time (memory): its address, and whether it is an error page served as if it were there.
+      pages = pages.select(:id, :url, :title, :content_text, :crawl_status).find_each(batch_size: 1).map { |page| [ page.id, page.url, error_page?(page) ] }
       return if pages.size <= 1
 
+      # A guessed address that serves "Page not found" with a success code (#758) never states what the company is.
+      real = pages.reject(&:last)
+      pages = real if real.any?
+      pages = pages.map { |id, url, _| [ id, url ] }
       path = ->(url) { URI(url).path.to_s rescue "" }
       (pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)).first
+    end
+
+    NOT_FOUND = /\b(?:page|404|file|resource)\b.{0,30}\bnot\s+found\b|\bnot\s+found\b.{0,30}\b404\b|\b404\b.{0,20}\b(?:error|not\s+found)\b|\berror\s*404\b/i
+    # A short page that says it isn't there: a missing address answered with 200.
+    def error_page?(source)
+      text = body_text(source)
+      title = source.title.to_s.presence || source.content_text.to_s.first(5_000)[%r{<title[^>]*>(.*?)</title>}mi, 1].to_s
+      text.length < 1_500 && (text.match?(NOT_FOUND) || title.match?(NOT_FOUND))
     end
 
     def gap_filled_today?
@@ -415,6 +433,20 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     end
 
     SITEMAP_BYTES = 512.kilobytes
+    GUESSED_PATHS = %w[/about /about-us /contact /contact-us /company].freeze
+
+    # The usual About and Contact addresses on the home page's own site, for a site that links to none of them.
+    # A page that isn't there is stored as unreadable and read as nothing (robots.txt and spacing apply as to any page).
+    def guessed_links(home)
+      return [] unless home.crawl_ok?
+
+      uri = URI(home.final_url.presence || home.url)
+      return [] unless uri.scheme == "https" && uri.host.present?
+
+      GUESSED_PATHS.map { |path| URI.join("https://#{uri.host}", path).to_s }
+    rescue URI::Error
+      []
+    end
 
     # The site's sitemap.xml (read like any page: robots, spacing, once a day),
     # its own pages worth reading, About and Company first. At most 4.
