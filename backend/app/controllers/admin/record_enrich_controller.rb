@@ -30,7 +30,11 @@ class Admin::RecordEnrichController < Admin::BaseController
     if (refusal = self.class.request!(@company))
       flash[:alert] = refusal
     else
-      flash[:notice] = "Reading its pages. What they state comes back here to decide, usually within a few minutes."
+      flash[:notice] = if @company.website.blank? && @company.sec_cik.blank?
+        "Looking for its website. It comes back here to approve, with what its pages state, usually within a few minutes."
+      else
+        "Reading its pages. What they state comes back here to decide, usually within a few minutes."
+      end
     end
     redirect_after admin_record_enrich_path(type: "Organization", id: @company.id)
   end
@@ -39,7 +43,7 @@ class Admin::RecordEnrichController < Admin::BaseController
   # queued, or why it can't be. A retry after a read whose extraction failed
   # resumes that request, so findings already made from its pages stay.
   def self.request!(company, queue: true, by: "owner")
-    return "It has no website or SEC number to read yet. Add one with Edit first." if company.website.blank? && company.sec_cik.blank?
+    # No website and no SEC number: the crawl looks for the site first (#1084).
     if company.website.present? && !usable_website?(company.website)
       return "Its website needs to be a full https:// address before its pages can be read. Fix it with Edit first."
     end
@@ -66,13 +70,17 @@ class Admin::RecordEnrichController < Admin::BaseController
     # A "no longer listed" flag (review_origin dropped) is decided in Checks, with its reason.
     scope = Candidate.where(source: pages, status: %w[new matched needs_review]).where("candidates.payload->>'lead' IS DISTINCT FROM 'true'")
       .where("candidates.review_origin IS DISTINCT FROM 'dropped'")
+    # Its website claim from the search for its site (#1084): the finder's page was made for this company, whatever name it uses.
+    found_site = Candidate.where(source: Source.where(source_kind: "lead_finder", enrich_organization_id: company.id), kind: "organization",
+      status: %w[new matched needs_review]).where("candidates.payload->>'website' IS NOT NULL")
     scope = scope.where(created_at: company.enrich_requested_at..) if company.enrich_requested_at
+    found_site = found_site.where(created_at: company.enrich_requested_at..) if company.enrich_requested_at
     # Only findings about it: a shared page may still hold another company's.
     scope = scope.where(<<~SQL.squish, name: company.name)
       :name IN (candidates.payload->>'name', candidates.payload->'organization'->>'name',
         candidates.payload->'from_organization'->>'name', candidates.payload->'to_organization'->>'name')
     SQL
-    scope.order(:id).ids
+    (scope.ids + found_site.ids).uniq.sort
   end
 
   # Where the latest Enrich request is (#758), for the company's admin page: nil when never asked; else
