@@ -171,7 +171,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     @company.update_columns(enrich_requested_at: 2.minutes.ago, enriched_at: nil)
     get enrich_path
     assert_select "meta[http-equiv=refresh]"
-    assert_select "#enrich-progress", /Reading Acme Fission's pages…/
+    assert_select "#enrich-progress", /In progress/
     assert_select "#enrich-progress li", text: "Reading its pages: now"
 
     @company.update_columns(enriched_at: 1.minute.ago)
@@ -197,7 +197,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "p", /haven't changed since they were last read/
     extract.update!(stats: { "sources" => 3 })
     get enrich_path
-    assert_select "p", /already, or isn't on the list|decided already/
+    assert_select "p", "Anything its pages state is decided already, or isn't a fact we keep."
 
     @company.update_columns(enrich_requested_at: nil, enriched_at: nil)
     get enrich_path

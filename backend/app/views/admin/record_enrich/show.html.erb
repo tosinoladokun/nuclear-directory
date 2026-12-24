@@ -13,7 +13,7 @@
     <% steps = [ [ :reading, "Reading its pages" ], [ :pulling, "Pulling out what they state" ], [ :checking, "Checking each finding" ] ] %>
     <% at = steps.index { |key, _| key == @step } %>
     <section class="nd-panel nd-stack" id="enrich-progress" aria-label="Progress" aria-live="polite">
-      <p class="type-body-strong m-0">Reading <%= @company.name %>'s pages…</p>
+      <p class="type-body-strong m-0">In progress</p>
       <ol class="m-0 type-body nd-stack">
         <% steps.each_with_index do |(_, label), index| %>
           <li class="<%= 'text-ink-muted' if index > at %>"><%= label %><%= index < at ? ": done" : (index == at ? ": now" : "") %></li>
@@ -100,6 +100,6 @@
     <p class="type-body">Its pages were read, but working out what they state stopped with an error. Read its pages again to retry.</p>
   <% elsif @company.enriched_at %>
     <p class="type-body-strong m-0">Found nothing new.</p>
-    <p class="type-body text-ink-muted"><%= @extract && @extract.stats.to_h["sources"].to_i.zero? ? "Its pages haven't changed since they were last read." : "Anything its pages state has been decided already, or isn't on the list." %></p>
+    <p class="type-body text-ink-muted"><%= @extract && @extract.stats.to_h["sources"].to_i.zero? ? "Its pages haven't changed since they were last read." : "Anything its pages state is decided already, or isn't a fact we keep." %></p>
   <% end %>
 </div>
