@@ -8,21 +8,21 @@
   <p class="type-body m-0">Reads the company's own pages, and its SEC record if it's public, for what they state about it. Each finding comes with the sentence it's from. Nothing goes live until you approve it, here or in Today.</p>
 
   <section class="nd-panel nd-stack" aria-label="Read its pages">
-    <% if @company.website.blank? && @company.sec_cik.blank? %>
-      <p class="type-body m-0">It has no website to read yet. Add one with <%= link_to "Edit", admin_record_edit_path(type: "Organization", id: @company.id), class: "nd-link" %> first.</p>
-    <% else %>
-      <% where = [ (if (site = safe_url(@company.website)) then link_to(source_host(site), site, class: "nd-link", target: "_blank", rel: "noopener")
+    <% searching = @company.website.blank? && @company.sec_cik.blank? %>
+    <% where = [ (if (site = safe_url(@company.website)) then link_to(source_host(site), site, class: "nd-link", target: "_blank", rel: "noopener")
              elsif @company.website.present? then @company.website.to_s end),
            (link_to("its SEC record", @sec.url, class: "nd-link", target: "_blank", rel: "noopener") if @sec) ].compact %>
       <% unread = { "its site" => @home, "its SEC record" => @sec }.select { |_, page| page && (!page.crawl_ok? || page.status_reason.present?) } %>
       <p class="type-body m-0">
         <% if @company.enrich_requested_at && (@company.enriched_at.nil? || @company.enriched_at < @company.enrich_requested_at) %>
-          Reading <%= where.any? ? safe_join(where, " and ") : "its SEC record" %> now (asked <%= time_ago_in_words(@company.enrich_requested_at) %> ago).
+          <% if searching %>Looking for its website now<% else %>Reading <%= where.any? ? safe_join(where, " and ") : "its SEC record" %> now<% end %> (asked <%= time_ago_in_words(@company.enrich_requested_at) %> ago).
         <% elsif @company.enriched_at && unread.any? %>
           <%= unread.map { |what, page| "#{what.upcase_first} couldn't be read#{": #{page.status_reason}" if page.status_reason.present?}" }.join(". ") %>
           (<%= time_ago_in_words(@company.enriched_at) %> ago). Try Read its pages again later.
         <% elsif @company.enriched_at %>
           Last read <%= time_ago_in_words(@company.enriched_at) %> ago<% if where.any? %>, from <%= safe_join(where, " and ") %><% end %>.
+        <% elsif searching %>
+          It has no website yet. It searches the web for one, proposes it for you to approve, and reads its pages.
         <% elsif @company.website.present? %>
           Not read yet. It reads <%= where.first %> and up to four of its own pages<%= " and its SEC record" if @company.sec_cik.present? %>.
         <% else %>
@@ -30,7 +30,6 @@
         <% end %>
       </p>
       <%= button_to "Read its pages", admin_record_enrich_path(type: "Organization", id: @company.id), class: "nd-btn #{@items.any? ? 'nd-btn--outline' : 'nd-btn--primary'} type-ui" %>
-    <% end %>
   </section>
 
   <% if @items.any? %>

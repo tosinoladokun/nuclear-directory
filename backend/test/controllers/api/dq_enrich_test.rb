@@ -34,11 +34,14 @@ class Api::DqEnrichTest < ActionDispatch::IntegrationTest
   end
 
   test "a company that can't be read says why, and the others still go" do
-    bare = Organization.create!(name: "Bare Co", verification_status: "pending")
+    bare = Organization.create!(name: "Bare Co", website: "bare.example", verification_status: "pending")
+    sitless = Organization.create!(name: "Siteless Co", verification_status: "pending")
     rejected = Organization.create!(name: "Gone Co", website: "https://gone.example/", verification_status: "rejected", verified_by: "human:tosin")
-    post api_dq_enrich_path, params: { ids: [ bare.id, @company.id, rejected.id, 0 ] }, as: :json, headers: AUTH
+    post api_dq_enrich_path, params: { ids: [ bare.id, @company.id, rejected.id, 0, sitless.id ] }, as: :json, headers: AUTH
     results = response.parsed_body["results"].index_by { |row| row["id"] }
-    assert_match "no website", results[bare.id]["error"]
+    assert_match "full https", results[bare.id]["error"]
+    assert results[sitless.id]["ok"], "no website: queued for a search for its site (#1084)"
+    assert sitless.reload.enrich_requested_at
     assert results[@company.id]["ok"]
     assert_match "no live or pending company", results[rejected.id]["error"]
     assert_equal false, results[0]["ok"]
