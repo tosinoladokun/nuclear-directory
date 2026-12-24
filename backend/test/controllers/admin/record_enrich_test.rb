@@ -28,7 +28,8 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "a company's page has Enrich; the button asks for its pages and queues the read" do
     get admin_record_path(type: "Organization", id: @company.id)
-    assert_select "a[href=?]", enrich_path, text: "Enrich"
+    assert_select "form[action=?][method=post] button", enrich_path, text: "Enrich"
+    assert_select "a[href=?]", enrich_path, text: "Enrich", count: 0
 
     assert_enqueued_with(job: DataQuality::RunJob, args: [ "company_pages" ]) { post enrich_path }
     assert @company.reload.enrich_requested_at
@@ -155,26 +156,37 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "p", text: /Nothing waiting/, count: 0
   end
 
+  test "one click on Enrich queues the read and lands on the Enrich page with its status (#1082)" do
+    @company.update_columns(enrich_requested_at: nil, enriched_at: nil)
+    assert_enqueued_with(job: DataQuality::RunJob, args: [ "company_pages" ]) do
+      post enrich_path
+    end
+    assert_redirected_to enrich_path
+    follow_redirect!
+    assert_match "Reading its pages", flash[:notice]
+    assert_select ".nd-panel", /Reading .* now/
+  end
+
   test "the company's admin page says where its Enrich is: queued, reading, stopped, then its findings (#758)" do
     show = -> { get admin_record_path(type: "Organization", id: @company.id) }
     show.call
     assert_select "#enrich-status", 0, "never asked"
     @company.update_columns(enrich_requested_at: 10.minutes.ago, enriched_at: nil)
     show.call
-    assert_select "#enrich-status a[href=?]", enrich_path, text: "Enrich: queued"
+    assert_select "#enrich-status a[href=?]", enrich_path, text: "Enrich: queued. See progress"
     @company.update_columns(enriched_at: 5.minutes.ago)
     show.call
-    assert_select "#enrich-status", "Enrich: reading its pages"
+    assert_select "#enrich-status", "Enrich: reading its pages. See progress"
     run = CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "failed", error: "x", started_at: 4.minutes.ago)
     show.call
-    assert_select "#enrich-status", "Enrich: stopped. Read again"
+    assert_select "#enrich-status", "Enrich: stopped. See why"
     run.update!(status: "succeeded")
     Candidate.where(id: [ @agreed.id, @unsure.id ]).update_all(created_at: 3.minutes.ago)
     show.call
     assert_select "#enrich-status", "Enrich: 2 findings to decide"
     Candidate.where(id: [ @agreed.id, @unsure.id ]).update_all(status: "rejected")
     show.call
-    assert_select "#enrich-status", "Enrich: nothing waiting"
+    assert_select "#enrich-status", "Enrich: nothing new found"
     @company.update_columns(verification_status: "unpublished")
     show.call
     assert_select "#enrich-status", 0, "a record taken off has no Enrich page to link to"
