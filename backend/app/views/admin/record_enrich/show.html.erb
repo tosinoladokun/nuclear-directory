@@ -1,8 +1,8 @@
 <% content_for :title, "Enrich #{@company.name}" %>
 <% record = admin_record_path(type: "Organization", id: @company.id) %>
 <% joy = t("admin.reviewers.checker") %>
-<%# While it runs the page reloads itself every few seconds, and stops once the request is done (#1082). %>
-<% content_for :head do %><% if @step %><meta http-equiv="refresh" content="8"><% end %><% end %>
+<%# While it runs the page reloads itself every few seconds, and stops once the request is done or an hour old (#1082). %>
+<% content_for :head do %><% if @refreshing %><meta http-equiv="refresh" content="8"><% end %><% end %>
 
 <div class="nd-stack">
   <%= render "admin/crumbs", parent_label: @company.name, parent_path: record, current: "Enrich" %>
@@ -19,7 +19,7 @@
           <li class="<%= 'text-ink-muted' if index > at %>"><%= label %><%= index < at ? ": done" : (index == at ? ": now" : "") %></li>
         <% end %>
       </ol>
-      <p class="type-small text-ink-muted m-0">This page refreshes by itself. Findings appear here when it's done.</p>
+      <p class="type-small text-ink-muted m-0"><%= @refreshing ? "This page refreshes by itself. Findings appear here when it's done." : "Still waiting; it may run tonight. Reload to check." %></p>
     </section>
   <% end %>
 

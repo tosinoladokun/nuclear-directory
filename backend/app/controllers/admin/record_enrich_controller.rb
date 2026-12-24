@@ -9,6 +9,8 @@ class Admin::RecordEnrichController < Admin::BaseController
 
   before_action :load_company
 
+  REFRESH_FOR = 1.hour
+
   def show
     @items = DataQuality::Review.items(finding_ids)
     # The shortcut takes what Joy recommends and nothing holds back from a
@@ -21,6 +23,8 @@ class Admin::RecordEnrichController < Admin::BaseController
     # so a later company's read never stands in for this one's.
     @extract = CrawlRun.where(source_kind: SOURCE_KIND, stage: "extract").where(started_at: @company.enriched_at..).order(:started_at).first if @company.enriched_at
     @step = self.class.step(@company)
+    # A request held for over an hour (a daily limit) stops refreshing the page by itself.
+    @refreshing = @step && @company.enrich_requested_at > REFRESH_FOR.ago
     # Its home page, when the last read couldn't use it (blocked, an error): said, with Read again.
     @home = Source.find_by(url: @company.website.to_s.strip) if @company.website.present?
     # Its SEC record (part 3), read too when it has a CIK: its own status.

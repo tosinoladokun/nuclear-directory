@@ -204,6 +204,17 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "meta[http-equiv=refresh]", 0, "never asked: nothing running"
   end
 
+  test "a request held for over an hour stops refreshing and says so (#1082)" do
+    @company.update_columns(enrich_requested_at: 2.hours.ago, enriched_at: nil)
+    get enrich_path
+    assert_select "#enrich-progress", /Still waiting; it may run tonight\. Reload to check\./
+    assert_select "meta[http-equiv=refresh]", 0
+    @company.update_columns(enrich_requested_at: 50.minutes.ago)
+    get enrich_path
+    assert_select "meta[http-equiv=refresh]"
+    assert_select "#enrich-progress", /refreshes by itself/
+  end
+
   test "the company's admin page says where its Enrich is: queued, reading, stopped, then its findings (#758)" do
     show = -> { get admin_record_path(type: "Organization", id: @company.id) }
     show.call
