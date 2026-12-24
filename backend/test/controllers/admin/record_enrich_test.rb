@@ -179,7 +179,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "#enrich-progress li", text: "Reading its pages: done"
     assert_select "#enrich-progress li", text: "Pulling out what they state: now"
 
-    extract = CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "succeeded", started_at: 50.seconds.ago, finished_at: 40.seconds.ago, stats: { "sources" => 0 })
+    CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "succeeded", started_at: 50.seconds.ago, finished_at: 40.seconds.ago, stats: { "sources" => 0 })
     get enrich_path
     assert_select "#enrich-progress li", text: "Checking each finding: now"
     assert_select "meta[http-equiv=refresh]"
@@ -187,6 +187,9 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     CrawlRun.create!(stage: "match", source_kind: "company_pages", status: "failed", error: "x", started_at: 35.seconds.ago, finished_at: 33.seconds.ago)
     get enrich_path
     assert_select "#enrich-progress", 0, "a failed later stage ends the checking: no refresh forever"
+    assert_select "meta[http-equiv=refresh]", 0
+    assert_select "p", /stopped with an error/
+    assert_select "p", text: /Found nothing new/, count: 0
     CrawlRun.last.destroy
     CrawlRun.create!(stage: "verify", source_kind: "company_pages", status: "succeeded", started_at: 30.seconds.ago, finished_at: 20.seconds.ago)
     Candidate.where(id: [ @agreed.id, @unsure.id ]).update_all(status: "rejected")
@@ -194,14 +197,35 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "#enrich-progress", 0
     assert_select "meta[http-equiv=refresh]", 0
     assert_select "p", /Found nothing new/
-    assert_select "p", /haven't changed since they were last read/
-    extract.update!(stats: { "sources" => 3 })
-    get enrich_path
     assert_select "p", "Anything its pages state is decided already, or isn't a fact we keep."
+    # A page that couldn't be read: no claim that it's unchanged.
+    Source.create!(url: @company.website, source_kind: "company_pages", crawl_status: "blocked", http_status: 403)
+    get enrich_path
+    assert_select "p", /Found nothing new/
+    assert_select "p", "Some of its pages couldn't be read, so this may be incomplete."
 
     @company.update_columns(enrich_requested_at: nil, enriched_at: nil)
     get enrich_path
     assert_select "meta[http-equiv=refresh]", 0, "never asked: nothing running"
+  end
+
+  test "a crawl that failed stops the page refreshing and says to read again, queued or reading (#1082, Copilot)" do
+    @company.update_columns(enrich_requested_at: 10.minutes.ago, enriched_at: nil)
+    get enrich_path
+    assert_select "meta[http-equiv=refresh]"
+    CrawlRun.create!(stage: "crawl", source_kind: "company_pages", status: "failed", error: "boom", started_at: 9.minutes.ago)
+    get enrich_path
+    assert_select "meta[http-equiv=refresh]", 0
+    assert_select "#enrich-progress", 0
+    assert_select "p", /Reading its pages stopped with an error.*Read its pages again to retry/
+    assert_equal :stopped, Admin::RecordEnrichController.status(@company)
+
+    @company.update_columns(enriched_at: 8.minutes.ago)
+    get enrich_path
+    assert_select "meta[http-equiv=refresh]", 0, "crawled then failed before extract started"
+    assert_equal :stopped, Admin::RecordEnrichController.status(@company)
+    @company.update_columns(enrich_requested_at: 1.minute.ago, enriched_at: nil)
+    assert_equal :queued, Admin::RecordEnrichController.status(@company), "an earlier failure isn't this request's"
   end
 
   test "a request held for over an hour stops refreshing and says so (#1082)" do
@@ -250,6 +274,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     Candidate.where(id: [ @agreed.id, @unsure.id ]).update_all(status: "rejected")
     @company.update_columns(enrich_requested_at: 10.minutes.ago, enriched_at: 9.minutes.ago)
     CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "succeeded", started_at: 8.minutes.ago)
+    CrawlRun.create!(stage: "verify", source_kind: "company_pages", status: "succeeded", started_at: 7.minutes.ago)
     CrawlRun.create!(stage: "extract", source_kind: "company_pages", status: "failed", error: "x", started_at: 2.minutes.ago) # another company's
     get enrich_path
     assert_select "p", text: /stopped with an error/, count: 0
