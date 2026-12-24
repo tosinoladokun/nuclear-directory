@@ -334,19 +334,28 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # The id of the page that states what the company is (nil when it has one readable page or none).
     def description_page_id(company_id, domain)
       pages = Source.crawl_ok.where(source_kind:).where.not(content_text: [ nil, "" ])
+      # A company with no domain has no unattributed pages on it: blank would match every page that has none.
       pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)) if domain.present?
       pages = pages.where(enrich_organization_id: company_id) if domain.blank?
-      # One at a time (memory): each page's address and whether it says anything.
-      pages = pages.select(:id, :url, :content_text, :crawl_status).find_each.map { |page| [ page.id, page.url, thin_home?(page) ] }
+      # One page at a time (memory): its address, and whether it can't state what the company is.
+      pages = pages.select(:id, :url, :title, :content_text, :crawl_status).find_each(batch_size: 1).map { |page| [ page.id, page.url, error_page?(page) || thin_home?(page) ] }
       return if pages.size <= 1
 
-      # A thin shell (a JavaScript menu, a landing page) can't state what the company is: a page that can, such as
-      # a followed site's home page, wins over it.
+      # An error page served as if it were there (#758), or a thin shell (a JavaScript menu, a landing page), can't
+      # state what the company is: a page that can, such as a followed site's home page, wins over it.
       readable = pages.reject(&:last)
       pages = readable if readable.any?
       pages = pages.map { |id, url, _| [ id, url ] }
       path = ->(url) { URI(url).path.to_s rescue "" }
       (pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)).first
+    end
+
+    NOT_FOUND = /\b(?:page|404|file|resource)\b.{0,30}\bnot\s+found\b|\bnot\s+found\b.{0,30}\b404\b|\b404\b.{0,20}\b(?:error|not\s+found)\b|\berror\s*404\b/i
+    # A short page that says it isn't there: a missing address answered with 200.
+    def error_page?(source)
+      text = body_text(source)
+      title = source.title.to_s.presence || source.content_text.to_s.first(5_000)[%r{<title[^>]*>(.*?)</title>}mi, 1].to_s
+      text.length < 1_500 && (text.match?(NOT_FOUND) || title.match?(NOT_FOUND))
     end
 
     def gap_filled_today?

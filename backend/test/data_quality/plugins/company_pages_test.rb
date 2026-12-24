@@ -619,6 +619,21 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_equal [ true, false ], [ thin, rich ].map { |page| plugin.send(:thin_home?, page) }
   end
 
+  test "a guessed address that answers 200 with a not-found page never wins the description page; a blank domain takes no one's pages (#758, Copilot)" do
+    home = Source.create!(url: HOME_KEY, source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id, content_sha256: "h",
+      content_text: "<html><body><p>#{'Acme Fission designs small reactors. ' * 25}</p></body></html>")
+    missing = Source.create!(url: "https://www.acmefission.com/about", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id, content_sha256: "m",
+      content_text: "<html><head><title>Page not found</title></head><body><h1>Oops</h1><p>We couldn't find that page.</p></body></html>")
+    stray = Source.create!(url: "https://stray.example/", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: nil, domain: nil, content_sha256: "s",
+      content_text: "<html><body><p>#{'Stray. ' * 200}</p></body></html>")
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0)
+    assert_equal home.id, plugin.send(:description_page_id, @company.id, "acmefission.com"), "the About address is an error page"
+    assert plugin.send(:description_page?, home, @company)
+    assert_not plugin.send(:description_page?, missing, @company)
+    assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, nil)
+    assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, "")
+  end
+
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
     @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
     plugin = -> { DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })) }
