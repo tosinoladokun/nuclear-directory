@@ -98,6 +98,7 @@ class SeedsTest < ActiveSupport::TestCase
     load_seeds
 
     assert Role.find_by!(key: "reactor_vendor").description.present?
+    assert_match "nuclear batteries", Role.find_by!(key: "components").description
     assert_equal Role.find_by!(key: "coolant"), Role.find_by!(key: "molten_salt").parent
     assert_equal Role.find_by!(key: "fuel"), Role.find_by!(key: "enrichment").parent
     assert_equal Technology.find_by!(key: "fission"), Technology.find_by!(key: "smr").parent

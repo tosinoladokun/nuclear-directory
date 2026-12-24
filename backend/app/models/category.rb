@@ -57,7 +57,7 @@ class Category
       about: "companies supplying uranium, nuclear fuel, coolant and isotopes in the US"),
     new(key: "components", name: "Components and manufacturing", short: "Components", role_keys: %w[components],
       title: "Nuclear component manufacturers in the US",
-      about: "companies making equipment for US nuclear plants, from pumps and valves to instrumentation"),
+      about: "companies making equipment for US nuclear plants, from pumps and valves to instrumentation, and nuclear batteries"),
     new(key: "waste-decommissioning", name: "Waste and decommissioning", short: "Waste", role_keys: %w[waste_decommissioning],
       title: "Nuclear waste and decommissioning companies in the US",
       about: "companies storing and moving spent fuel and decommissioning US nuclear plants"),
