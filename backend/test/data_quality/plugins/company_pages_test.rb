@@ -572,6 +572,54 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_nil about.reload.extracted_sha256, "the About page is read though it is the oldest"
   end
 
+  test "a link quote as written (single-quoted too) is checked on the stored page and shown to the verifier; other quotes stay visible-text (#758, Copilot)" do
+    html = %(<html><body><a href='https://www.moltexfoo.com/'>Moltex</a><p>Hello</p></body></html>)
+    page = Source.create!(url: "https://moltexfooltd.com", source_kind: "company_pages", crawl_status: "ok", content_text: html, content_sha256: "h")
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    quote = plugin.send(:other_site_links, "Moltex Foo", page).first.last
+    assert_equal "href='https://www.moltexfoo.com/'", quote
+    assert plugin.quote_in_source?(page, quote)
+    assert_includes plugin.verification_context(page, quote), "Moltex</a>"
+    assert_not plugin.quote_in_source?(page, "href='https://elsewhere.com/'")
+    assert plugin.quote_in_source?(page, "Hello"), "visible text as before"
+  end
+
+  test "a followed site another company's request holds tonight waits; the search rests a week (#758, Copilot)" do
+    page = Source.create!(url: "https://moltexfooltd.com", source_kind: "company_pages", crawl_status: "ok", content_sha256: "h",
+      content_text: %(<html><body><a href="https://www.moltexfoo.com/">Moltex</a></body></html>))
+    read = []
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    plugin.define_singleton_method(:read_site) { |id, url, _stats| read << [ id, url ] }
+    other = Organization.create!(name: "Other Co", verification_status: "verified", verified_by: "human:tosin")
+    @company.update_columns(name: "Moltex Foo")
+    stats = { "pages" => 0 }
+    # The map is keyed as Source stores addresses (no trailing slash), so the link's slash doesn't hide the holder.
+    assert_equal :defer, plugin.send(:follow_other_sites, @company.id, page, stats, search: false, read_for: { "https://www.moltexfoo.com" => other.id })
+    assert_empty read
+    assert_equal 1, stats["deferred_shared_website"]
+    plugin.send(:follow_other_sites, @company.id, page, stats, search: false, read_for: {})
+    assert_equal [ [ @company.id, "https://www.moltexfoo.com/" ] ], read
+
+    bare = Source.create!(url: "https://nolinks.example", source_kind: "company_pages", crawl_status: "ok", content_text: "<html><body>Hi</body></html>", content_sha256: "n")
+    CrawlRun.create!(source_kind: "lead_finder", stage: "crawl", status: "succeeded", started_at: 1.day.ago, stats: { "site_for" => @company.id })
+    plugin.instance_variable_set(:@site_finder, DataQuality::Plugins::LeadFinder.new)
+    assert_nil plugin.send(:follow_other_sites, @company.id, bare, { "pages" => 0 }, search: true, read_for: {}), "searched yesterday: not again"
+  end
+
+  test "a followed site's readable page states the description over the saved site's thin pages; a blank domain matches no one's pages (#758, Copilot)" do
+    thin = Source.create!(url: "https://www.acmefission.com/about", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id,
+      content_text: "<html><body><p>Loading</p></body></html>", content_sha256: "t")
+    rich = Source.create!(url: "https://www.acmefission.io/", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id,
+      content_text: "<html><body><p>#{'Acme Fission designs small reactors. ' * 30}</p></body></html>", content_sha256: "r")
+    stray = Source.create!(url: "https://stray.example/", source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: nil, domain: nil,
+      content_text: "<html><body><p>#{'Stray. ' * 200}</p></body></html>", content_sha256: "s")
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0)
+    assert_equal rich.id, plugin.send(:description_page_id, @company.id, "acmefission.com"), "not the thin About page"
+    assert_equal rich.id, plugin.send(:description_page_id, @company.id, nil), "a company with no domain doesn't take pages that have none"
+    assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, "")
+    assert_equal [ true, false ], [ thin, rich ].map { |page| plugin.send(:thin_home?, page) }
+  end
+
   test "a guessed address that answers 200 with a not-found page never wins the description page; a blank domain takes no one's pages (#758, Copilot)" do
     home = Source.create!(url: HOME_KEY, source_kind: "company_pages", crawl_status: "ok", enrich_organization_id: @company.id, content_sha256: "h",
       content_text: "<html><body><p>#{'Acme Fission designs small reactors. ' * 25}</p></body></html>")
@@ -585,6 +633,44 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_not plugin.send(:description_page?, missing, @company)
     assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, nil)
     assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, "")
+  end
+
+  test "a link on an image-only home page still proposes the other site, with no model call; data-href is not href; a slash or none is one site (#758, Copilot)" do
+    page = Source.create!(url: "https://moltexfooltd.com", source_kind: "company_pages", crawl_status: "ok", content_sha256: "i", enrich_organization_id: @company.id,
+      content_text: %(<html><body><a href="https://www.moltexfoo.com/"><img src="logo.png"></a></body></html>))
+    @company.update_columns(name: "Moltex Foo", website: "https://moltexfooltd.com/", domain: "moltexfooltd.com")
+    boom = Object.new
+    boom.define_singleton_method(:structured) { |**| raise "no model call for a page with no text" }
+    claims = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: boom).extract(page, nil)
+    assert_equal [ "https://www.moltexfoo.com" ], claims.map { |claim| claim[:payload]["website"] }
+
+    tricky = Source.new(url: "https://moltexfooltd.com", crawl_status: "ok", final_url: "https://moltexfooltd.com",
+      content_text: %(<a data-href="https://www.moltexfoo.com/" href="https://partner.example/">x</a>))
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    assert_empty plugin.send(:other_site_links, "Moltex Foo", tricky), "the real href is partner.example"
+    assert_equal plugin.send(:site_key, "https://www.moltexfoo.com/"), plugin.send(:site_key, "https://www.moltexfoo.com")
+  end
+
+  test "a site another request holds waits for the next run; a searched one is proposed, not read (#758, Copilot)" do
+    page = Source.create!(url: "https://moltexfooltd.com", source_kind: "company_pages", crawl_status: "ok", content_sha256: "h",
+      content_text: %(<html><body><a href="https://www.moltexfoo.com/">Moltex</a></body></html>))
+    other = Organization.create!(name: "Other Co", verification_status: "verified", verified_by: "human:tosin")
+    @company.update_columns(name: "Moltex Foo")
+    read = []
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    plugin.define_singleton_method(:read_site) { |id, url, _stats| read << [ id, url ] }
+    held = { "https://www.moltexfoo.com" => other.id }
+    assert_equal :defer, plugin.send(:follow_other_sites, @company.id, page, { "pages" => 0 }, search: false, read_for: held)
+    assert_empty read
+
+    bare = Source.create!(url: "https://nolinks.example", source_kind: "company_pages", crawl_status: "ok", content_text: "<html><body>Hi</body></html>", content_sha256: "n")
+    finder = Class.new do
+      define_method(:searched_recently?) { |_id| false }
+      define_method(:find_site) { |_id, _name| Struct.new(:outcome, :website).new(:proposed, "https://www.moltexfoo.com/") }
+    end.new
+    plugin.instance_variable_set(:@site_finder, finder)
+    assert_nil plugin.send(:follow_other_sites, @company.id, bare, { "pages" => 0 }, search: true, read_for: held), "proposed by the finder; not read tonight, and no second search"
+    assert_empty read
   end
 
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
@@ -608,6 +694,46 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_equal [ nil ], pages.reload.pluck(:extracted_sha256).uniq
     assert_equal [ nil ], pages.pluck(:extracted_rows_sha256).uniq
     assert_equal({ @company.id => stats["by_company"][@company.id] }, stats["by_company"])
+  end
+
+  test "a thin site that names its company's other site: that site is read for it, and proposed as its website (#758)" do
+    thin = %(<html><body><a href="https://www.moltexfoo.com/">Moltex</a><a href="https://www.linkedin.com/company/moltex">LinkedIn</a></body></html>)
+    parent = Organization.create!(name: "Moltex Foo", website: "https://moltexfooltd.com/", domain: "moltexfooltd.com", verification_status: "verified", verified_by: "human:tosin",
+      enrich_requested_at: Time.current, enrich_deep: true)
+    stub_request(:get, %r{\Ahttps://moltexfooltd\.com/(robots\.txt|sitemap\.xml|about|about-us|contact|contact-us|company)\z}).to_return(status: 404)
+    stub_request(:get, "https://moltexfooltd.com/").to_return(body: thin, headers: { "Content-Type" => "text/html" })
+    stub_request(:get, %r{\Ahttps://www\.moltexfoo\.com/(robots\.txt|sitemap\.xml)\z}).to_return(status: 404)
+    stub_request(:get, "https://www.moltexfoo.com/").to_return(body: "<html><body><p>Moltex Foo builds molten salt reactors.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(website: nil, domain: nil)
+
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal 1, stats["other_sites"]
+    assert_requested :get, "https://www.moltexfoo.com/"
+    assert_not_requested :get, %r{linkedin}
+    assert_equal parent.id, Source.find_by!(url: "https://www.moltexfoo.com").enrich_organization_id
+
+    claims = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({})).extract(Source.find_by!(url: "https://moltexfooltd.com"), nil)
+    website = claims.find { |claim| claim[:payload].key?("website") }
+    assert_equal({ "name" => "Moltex Foo", "website" => "https://www.moltexfoo.com" }, website[:payload])
+    assert_equal 'href="https://www.moltexfoo.com/"', website[:quote]
+  end
+
+  test "a thin site that names no other site of its company is searched for once, within the search's daily limit (#758)" do
+    Source.where(url: [ HOME_KEY, ABOUT ]).delete_all
+    stub_request(:get, HOME).to_return(body: "<html><body><p>Hi.</p></body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    asked = []
+    finder = Class.new do
+      define_method(:initialize) { |asked| @asked = asked }
+      define_method(:find_sites) { |**| {} }
+      define_method(:searched_recently?) { |_id| false }
+      define_method(:find_site) { |id, name| @asked << [ id, name ]; Struct.new(:outcome, :website).new(:retry, nil) }
+    end.new(asked)
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal [ [ @company.id, "Acme Fission" ] ], asked
+    assert_equal 1, stats["site_retries"]
+    assert_nil @company.reload.enriched_at, "the search couldn't be asked: the click stays waiting for the next run (Copilot)"
+    assert_equal 0, stats["companies"]
   end
 
   test "a click on Enrich reads deeper: up to #{DataQuality::Plugins::CompanyPages::DEEP_PAGES} own pages, news and partners first, and stored sources naming it again (#758)" do

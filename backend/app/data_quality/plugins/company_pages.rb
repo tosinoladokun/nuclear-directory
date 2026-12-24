@@ -148,9 +148,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       # leads to Creates run alone); DQ checks every claim as usual.
       sites.each do |id, found|
         next unless found.outcome == :proposed && found.website
-        next if read_for.key?(found.website) && read_for[found.website] != id
+        next if read_for.key?(site_key(found.website)) && read_for[site_key(found.website)] != id
 
-        read_for[found.website] = id
+        read_for[site_key(found.website)] = id
         read_site(id, found.website, stats)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
@@ -168,12 +168,12 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
       if found.outcome == :proposed && found.website
         # Another company's request holds this site tonight: this one waits for tomorrow.
-        if read_for.key?(found.website) && read_for[found.website] != id
+        if read_for.key?(site_key(found.website)) && read_for[site_key(found.website)] != id
           stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
           next
         end
-        read_for[found.website] = id
-        read_company(id, found.website, nil, deep, stats)
+        read_for[site_key(found.website)] = id
+        read_company(id, found.website, nil, deep, stats, search: false, read_for:)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
       stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
@@ -183,12 +183,15 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     @directory.enrich_queue(limit: @gap_fill + NEW_PER_NIGHT + 5).each do |id, _name, website, requested_at, sec_cik, deep|
       # A website another queued company shares was read for it tonight: this
       # request waits for tomorrow, once that one's findings are extracted (#534).
-      if (home_url = website.to_s.strip.presence) && read_for.key?(home_url) && read_for[home_url] != id
+      if (home_url = website.to_s.strip.presence) && read_for.key?(site_key(home_url)) && read_for[site_key(home_url)] != id
         stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
         next
       end
-      read_for[home_url] = id if home_url
-      read_company(id, website, sec_cik, deep, stats)
+      read_for[site_key(home_url)] = id if home_url
+      # Its searched site couldn't be asked (Brave busy or capped), or a site it names is held by another request tonight:
+      # the request stays waiting for the next run.
+      next if read_company(id, website, sec_cik, deep, stats, read_for:).in?(%i[retry defer])
+
       @directory.mark_enriched(id, requested_at)
       stats["companies"] += 1
     end
@@ -196,8 +199,11 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   end
 
   # One company's request: its SEC record, its home page and own pages, and on a click the deeper read.
-  def read_company(id, website, sec_cik, deep, stats)
+  def thin_home?(home) = home.nil? || !home.crawl_ok? || home.content_text.blank? || body_text(home).length < THIN_PAGE
+
+  def read_company(id, website, sec_cik, deep, stats, search: true, read_for: {})
     before = stats["pages"]
+    home = nil
     # Part 3: a public company's SEC record (EDGAR), the primary source for
     # its legal name, listing and headquarters address (Data Quality).
     if sec_cik.present? && (edgar = page(format(EDGAR, sec_cik.to_i)))
@@ -231,7 +237,13 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
     # A click on a company that still lacks a field (#758): its own pages are read again for it, even
     # unchanged ones, since an earlier read may have left it out (a model miss, a rule since changed).
-    stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if @directory.profile_gaps(id).any?
+    gaps = @directory.profile_gaps(id).any?
+    stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if gaps
+    # Still short of a field and its own site says little (a one-page parent's site, a site that won't load, #758 parts 3 and 4):
+    # the other sites it names for itself are read, else its website is searched for (the nightly search's own daily limit).
+    if gaps && thin_home?(home) && (waiting = follow_other_sites(id, home, stats, search:, read_for:))
+      return waiting
+    end
 
     stats["deep"] = stats.fetch("deep", 0) + 1
     room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
@@ -263,22 +275,31 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       @directory.organization(domain: source.domain)
     return [] unless company
     text = visible_text(source)
-    return [] if text.blank?
-
-    run&.update!(prompt_version: PROMPT_VERSION)
-    found = llm.structured(role: :extract, schema:, schema_name: "company_pages", crawl_run: run, reasoning_effort: "low",
-      messages: [ { role: "system", content: INSTRUCTIONS }, { role: "user", content: prompt(company.name, text) } ]).data
-    # A new company gets any role; a published one only its own published roles, as sightings, so a re-read
-    # never looks like a dropped role (Copilot) and never proposes a new one.
-    roles = company.verification_status == "pending" ? nil : @directory.role_keys(company.id)
-    claims = candidates(company.name, found, text, url: source.url, roles:)
-    # One description per company per read (DQ, 31 Oct): only from the page
-    # that says what the company is (its About page, else its home page).
-    claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless description_page?(source, company)
+    # A page with no text at all (an image link only) has no model call, but its link can still name the company's other site.
+    claims = text.blank? ? [] : model_claims(company, source, text, run)
+    website_claim = other_site_claim(company, source)
+    claims << website_claim if website_claim
     # A quote found only in the page's data (a thin JavaScript page, #802) says so, for DQ's review.
     body = body_text(source) if claims.any?
     claims.each { |claim| claim[:notes] = PAGE_DATA_NOTE if claim[:quote].present? && !body.include?(claim[:quote].squish) }
     claims
+  end
+
+  # A link quote (a thin page naming the company's other site) is the href attribute as written on the page: it
+  # isn't visible text, so it is checked against the stored page itself, and the verifier is shown the markup around it.
+  LINK_QUOTE = /\Ahref\s*=/i
+
+  def quote_in_source?(source, quote)
+    return source.content_text.to_s.include?(quote.to_s) if quote.to_s.match?(LINK_QUOTE)
+
+    super
+  end
+
+  def verification_context(source, quote)
+    return super unless quote.to_s.match?(LINK_QUOTE)
+
+    html = source.content_text.to_s
+    html[[ (html.index(quote.to_s) || 0) - 300, 0 ].max, 900 + quote.to_s.length]
   end
 
   # A claim a person rejected isn't proposed again by a later read of the same page (a re-read after a click, DQ and PM, #758):
@@ -289,6 +310,21 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
   def waiting_claim(attrs, earlier_claims)
     earlier_claims.find { |claim| claim.kind == attrs[:kind].to_s && claim.payload.to_h == attrs[:payload].to_h }
+  end
+
+  # What the model reads off the page, kept to what its quotes show.
+  def model_claims(company, source, text, run)
+    run&.update!(prompt_version: PROMPT_VERSION)
+    found = llm.structured(role: :extract, schema:, schema_name: "company_pages", crawl_run: run, reasoning_effort: "low",
+      messages: [ { role: "system", content: INSTRUCTIONS }, { role: "user", content: prompt(company.name, text) } ]).data
+    # A new company gets any role; a published one only its own published roles, as sightings, so a re-read
+    # never looks like a dropped role (Copilot) and never proposes a new one.
+    roles = company.verification_status == "pending" ? nil : @directory.role_keys(company.id)
+    claims = candidates(company.name, found, text, url: source.url, roles:)
+    # One description per company per read (DQ, 31 Oct): only from the page
+    # that says what the company is (its About page, else its home page).
+    claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless description_page?(source, company)
+    claims
   end
 
   PAGE_DATA_NOTE = "Quote from page data (meta, structured or embedded data), not the page's visible text".freeze
@@ -309,13 +345,14 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       # A company with no domain has no unattributed pages on it: blank would match every page that has none.
       pages = pages.where(enrich_organization_id: company_id).or(pages.where(enrich_organization_id: nil, domain:)) if domain.present?
       pages = pages.where(enrich_organization_id: company_id) if domain.blank?
-      # One page at a time (memory): its address, and whether it is an error page served as if it were there.
-      pages = pages.select(:id, :url, :title, :content_text, :crawl_status).find_each(batch_size: 1).map { |page| [ page.id, page.url, error_page?(page) ] }
+      # One page at a time (memory): its address, and whether it can't state what the company is.
+      pages = pages.select(:id, :url, :title, :content_text, :crawl_status).find_each(batch_size: 1).map { |page| [ page.id, page.url, error_page?(page) || thin_home?(page) ] }
       return if pages.size <= 1
 
-      # A guessed address that serves "Page not found" with a success code (#758) never states what the company is.
-      real = pages.reject(&:last)
-      pages = real if real.any?
+      # An error page served as if it were there (#758), or a thin shell (a JavaScript menu, a landing page), can't
+      # state what the company is: a page that can, such as a followed site's home page, wins over it.
+      readable = pages.reject(&:last)
+      pages = readable if readable.any?
       pages = pages.map { |id, url, _| [ id, url ] }
       path = ->(url) { URI(url).path.to_s rescue "" }
       (pages.find { |_, url| path.(url).match?(ABOUT_PAGE) } || pages.find { |_, url| path.(url).delete("/").empty? } || pages.min_by(&:first)).first
@@ -431,6 +468,91 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
       ids.size
     end
+
+    # Other sites the company's thin home page links to, whose name carries its own (moltexenergyltd.com names moltexenergy.com):
+    # [[home page address, the link's href attribute exactly as written on the page]]. Never a social, news or
+    # reference site, and at most OTHER_SITES.
+    OTHER_SITES = 2
+    HREF = /<a\b[^>]*?\s(href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))/i
+    def other_site_links(name, home)
+      return [] unless home&.crawl_ok? && home.content_text.present?
+
+      token = name.to_s.downcase.gsub(/[^a-z0-9 ]/, " ").split.first.to_s
+      return [] if token.length < 4
+
+      base = home.final_url.presence || home.url
+      own = registrable(URI(base).host)
+      home.content_text.scan(HREF).filter_map do |raw, double, single, bare|
+        uri = (URI.join(base, CGI.unescapeHTML(double || single || bare)) rescue next)
+        host = uri.host.to_s.downcase
+        next unless uri.scheme == "https" && host.present? && registrable(host) != own && !host.match?(DataQuality::Plugins::LeadFinder::NOT_OWN)
+        next unless registrable(host).split(".").first.include?(token)
+
+        [ "https://#{host}/", raw ]
+      end.uniq(&:first).first(OTHER_SITES)
+    end
+
+    # The company's saved home page, thin, names another site carrying its name: that site is proposed as its website
+    # (the owner decides; never applied on its own), the link as written on the page being the quote.
+    def other_site_claim(company, source)
+      saved = @directory.organization_website(company.id).to_s
+      return unless saved.present? && thin_home?(source) && source.crawl_ok?
+
+      uri = (URI(source.url) rescue nil)
+      return unless uri && [ "", "/" ].include?(uri.path.to_s) && uri.host.to_s.downcase.delete_prefix("www.") == (URI(saved).host.to_s.downcase.delete_prefix("www.") rescue nil)
+
+      url, quote = other_site_links(company.name, source).first
+      { kind: "organization", payload: { "name" => company.name, "website" => url.chomp("/") }, quote: } if url
+    end
+
+    # A host's registrable domain: its last two labels, three under a country's second level (co.uk).
+    def registrable(host)
+      labels = host.to_s.downcase.delete_prefix("www.").split(".")
+      keep = labels.size > 2 && labels[-1].length == 2 && %w[co com gov ac org net edu].include?(labels[-2]) ? 3 : 2
+      labels.last(keep).join(".")
+    end
+
+    # Returns :retry when the search couldn't be asked, :defer when a site its page names is held by another request
+    # tonight (#534): either way the request stays waiting for the next run. A searched site another request holds is
+    # only proposed as its website (its search is done and rests a week); it is read once approved.
+    def follow_other_sites(id, home, stats, search:, read_for:)
+      name = @directory.organization(id:)&.name
+      return if name.blank?
+
+      held = lambda do |url|
+        next false unless read_for.key?(site_key(url)) && read_for[site_key(url)] != id
+
+        stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
+        true
+      end
+      links = other_site_links(name, home)
+      deferred = false
+      links.each do |url, _|
+        next deferred = true if held.(url)
+
+        read_for[site_key(url)] = id
+        read_site(id, url, stats)
+        stats["other_sites"] = stats.fetch("other_sites", 0) + 1
+      end
+      return :defer if deferred
+      # A search once a week at most for a company (the finder's own rest), and never when its page named another site.
+      return if links.any? || !search || @site_finder.searched_recently?(id)
+
+      found = @site_finder.find_site(id, name)
+      if found.outcome == :retry
+        stats["site_retries"] = stats.fetch("site_retries", 0) + 1
+        return :retry
+      end
+      return unless found.outcome == :proposed && found.website && !held.(found.website)
+
+      read_for[site_key(found.website)] = id
+      read_site(id, found.website, stats)
+      stats["sites_searched"] = stats.fetch("sites_searched", 0) + 1
+      nil
+    end
+
+    # The key a site is held under: as Source stores its address, so a home page with or without its slash is one.
+    def site_key(url) = Source.bare_homepage(url.to_s.strip)
 
     SITEMAP_BYTES = 512.kilobytes
     GUESSED_PATHS = %w[/about /about-us /contact /contact-us /company].freeze
