@@ -118,7 +118,7 @@ module Directory
         .order(:id).pluck(:id, :website).select { |_, website| Organization.readable_website?(website) }.map(&:first).first(new_limit)
       # Two budgets (PM, 10 Nov): new companies never take the backlog's places.
       ids = fresh + (edgar.order(no_hq, no_description, :id).pluck(:id) + readable.map(&:first)).uniq.first(limit)
-      Organization.where(id: ids).update_all(enrich_requested_at: Time.current) if ids.any?
+      Organization.where(id: ids).update_all(enrich_requested_at: Time.current, enrich_requested_by: nil) if ids.any?
       { requested: ids.size, without_website: unreadable.map { |_, name, _| name }.sort.first(20) }
     end
 

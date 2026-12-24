@@ -31,6 +31,7 @@ class Api::DqEnrichTest < ActionDispatch::IntegrationTest
     assert_equal [ { "id" => @company.id, "name" => "Acme Fission", "ok" => true, "status" => "queued" } ], response.parsed_body["results"]
     assert @company.reload.enrich_requested_at
     assert @company.enrich_deep
+    assert_equal "dq", @company.enrich_requested_by, "its findings show in Today too"
   end
 
   test "a company that can't be read says why, and the others still go" do
