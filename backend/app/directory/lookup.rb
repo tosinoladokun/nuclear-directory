@@ -74,11 +74,11 @@ module Directory
     end
 
     # A click on Enrich for a company with no website and no SEC number (#1084): it has to look for the site first.
-    # [id, name, requested_at], oldest request first.
+    # [id, name, requested_at, deep], oldest request first.
     def enrich_site_queue(limit: 5)
       Organization.where("enrich_requested_at IS NOT NULL AND (enriched_at IS NULL OR enriched_at < enrich_requested_at)")
         .where("COALESCE(website, '') = '' AND sec_cik IS NULL").order(:enrich_requested_at).limit(limit)
-        .pluck(:id, :name, :enrich_requested_at)
+        .pluck(:id, :name, :enrich_requested_at, :enrich_deep)
     end
 
     # Gap fill (Tosin, 29 Oct): asks Enrich to read the own site of up to

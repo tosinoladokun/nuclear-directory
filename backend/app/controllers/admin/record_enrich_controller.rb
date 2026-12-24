@@ -69,13 +69,17 @@ class Admin::RecordEnrichController < Admin::BaseController
     # A "no longer listed" flag (review_origin dropped) is decided in Checks, with its reason.
     scope = Candidate.where(source: pages, status: %w[new matched needs_review]).where("candidates.payload->>'lead' IS DISTINCT FROM 'true'")
       .where("candidates.review_origin IS DISTINCT FROM 'dropped'")
+    # Its website claim from the search for its site (#1084): the finder's page was made for this company, whatever name it uses.
+    found_site = Candidate.where(source: Source.where(source_kind: "lead_finder", enrich_organization_id: company.id), kind: "organization",
+      status: %w[new matched needs_review]).where("candidates.payload->>'website' IS NOT NULL")
     scope = scope.where(created_at: company.enrich_requested_at..) if company.enrich_requested_at
+    found_site = found_site.where(created_at: company.enrich_requested_at..) if company.enrich_requested_at
     # Only findings about it: a shared page may still hold another company's.
     scope = scope.where(<<~SQL.squish, name: company.name)
       :name IN (candidates.payload->>'name', candidates.payload->'organization'->>'name',
         candidates.payload->'from_organization'->>'name', candidates.payload->'to_organization'->>'name')
     SQL
-    scope.order(:id).ids
+    (scope.ids + found_site.ids).uniq.sort
   end
 
   # Where the latest Enrich request is (#758), for the company's admin page: nil when never asked; else

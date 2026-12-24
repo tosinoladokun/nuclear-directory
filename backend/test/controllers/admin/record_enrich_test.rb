@@ -161,6 +161,22 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "p", text: /Nothing waiting/, count: 0
   end
 
+  test "the website claim from the search for its site is on the Enrich page and can be approved there (#1084)" do
+    @company.update_columns(website: nil, enrich_requested_at: 1.hour.ago)
+    page = Source.create!(url: "https://acmefission.example/#lead", source_kind: "lead_finder", title: "Acme Fission", crawl_status: "ok", enrich_organization_id: @company.id)
+    claim = Candidate.create!(source: page, kind: "organization", payload: { "name" => "ACME Fission Inc", "website" => "https://acmefission.example" },
+      quote: "ACME Fission Inc builds reactors.", status: "matched", subject_type: "Organization", subject_id: @company.id)
+    other = Source.create!(url: "https://other.example/#lead", source_kind: "lead_finder", title: "Other", crawl_status: "ok")
+    elsewhere = Candidate.create!(source: other, kind: "organization", payload: { "name" => "Other", "website" => "https://other.example" },
+      quote: "Other.", status: "matched", subject_type: "Organization", subject_id: @company.id)
+    assert_includes Admin::RecordEnrichController.finding_ids(@company), claim.id
+    assert_not_includes Admin::RecordEnrichController.finding_ids(@company), elsewhere.id, "a finder page made for another company"
+    get enrich_path
+    assert_select "#finding-#{claim.id}"
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: claim.id, decision: "reject")
+    assert_equal "Rejected.", flash[:notice], flash[:alert]
+  end
+
   test "the company's admin page says where its Enrich is: queued, reading, stopped, then its findings (#758)" do
     show = -> { get admin_record_path(type: "Organization", id: @company.id) }
     show.call

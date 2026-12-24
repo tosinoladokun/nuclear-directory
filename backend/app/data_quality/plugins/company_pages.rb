@@ -133,6 +133,10 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
   def crawl(_run)
     stats = { "companies" => 0, "pages" => 0 }
+    # A website read for one company tonight is not read again for another (#534, #1084):
+    # the later request waits for tomorrow, once the first one's findings are extracted.
+    read_for = {}
+    sites = {}
     # Once a day, whatever starts the run (a manual Enrich runs this too):
     # the night's quota is kept in its crawl run's stats.
     if @gap_fill.positive? && !gap_filled_today?
@@ -144,7 +148,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       # leads to Creates run alone); DQ checks every claim as usual.
       sites.each do |id, found|
         next unless found.outcome == :proposed && found.website
+        next if read_for.key?(found.website) && read_for[found.website] != id
 
+        read_for[found.website] = id
         read_site(id, found.website, stats)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
@@ -152,22 +158,28 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       stats["gap_fill"] = gap[:requested]
       stats["gaps_without_website"] = gap[:without_website] if gap[:without_website].any?
     end
-    # A click on a company with no website (#1084): its site is looked for now, as at night, and read in this run.
-    # A site found is proposed as its website claim for the owner to approve, with the page as its source.
-    @directory.enrich_site_queue(limit: SITE_CLICKS).each do |id, name, requested_at|
-      found = @site_finder.find_site(id, name)
+    # A click on a company with no website (#1084): its site is looked for now, as at night, and read in this run
+    # the way any click is (deep). A site found is proposed as its website claim for the owner to approve, with the page as its source.
+    @directory.enrich_site_queue(limit: SITE_CLICKS).each do |id, name, requested_at, deep|
+      # Already searched tonight by the nightly pass: its outcome is reused, not a second search.
+      found = sites[id] || @site_finder.find_site(id, name)
       # Today's search limit or a busy search: it stays waiting, and the next run asks again.
       next stats["site_retries"] = stats.fetch("site_retries", 0) + 1 if found.outcome == :retry
 
-      stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
       if found.outcome == :proposed && found.website
-        read_site(id, found.website, stats)
+        # Another company's request holds this site tonight: this one waits for tomorrow.
+        if read_for.key?(found.website) && read_for[found.website] != id
+          stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
+          next
+        end
+        read_for[found.website] = id
+        read_company(id, found.website, nil, deep, stats)
         stats["sites_read"] = stats.fetch("sites_read", 0) + 1
       end
+      stats["site_clicks"] = stats.fetch("site_clicks", 0) + 1
       @directory.mark_enriched(id, requested_at)
       stats["companies"] += 1
     end
-    read_for = {}
     @directory.enrich_queue(limit: @gap_fill + NEW_PER_NIGHT + 5).each do |id, _name, website, requested_at, sec_cik, deep|
       # A website another queued company shares was read for it tonight: this
       # request waits for tomorrow, once that one's findings are extracted (#534).
@@ -176,40 +188,45 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         next
       end
       read_for[home_url] = id if home_url
-      # Part 3: a public company's SEC record (EDGAR), the primary source for
-      # its legal name, listing and headquarters address (Data Quality).
-      if sec_cik.present? && (edgar = page(format(EDGAR, sec_cik.to_i)))
-        DataQuality::Snapshot.take(edgar, fetcher: @fetcher)
-        # Read before this version of its claims (website, 2 Nov): extracted again.
-        edgar.update!(extracted_sha256: nil) if edgar.extracted_sha256.present? && edgar.extracted_rows_sha256 != rows_sha256(edgar)
-        stats["pages"] += 1
-      end
-      # A home page that couldn't be read is answered as read (the Enrich page
-      # shows why, from the page's own status), and a new request reads again.
-      # A malformed website (EDGAR-only companies may have one) is skipped, never stops the run.
-      if @directory.readable_website?(website) && (home = page(website, for_id: id))
-        DataQuality::Snapshot.take(home, fetcher: @fetcher)
-        read_again_if_new_version(home)
-        stats["pages"] += 1
-        links = own_links(home, deep:)
-        # A home page that links little (a JavaScript menu): its sitemap names the About and Company pages (#802).
-        links = (links + sitemap_links(home)).uniq if links.size < 2
-        links.first(deep ? DEEP_PAGES : PAGES).each do |url|
-          own = page(url, for_id: id) or next
-          DataQuality::Snapshot.take(own, fetcher: @fetcher)
-          read_again_if_new_version(own)
-          stats["pages"] += 1
-        end
-      end
-      if deep
-        stats["deep"] = stats.fetch("deep", 0) + 1
-        room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
-        stats["deep_sources"] = stats.fetch("deep_sources", 0) + reread_sources_naming(id, limit: [ room, DEEP_SOURCES ].min)
-      end
+      read_company(id, website, sec_cik, deep, stats)
       @directory.mark_enriched(id, requested_at)
       stats["companies"] += 1
     end
     stats
+  end
+
+  # One company's request: its SEC record, its home page and own pages, and on a click the deeper read.
+  def read_company(id, website, sec_cik, deep, stats)
+    # Part 3: a public company's SEC record (EDGAR), the primary source for
+    # its legal name, listing and headquarters address (Data Quality).
+    if sec_cik.present? && (edgar = page(format(EDGAR, sec_cik.to_i)))
+      DataQuality::Snapshot.take(edgar, fetcher: @fetcher)
+      # Read before this version of its claims (website, 2 Nov): extracted again.
+      edgar.update!(extracted_sha256: nil) if edgar.extracted_sha256.present? && edgar.extracted_rows_sha256 != rows_sha256(edgar)
+      stats["pages"] += 1
+    end
+    # A home page that couldn't be read is answered as read (the Enrich page
+    # shows why, from the page's own status), and a new request reads again.
+    # A malformed website (EDGAR-only companies may have one) is skipped, never stops the run.
+    if @directory.readable_website?(website) && (home = page(website, for_id: id))
+      DataQuality::Snapshot.take(home, fetcher: @fetcher)
+      read_again_if_new_version(home)
+      stats["pages"] += 1
+      links = own_links(home, deep:)
+      # A home page that links little (a JavaScript menu): its sitemap names the About and Company pages (#802).
+      links = (links + sitemap_links(home)).uniq if links.size < 2
+      links.first(deep ? DEEP_PAGES : PAGES).each do |url|
+        own = page(url, for_id: id) or next
+        DataQuality::Snapshot.take(own, fetcher: @fetcher)
+        read_again_if_new_version(own)
+        stats["pages"] += 1
+      end
+    end
+    return unless deep
+
+    stats["deep"] = stats.fetch("deep", 0) + 1
+    room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
+    stats["deep_sources"] = stats.fetch("deep_sources", 0) + reread_sources_naming(id, limit: [ room, DEEP_SOURCES ].min)
   end
 
   # An SEC record with what extract proposes from it: a new version reads it again.

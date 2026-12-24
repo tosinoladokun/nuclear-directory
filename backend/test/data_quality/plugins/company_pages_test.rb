@@ -644,6 +644,25 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_nil waits.reload.enriched_at, "still waiting"
   end
 
+  test "a clicked company's site is read deep, shared with no other request, and not searched twice in one run (#1084, Copilot)" do
+    twin_a = Organization.create!(name: "Acme Fission Four", verification_status: "pending", enrich_requested_at: Time.current, enrich_deep: true)
+    twin_b = Organization.create!(name: "Acme Fission Five", verification_status: "pending", enrich_requested_at: Time.current + 1.second)
+    outcome = ->(org) { DataQuality::Plugins::LeadFinder::Outcome.new(outcome: :proposed, candidate_id: nil, organization_id: org.id, name: org.name, website: HOME, reason: nil, found: {}) }
+    searches = []
+    finder = Object.new.tap do |f|
+      f.define_singleton_method(:find_site) { |id, name| searches << id; outcome.call(Organization.find(id)) }
+      f.define_singleton_method(:find_sites) { { twin_a.id => outcome.call(twin_a) } }
+    end
+    # The nightly pass searched twin_a; the click reuses that outcome. twin_b resolves to the same site and waits.
+    stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 1, site_finder: finder, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+    assert_equal [ twin_b.id ], searches, "twin_a was not searched a second time"
+    assert_equal 1, stats["deep"], "a click's deep read"
+    assert_equal 1, stats["deferred_shared_website"]
+    assert_equal twin_a.id, Source.find_by!(url: HOME_KEY).enrich_organization_id, "the first company keeps its page"
+    assert twin_a.reload.enriched_at
+    assert_nil twin_b.reload.enriched_at, "the later request stays unanswered"
+  end
+
   test "a pending company's site found tonight is read tonight, so its category is proposed before anyone approves the site (PM, 19 Nov)" do
     pending = Organization.create!(name: "Acme Fission Two")
     outcome = DataQuality::Plugins::LeadFinder::Outcome.new(outcome: :proposed, candidate_id: nil, organization_id: nil, name: "Acme Fission Two",
