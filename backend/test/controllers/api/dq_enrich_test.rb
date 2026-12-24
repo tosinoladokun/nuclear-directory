@@ -59,7 +59,10 @@ class Api::DqEnrichTest < ActionDispatch::IntegrationTest
   test "ids must be a list of numbers" do
     post api_dq_enrich_path, params: { ids: [] }, as: :json, headers: AUTH
     assert_response :unprocessable_content
-    post api_dq_enrich_path, params: { ids: [ "x" ] }, as: :json, headers: AUTH
-    assert_response :unprocessable_content
+    [ [ "x" ], @company.id, @company.id.to_s, [ "0#{@company.id}" ], [ "012" ], [ 1.5 ], [ nil ], [ true ] ].each do |ids|
+      assert_no_enqueued_jobs { post api_dq_enrich_path, params: { ids: }, as: :json, headers: AUTH }
+      assert_response :unprocessable_content, ids.inspect
+    end
+    assert_nil @company.reload.enrich_requested_at
   end
 end

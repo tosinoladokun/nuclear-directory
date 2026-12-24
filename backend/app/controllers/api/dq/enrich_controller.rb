@@ -10,8 +10,10 @@ class Api::Dq::EnrichController < ActionController::API
   MAX_IDS = 5
 
   def create
-    ids = Array(params[:ids]).map { |id| Integer(id.to_s, exception: false) }
-    return render(json: { error: "send ids as a list of company numbers" }, status: :unprocessable_content) if ids.empty? || ids.any?(&:nil?)
+    # A list of whole numbers only: a lone number, "014" (octal to Ruby) or "1.5" is refused, never read as another company.
+    raw = params[:ids]
+    ids = raw.map { |id| id.is_a?(Integer) || id.to_s.match?(/\A[1-9]\d*\z/) ? id.to_i : nil } if raw.is_a?(Array)
+    return render(json: { error: "send ids as a list of company numbers" }, status: :unprocessable_content) if ids.blank? || ids.any?(&:nil?)
 
     ids = ids.uniq
     return render(json: { error: "send at most #{MAX_IDS} companies at once" }, status: :unprocessable_content) if ids.size > MAX_IDS
