@@ -139,6 +139,12 @@ module Directory
     def enrich_deep_column = deep_column? ? :enrich_deep : Arel.sql("false")
 
     # A company's name and aliases, for finding it in stored sources (#758).
+    # What a company still lacks that its own pages could state (#758): "description", "hq_city".
+    def profile_gaps(id)
+      org = Organization.find_by(id:) or return []
+      { "description" => org.description, "hq_city" => org.hq_city }.select { |_, value| value.blank? }.keys
+    end
+
     def organization_names(id)
       [ Organization.where(id:).pick(:name), *OrganizationAlias.where(organization_id: id).pluck(:alias) ].compact.uniq
     end
