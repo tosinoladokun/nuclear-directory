@@ -66,9 +66,9 @@
       <% if @extract&.running? %>
         <p class="type-small text-ink-muted m-0">Still working out what its other pages state; more may appear here.</p>
       <% elsif @extract&.failed? %>
-        <p class="type-small m-0">Working out what its pages state stopped with an error, so some may be missing. Read its pages again to retry.</p>
+        <p class="type-small m-0">Working out what its pages state stopped with an error, so some findings may be missing. Read its pages again to retry.</p>
       <% elsif @progress == :stopped %>
-        <p class="type-small m-0">Reading its pages stopped with an error, so some may be missing. Read its pages again to retry.</p>
+        <p class="type-small m-0">Reading its pages stopped with an error, so some findings may be missing. Read its pages again to retry.</p>
       <% end %>
       <% @items.each do |item| %>
         <% joy_accepts = item.ai_recommendation == "recommend_publish" && item.status != "needs_review" %>
@@ -100,10 +100,10 @@
   <% elsif @extract&.failed? %>
     <p class="type-body">Its pages were read, but working out what they state stopped with an error. Read its pages again to retry.</p>
   <% elsif @progress == :stopped %>
-    <p class="type-body">Reading its pages stopped with an error, so some may be missing. Read its pages again to retry.</p>
+    <p class="type-body">Reading its pages stopped with an error, so some findings may be missing. Read its pages again to retry.</p>
   <% elsif @progress == :done %>
     <% unread = [ @home, @sec ].compact.any? { |page| !page.crawl_ok? || page.status_reason.present? } %>
     <p class="type-body-strong m-0">Found nothing new.</p>
-    <p class="type-body text-ink-muted"><%= unread ? "Some of its pages couldn't be read, so this may be incomplete." : "Anything its pages state is decided already, or isn't a fact we keep." %></p>
+    <p class="type-body text-ink-muted"><%= unread ? "Some of its pages couldn't be read, so there may be more to find." : "Anything its pages state is decided already, or isn't a fact we keep." %></p>
   <% end %>
 </div>

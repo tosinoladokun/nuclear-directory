@@ -224,7 +224,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     Source.create!(url: @company.website, source_kind: "company_pages", crawl_status: "blocked", http_status: 403)
     get enrich_path
     assert_select "p", /Found nothing new/
-    assert_select "p", "Some of its pages couldn't be read, so this may be incomplete."
+    assert_select "p", "Some of its pages couldn't be read, so there may be more to find."
 
     @company.update_columns(enrich_requested_at: nil, enriched_at: nil)
     get enrich_path
