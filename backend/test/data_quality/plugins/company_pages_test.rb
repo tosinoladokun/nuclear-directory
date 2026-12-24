@@ -593,7 +593,8 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     other = Organization.create!(name: "Other Co", verification_status: "verified", verified_by: "human:tosin")
     @company.update_columns(name: "Moltex Foo")
     stats = { "pages" => 0 }
-    plugin.send(:follow_other_sites, @company.id, page, stats, search: false, read_for: { "https://www.moltexfoo.com/" => other.id })
+    # The map is keyed as Source stores addresses (no trailing slash), so the link's slash doesn't hide the holder.
+    assert_equal :defer, plugin.send(:follow_other_sites, @company.id, page, stats, search: false, read_for: { "https://www.moltexfoo.com" => other.id })
     assert_empty read
     assert_equal 1, stats["deferred_shared_website"]
     plugin.send(:follow_other_sites, @company.id, page, stats, search: false, read_for: {})
@@ -632,6 +633,44 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_not plugin.send(:description_page?, missing, @company)
     assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, nil)
     assert_not_equal stray.id, plugin.send(:description_page_id, @company.id, "")
+  end
+
+  test "a link on an image-only home page still proposes the other site, with no model call; data-href is not href; a slash or none is one site (#758, Copilot)" do
+    page = Source.create!(url: "https://moltexfooltd.com", source_kind: "company_pages", crawl_status: "ok", content_sha256: "i", enrich_organization_id: @company.id,
+      content_text: %(<html><body><a href="https://www.moltexfoo.com/"><img src="logo.png"></a></body></html>))
+    @company.update_columns(name: "Moltex Foo", website: "https://moltexfooltd.com/", domain: "moltexfooltd.com")
+    boom = Object.new
+    boom.define_singleton_method(:structured) { |**| raise "no model call for a page with no text" }
+    claims = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: boom).extract(page, nil)
+    assert_equal [ "https://www.moltexfoo.com" ], claims.map { |claim| claim[:payload]["website"] }
+
+    tricky = Source.new(url: "https://moltexfooltd.com", crawl_status: "ok", final_url: "https://moltexfooltd.com",
+      content_text: %(<a data-href="https://www.moltexfoo.com/" href="https://partner.example/">x</a>))
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    assert_empty plugin.send(:other_site_links, "Moltex Foo", tricky), "the real href is partner.example"
+    assert_equal plugin.send(:site_key, "https://www.moltexfoo.com/"), plugin.send(:site_key, "https://www.moltexfoo.com")
+  end
+
+  test "a site another request holds waits for the next run; a searched one is proposed, not read (#758, Copilot)" do
+    page = Source.create!(url: "https://moltexfooltd.com", source_kind: "company_pages", crawl_status: "ok", content_sha256: "h",
+      content_text: %(<html><body><a href="https://www.moltexfoo.com/">Moltex</a></body></html>))
+    other = Organization.create!(name: "Other Co", verification_status: "verified", verified_by: "human:tosin")
+    @company.update_columns(name: "Moltex Foo")
+    read = []
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: FakeLLM.new({}))
+    plugin.define_singleton_method(:read_site) { |id, url, _stats| read << [ id, url ] }
+    held = { "https://www.moltexfoo.com" => other.id }
+    assert_equal :defer, plugin.send(:follow_other_sites, @company.id, page, { "pages" => 0 }, search: false, read_for: held)
+    assert_empty read
+
+    bare = Source.create!(url: "https://nolinks.example", source_kind: "company_pages", crawl_status: "ok", content_text: "<html><body>Hi</body></html>", content_sha256: "n")
+    finder = Class.new do
+      define_method(:searched_recently?) { |_id| false }
+      define_method(:find_site) { |_id, _name| Struct.new(:outcome, :website).new(:proposed, "https://www.moltexfoo.com/") }
+    end.new
+    plugin.instance_variable_set(:@site_finder, finder)
+    assert_nil plugin.send(:follow_other_sites, @company.id, bare, { "pages" => 0 }, search: true, read_for: held), "proposed by the finder; not read tonight, and no second search"
+    assert_empty read
   end
 
   test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
