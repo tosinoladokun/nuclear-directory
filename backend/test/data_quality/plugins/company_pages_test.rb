@@ -35,7 +35,7 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
 
     @company.update_columns(enrich_requested_at: Time.current)
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
-    assert_equal({ "companies" => 1, "pages" => 2 }, stats)
+    assert_equal({ "companies" => 1, "pages" => 2, "by_company" => { @company.id => 2 } }, stats)
     assert_equal %w[company_pages company_pages], Source.where(url: [ HOME, ABOUT ]).pluck(:source_kind)
     assert_not_requested :get, "https://other.com/about"
     assert @company.reload.enriched_at
@@ -48,7 +48,7 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     @company.update_columns(enrich_requested_at: Time.current)
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
 
-    assert_equal({ "companies" => 1, "pages" => 2 }, stats)
+    assert_equal({ "companies" => 1, "pages" => 2, "by_company" => { @company.id => 2 } }, stats)
     home = Source.find_by!(url: HOME_KEY)
     assert_equal "ok", home.crawl_status
     assert_includes home.content_text, "<p>Founded in 2019.</p>"
@@ -544,6 +544,28 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     stats = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
     %w[about about-us contact contact-us company].each { |path| assert_requested :get, "https://www.acmefission.com/#{path}" }
     assert_equal 6, stats["pages"]
+
+  test "a click on a company with a gap reads its own pages again though unchanged; one with none keeps them (#758)" do
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    plugin = -> { DataQuality::Plugins::CompanyPages.new(gap_fill: 0, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })) }
+    plugin.call.crawl(nil)
+    pages = Source.where(url: [ HOME_KEY, ABOUT ])
+    # Extracted as it is now (a thin page's rows hash is its own, so a new version isn't read again by itself).
+    pages.each { |page| page.update!(extracted_sha256: "x", extracted_rows_sha256: plugin.call.rows_sha256(page)) }
+
+    # No gap: the pages stay extracted.
+    @company.update_columns(description: "Designs reactors.", hq_city: "Austin, TX", enrich_requested_at: Time.current, enrich_deep: true)
+    stats = plugin.call.crawl(nil)
+    assert_nil stats["gap_rereads"]
+    assert_equal [ "x" ], pages.pluck(:extracted_sha256).uniq
+
+    # A gap: both pages are marked to be read again, with both hashes.
+    @company.update_columns(hq_city: nil, enrich_requested_at: Time.current, enrich_deep: true)
+    stats = plugin.call.crawl(nil)
+    assert_equal 2, stats["gap_rereads"]
+    assert_equal [ nil ], pages.reload.pluck(:extracted_sha256).uniq
+    assert_equal [ nil ], pages.pluck(:extracted_rows_sha256).uniq
+    assert_equal({ @company.id => stats["by_company"][@company.id] }, stats["by_company"])
   end
 
   test "a click on Enrich reads deeper: up to #{DataQuality::Plugins::CompanyPages::DEEP_PAGES} own pages, news and partners first, and stored sources naming it again (#758)" do

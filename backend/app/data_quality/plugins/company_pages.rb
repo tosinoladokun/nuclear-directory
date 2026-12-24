@@ -197,6 +197,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
   # One company's request: its SEC record, its home page and own pages, and on a click the deeper read.
   def read_company(id, website, sec_cik, deep, stats)
+    before = stats["pages"]
     # Part 3: a public company's SEC record (EDGAR), the primary source for
     # its legal name, listing and headquarters address (Data Quality).
     if sec_cik.present? && (edgar = page(format(EDGAR, sec_cik.to_i)))
@@ -224,7 +225,13 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         stats["pages"] += 1
       end
     end
+    # How many pages were read for this company, for Data Quality's report.
+    (stats["by_company"] ||= {})[id] = stats["pages"] - before
     return unless deep
+
+    # A click on a company that still lacks a field (#758): its own pages are read again for it, even
+    # unchanged ones, since an earlier read may have left it out (a model miss, a rule since changed).
+    stats["gap_rereads"] = stats.fetch("gap_rereads", 0) + reread_own_pages(id) if @directory.profile_gaps(id).any?
 
     stats["deep"] = stats.fetch("deep", 0) + 1
     room = DEEP_SOURCES_PER_DAY - deep_sources_today - stats.fetch("deep_sources", 0)
@@ -357,6 +364,17 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # Stored sources of the kinds that hold deals, partners, funding and
     # plants which name the company: their next extraction reads them again
     # (each in its own plug-in's way, with its own checks). Returns how many.
+    # A company's own site pages (read for it, or on its domain and read for no one), marked to be extracted again.
+    def reread_own_pages(id)
+      domain = @directory.organization(id:)&.domain.presence
+      pages = Source.where(source_kind:, enrich_organization_id: id)
+      pages = pages.or(Source.where(source_kind:, enrich_organization_id: nil, domain: [ domain, "www.#{domain}" ])) if domain
+      ids = pages.where.not(extracted_sha256: nil).where.not("sources.url LIKE ?", "https://data.sec.gov/%").order(fetched_at: :desc).limit(DEEP_PAGES + 1).ids
+      # Both hashes, so Extract's unchanged-rows shortcut can't skip it.
+      Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
+      ids.size
+    end
+
     def reread_sources_naming(id, limit: DEEP_SOURCES)
       names = @directory.organization_names(id)
       # Short all-capital aliases (TVA) count too, in capitals only, as the wire reads them (Copilot).
