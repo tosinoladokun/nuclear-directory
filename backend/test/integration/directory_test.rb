@@ -20,6 +20,29 @@ class DirectoryTest < ActionDispatch::IntegrationTest
     assert_select "link[rel=preload][as=font]", 0
   end
 
+  test "the Fuel list shows its tags under the heading, in the order the fuel moves, each opening its own list" do
+    fuel = role("fuel")
+    %w[isotopes fabrication enrichment conversion mining].each do |key|
+      cite!(company("#{key.capitalize} Company", roles: [ key == "isotopes" ? role(key) : role(key, parent: fuel) ]))
+    end
+    get companies_path(category: "fuel")
+    assert_equal %w[Mining Conversion Enrichment Fabrication Isotopes], css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag.text.strip }
+    assert_equal %w[uranium conversion enrichment fuel-fabrication isotopes].map { |key| companies_path(tag: key) }, css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag["href"] }
+
+    get companies_path(tag: "enrichment")
+    assert_select ".nd-line__name", text: "Enrichment Company"
+    assert_select ".nd-line__name", text: "Mining Company", count: 0
+  end
+
+  test "a fuel tag with no company is left out, and other lists show no tags" do
+    cite!(company("Only Miner", roles: [ role("mining", parent: role("fuel")) ]))
+    get companies_path(category: "fuel")
+    assert_equal [ "Mining" ], css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag.text.strip }
+
+    get companies_path(category: "reactor-developers")
+    assert_select ".nd-pagehead__tags", 0
+  end
+
   test "a list opens Most connected, with A to Z as an option, and its canonical URL stays the bare page" do
     get companies_path(category: "reactor-developers")
     assert_select "select[name=sort] option[selected][value=connections]"

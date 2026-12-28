@@ -6,7 +6,7 @@
 # " | Nuclear Directory" it stays within 60.
 #
 #   Tag.find("fusion").organization_ids # => a subquery of company ids
-Tag = Data.define(:key, :name, :title, :about, :technology_key, :role_key) do
+Tag = Data.define(:key, :name, :title, :about, :technology_key, :role_key, :short) do
   def self.all = self::ALL
   def self.find(key) = self::ALL.find { |tag| tag.key == key.to_s }
 
@@ -15,11 +15,25 @@ Tag = Data.define(:key, :name, :title, :about, :technology_key, :role_key) do
   def self.for_role(key) = self::ALL.find { |tag| tag.role_key == key.to_s }
   def self.for_technology(key) = self::ALL.find { |tag| tag.technology_key == key.to_s }
 
-  def initialize(key:, name:, title:, about:, technology_key: nil, role_key: nil)
+  # The tags under a category's name on its list (Fuel and materials: Mining, Conversion, Enrichment, Fabrication,
+  # Isotopes): every tag about one of the category's roles or their children, in the order of all, leaving out a tag
+  # with no company. A tag added to all shows here by itself.
+  def self.for_category(category)
+    return [] unless category&.shows_tags
+
+    roles = Role.where(key: category.role_keys)
+    keys = roles.or(Role.where(parent_id: roles.select(:id))).pluck(:key)
+    all.select { |tag| keys.include?(tag.role_key) && Organization.where(id: tag.organization_ids).exists? }
+  end
+
+  def initialize(key:, name:, title:, about:, technology_key: nil, role_key: nil, short: nil)
     super
   end
 
   def to_param = key
+
+  # The label on its category's list, where the category already says "fuel".
+  def short_name = short || name
 
   def description(count)
     "#{count.to_i > 1 ? "#{count} #{about}" : about.upcase_first}."
@@ -43,16 +57,14 @@ Tag = Data.define(:key, :name, :title, :about, :technology_key, :role_key) do
 end
 
 class Tag
+  # Fuel's tags are in the order the fuel moves: mined, converted, enriched, fabricated.
   ALL = [
     new(key: "fusion", name: "Fusion", technology_key: "fusion",
       title: "Fusion energy companies in the US",
       about: "fusion energy companies in the US"),
-    new(key: "uranium", name: "Uranium", role_key: "mining",
+    new(key: "uranium", name: "Uranium mining", short: "Mining", role_key: "mining",
       title: "Uranium mining and milling in the US",
       about: "companies mining and milling uranium in the US"),
-    new(key: "isotopes", name: "Isotopes", role_key: "isotopes",
-      title: "Isotope producers in the US",
-      about: "companies producing medical and industrial isotopes in the US"),
     # #606: every role and technology finer than a category that a company page shows. A tag with no company yet
     # is neither linked nor in the sitemap.
     new(key: "smr", name: "Small modular reactors", technology_key: "smr",
@@ -61,15 +73,18 @@ class Tag
     new(key: "fission", name: "Fission", technology_key: "fission",
       title: "Fission energy companies in the US",
       about: "fission energy companies in the US"),
-    new(key: "enrichment", name: "Enrichment", role_key: "enrichment",
-      title: "Uranium enrichment companies in the US",
-      about: "uranium enrichment companies in the US"),
     new(key: "conversion", name: "Conversion", role_key: "conversion",
       title: "Uranium conversion companies in the US",
       about: "uranium conversion companies in the US"),
-    new(key: "fuel-fabrication", name: "Fuel fabrication", role_key: "fabrication",
+    new(key: "enrichment", name: "Enrichment", role_key: "enrichment",
+      title: "Uranium enrichment companies in the US",
+      about: "uranium enrichment companies in the US"),
+    new(key: "fuel-fabrication", name: "Fuel fabrication", short: "Fabrication", role_key: "fabrication",
       title: "Nuclear fuel fabrication companies",
       about: "nuclear fuel fabrication companies in the US"),
+    new(key: "isotopes", name: "Isotopes", role_key: "isotopes",
+      title: "Isotope producers in the US",
+      about: "companies producing medical and industrial isotopes in the US"),
     new(key: "national-labs", name: "National labs", role_key: "national_lab",
       title: "National laboratories in nuclear energy",
       about: "national laboratories in the US nuclear industry"),
