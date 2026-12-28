@@ -71,7 +71,8 @@ class CompanyCard
     @all = claims
     # A field claim's quote is checked a slice of pages at a time, so no page's text stays in memory (1 Dec).
     DataQuality::QuoteCheck.check_all(claims.select { |c| c.payload["field_of"].present? && c.status_matched? && c.ai_recommendation == "recommend_publish" })
-    ready, held = claims.partition { |c| c.payload["field_of"].blank? || DataQuality::FieldEvidence.ready?(c, company.id) }
+    # So does a description that doesn't say the company's nuclear work (Tosin, 27 Dec).
+    ready, held = claims.partition { |c| !DataQuality::NuclearWork.held?(c) && (c.payload["field_of"].blank? || DataQuality::FieldEvidence.ready?(c, company.id)) }
     @claims, @held = ready, held.size
   end
 
@@ -170,13 +171,22 @@ class CompanyCard
     def text_row(field)
       choices = field == "name" ? name_choices : claimed_choices(field)
       # Every record has a status, so it is a row only when a claim states one.
-      choices = [ Choice.new(key: "record", value: record_value(field), claims: []) ] if choices.empty? && record_value(field) && field != "status"
+      choices = [ Choice.new(key: "record", value: record_value(field), claims: []) ] if choices.empty? && record_value(field) && field != "status" && !held_value?(field)
       return if choices.empty? && !ALWAYS.include?(field)
 
       first = choices.first
       # A company needs its name, so the record's own stays picked; a doubted new name doesn't.
       doubted = first&.claim && doubt(first.claim) && !(field == "name" && normal(field, first.value) == normal(field, company.name))
       Row.new(field:, choices:, picked: (first.key if first && !doubted))
+    end
+
+    # The record's own description when it came from a claim that is held: not shown, and not published by a Create.
+    # A claim since turned down leaves its description on the record too.
+    def held_value?(field)
+      return false unless field == "description"
+
+      turned_down = Candidate.where(subject: company, kind: "organization", status: "rejected").where("candidates.payload->>'description' IS NOT NULL")
+      (@all + turned_down.to_a).any? { |c| DataQuality::NuclearWork.held?(c) && normal(field, c.payload[field]) == normal(field, record_value(field)) }
     end
 
     def claimed_choices(field)

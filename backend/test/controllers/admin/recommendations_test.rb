@@ -178,6 +178,7 @@ class Admin::RecommendationsTest < ActionDispatch::IntegrationTest
     Organization.find(a.reload.subject_id).verify!(by: "human:tosin")
     # It changes a value the person's record holds; a claim that only adds its source isn't held (PM, 24 Oct).
     a.update_columns(payload: a.payload.merge("description" => "A different description."))
+    says_nuclear_work(a)
     paste("#{a.id} approve: ok")
 
     get admin_recommendations_path
@@ -294,7 +295,7 @@ class Admin::RecommendationsTest < ActionDispatch::IntegrationTest
     decided = Organization.create!(name: "Decided Fission Co", verification_status: "verified", verified_by: "human:tosin")
     decided.aliases.create!(alias: "Decided Fission Co")
     held, kept = [ "Held Fission Co", "Decided Fission Co" ].map do |name|
-      Candidate.create!(source:, kind: "organization", payload: { "name" => name, "description" => "A new description." }, quote: "a quote", crawl_run: run)
+      says_nuclear_work Candidate.create!(source:, kind: "organization", payload: { "name" => name, "description" => "A new description." }, quote: "a quote", crawl_run: run)
     end
     plugin = DataQuality::Plugins::HoldDummy.new
     DataQuality::Pipeline.run("hold_dummy", plugin:, only: "match")

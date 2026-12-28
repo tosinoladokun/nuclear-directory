@@ -39,7 +39,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     "district of columbia" => "DC" }.freeze
   # The company's own pages worth reading, by their address or link text.
   LINK = /about|company|who-we-are|mission|technolog|products?|solutions|reactor|contact|overview|investors?|partners?|projects?/i
-  PROMPT_VERSION = "company_pages-8".freeze
+  PROMPT_VERSION = "company_pages-9".freeze
   EXCHANGES = %w[NASDAQ NYSE NYSE\ American TSX TSXV LSE ASX OTC].freeze
   # Part 2 (#479): links in the directory's own verbs.
   COMPANY_VERBS = %w[supplies invests_in funds offtake_with subsidiary_of].freeze
@@ -75,9 +75,11 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     industry directory. Fill a field only when the page states it plainly; otherwise leave it null or empty.
     Every value needs a quote: a sentence or phrase copied exactly from the page, and the value must appear in that quote.
     Fields:
-    - description: one neutral sentence of what the company as a whole is or does, copied from the page (no adjectives like leading or
-      world-class; leave it null if the page only has marketing language, a mission or vision statement, or describes one division,
-      subsidiary or product line rather than the company).
+    - description: one or two plain sentences, copied from the page, saying what the company contributes to the nuclear industry or its
+      supply chain and what that is used for. For a company that also works outside nuclear, take the sentence about its nuclear work,
+      even if that is one division or product line, and only if the sentence says so. Planned or past work counts when the sentence
+      says it is planned or past. No adjectives like leading or world-class. Leave it null if the page doesn't state any nuclear
+      work, or only has marketing language or a mission or vision statement. A nuclear word in the company's name isn't nuclear work.
     - hq_city and hq_state: where its headquarters are. Only from (a) an address the page labels headquarters, head office, main office,
       corporate office, "our office" or "our address", or (b) the only street address on the page, next to the company's own name.
       Never when the page lists several offices, plants or sites without marking one as the main one, and never another or parent

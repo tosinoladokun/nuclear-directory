@@ -223,6 +223,9 @@ module DataQuality::Review
       return "it isn't attached to a record yet" unless candidate.subject_id
       return OPERATOR_CHANGE if operator_change?(candidate)
 
+      nuclear_work = DataQuality::NuclearWork.held_reason(candidate)
+      return nuclear_work if nuclear_work
+
       if decided.nil?
         record = directory.attached_record(candidate) if record == :lookup
         # Any decision a person made: approved, rejected or taken off.
@@ -255,6 +258,8 @@ module DataQuality::Review
     def inbox_kind(candidate, directory: DataQuality::DirectoryClient.new, firsts: first_batches, actions: nil)
       live = actions ? actions.fetch(candidate.id, Set.new) : live_actions([ candidate.id ]).fetch(candidate.id, Set.new)
       return "dq" if lead?(candidate) || candidate.subject_id.nil? || open_company_ends(candidate).any?
+      # A description that doesn't say the company's nuclear work never reaches him (Tosin, 27 Dec).
+      return "dq" if DataQuality::NuclearWork.held?(candidate)
       # A source's own hold and its first batch are Data Quality's to read;
       # once it has approved the claim (still current), it's Tosin's to
       # decide, and his Yes (Data Quality's Accept) lifts the hold.
@@ -482,9 +487,10 @@ module DataQuality::Review
       Candidate.transaction do
         lock_for_decision(candidate) # before the edit, in the same order as everywhere else
         edited = attributes.any? { |name, value| candidate.payload[name] != value }
+        held_description = held_description(candidate, candidate.payload.merge(attributes))
         candidate.update!(payload: candidate.payload.merge(attributes))
         # The verifier checked the claim as found, not as edited: no confidence carries over.
-        result = approve_one(candidate, by:, reason:, directory:, edited:)
+        result = approve_one(candidate, by:, reason:, directory:, edited:, held_description:)
         raise ActiveRecord::Rollback unless result.ok? # keep the original values if publishing failed
       end
       result
@@ -499,8 +505,9 @@ module DataQuality::Review
       result = nil
       Candidate.transaction(requires_new: true) do
         lock_for_decision(candidate)
+        held_description = held_description(candidate, candidate.payload.except(*keys))
         candidate.update!(payload: candidate.payload.except(*keys))
-        result = approve_one(candidate, by:, reason:, directory:, edited: true)
+        result = approve_one(candidate, by:, reason:, directory:, edited: true, held_description:)
         raise ActiveRecord::Rollback unless result.ok?
       end
       result
@@ -1156,12 +1163,21 @@ module DataQuality::Review
       def contradicted?(candidate) = candidate.ai_reason.to_s.start_with?(DataQuality::Verifiers::Agent::CONTRADICTS)
       public :contradicted?
 
+      # Why the description may not be written once the claim's payload becomes this one: nil when the person changed the
+      # description or took it out (what he writes is his). Asked before the edit, since Data Quality's word is on the
+      # claim as it was.
+      def held_description(candidate, payload)
+        DataQuality::NuclearWork.held_reason(candidate) if payload["description"] == candidate.payload["description"]
+      end
+
       def approve_one(candidate, by:, reason:, directory:, edited: false, only_recommended: false, firsts: nil, data_quality_reviewed: false,
-        safe_check: nil, source_held: false, first_hand: false)
+        safe_check: nil, source_held: false, first_hand: false, held_description: :ask)
         Candidate.transaction do
           lock_for_decision(candidate)
           next Result.new(candidate_id: candidate.id, ref: nil, errors: [ already(candidate) ]) unless open?(candidate)
           next Result.new(candidate_id: candidate.id, ref: nil, errors: [ LEAD ]) if lead?(candidate)
+          held_description = DataQuality::NuclearWork.held_reason(candidate) if held_description == :ask
+          next Result.new(candidate_id: candidate.id, ref: nil, errors: [ held_description ]) if held_description
           # A field claim (#760) is written only once checked against its own page, rechecked here under its lock.
           if candidate.payload["field_of"].present? && !DataQuality::FieldEvidence.ready?(candidate, candidate.subject_id)
             next Result.new(candidate_id: candidate.id, ref: nil, errors: [ "a field isn't checked against its own page yet" ])

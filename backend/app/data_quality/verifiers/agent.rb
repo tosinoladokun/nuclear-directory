@@ -64,6 +64,40 @@ class DataQuality::Verifiers::Agent
     0 to 1 and one short reason that points to the excerpt. Answer every claim, by its id.
   TEXT
 
+  # The second question about a description (DataQuality::NuclearWork), asked on its own: the first is whether the
+  # source supports it.
+  NUCLEAR_WORK_SCHEMA = {
+    "type" => "object",
+    "properties" => {
+      "results" => {
+        "type" => "array",
+        "items" => {
+          "type" => "object",
+          "properties" => {
+            "id" => { "type" => "string" },
+            "says" => { "type" => "boolean" },
+            "reason" => { "type" => "string", "description" => "One short sentence, citing the description" }
+          },
+          "required" => %w[id says reason],
+          "additionalProperties" => false
+        }
+      }
+    },
+    "required" => [ "results" ],
+    "additionalProperties" => false
+  }.freeze
+  NUCLEAR_WORK = <<~TEXT.freeze
+    You read company descriptions for a directory of the US nuclear industry. For each one, answer from its words alone:
+    does it say what the company does, is developing, or has done for the nuclear industry or its supply chain?
+    Yes: a product or service made for nuclear plants, reactors, fuel, isotopes, waste or fusion; one nuclear division of a
+    larger company; owning or running a nuclear plant or research reactor, in part too; funding, regulating or researching
+    nuclear energy; work that is planned or past, when it says so.
+    No: it names no nuclear work; a nuclear word is there but the work isn't nuclear (a chemical reactor, radiation
+    detection or enrichment with no tie to nuclear); it only reports an event, such as a licence transfer; or a reader would
+    need outside knowledge to see the tie, such as knowing that a plant it names is nuclear.
+    A company's name is not evidence of what it does. Don't use outside knowledge. Answer every description, by its id.
+  TEXT
+
   def initialize(llm: nil)
     @llm = llm
   end
@@ -77,6 +111,17 @@ class DataQuality::Verifiers::Agent
       next from_source.map { |candidate| [ candidate.id, NOTHING_STORED ] } if source.content_text.blank?
 
       from_source.each_slice(BATCH_SIZE).flat_map { |batch| ask(source, batch, run, plugin) }
+    end.to_h
+  end
+
+  # { candidate_id => [says, reason] } for descriptions; one it gave no answer for is left out, and asked again next run.
+  def nuclear_work(candidates, run:)
+    candidates.each_slice(BATCH_SIZE).flat_map do |batch|
+      claims = batch.map { |candidate| { "id" => candidate.id.to_s, "company" => candidate.payload["name"], "description" => candidate.payload["description"] } }
+      response = llm.structured(role: :verify, schema: NUCLEAR_WORK_SCHEMA, schema_name: "nuclear_work", crawl_run: run, reasoning_effort: "low",
+        messages: [ { role: "system", content: NUCLEAR_WORK }, { role: "user", content: "Descriptions:\n#{JSON.pretty_generate(claims)}" } ])
+      answers = response.data.fetch("results").index_by { |answer| answer["id"] }
+      batch.filter_map { |candidate| (answer = answers[candidate.id.to_s]) && [ candidate.id, [ answer["says"], answer["reason"].to_s.squish ] ] }
     end.to_h
   end
 
