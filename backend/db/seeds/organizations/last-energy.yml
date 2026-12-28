@@ -12,13 +12,13 @@ roles:
   quote: Last Energy is a developer of next generation micro modular PWR power plants.
   confidence: 1.0
 technologies:
-- key: smr
-  source_url: https://www.lastenergy.com
-  quote: Last Energy | 20 MWe SMR | Fully modular, factory made
-  confidence: 0.9
+- key: microreactor
+  source_url: https://www.lastenergy.com/technology
+  quote: Last Energy's modular power plant, the PWR-20 occupies less than 0.5 acres. This combination enables full factory fabrication and accelerated power delivery. 20 MW Electrical Scalable in Clusters Each reactor delivers 80 MW thermal at 300°C or 20 MW electrical at medium voltage power.
+  confidence: 0.85
 relationships: []
 facilities: []
-notes: 'smr quote is the homepage title. Last Energy says it builds, owns and operates plants for customers (no plant operating yet, so no operator category). Its press page lists DOE approval of the Documented Safety Analysis for its pilot reactor at Texas A&M–RELLIS (Oct 2026), not researched further. The New Era partnership is recorded in new-era-energy-digital.yml (#253). HQ not verified.'
+notes: 'Microreactor, not smr: one reactor is 20 MW electric (EIA size rule, Tosin, 27 Dec 2026). Last Energy says it builds, owns and operates plants for customers (no plant operating yet, so no operator category). Its press page lists DOE approval of the Documented Safety Analysis for its pilot reactor at Texas A&M–RELLIS (Oct 2026), not researched further. The New Era partnership is recorded in new-era-energy-digital.yml (#253). HQ not verified.'
 description:
   text: "A developer of next generation micro modular PWR power plants."
   source_url: https://www.lastenergy.com
