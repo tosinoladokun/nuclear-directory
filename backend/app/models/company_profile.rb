@@ -126,15 +126,16 @@ class CompanyProfile
       .includes(:from_organization, evidence: :source).select { |link| link.evidence.any? }
   end
 
-  # The companies that own this joint venture together, and the joint ventures this company holds part of.
+  # The companies that own this joint venture together, and the joint ventures this company holds part of, as of today:
+  # key facts show no dates, so a share sold or not yet held is left out (the connections map's rule).
   def co_owners
     @co_owners ||= Relationship.published.co_owns.where(to_organization: organization)
-      .includes(:from_organization, evidence: :source).select { |link| link.evidence.any? }.sort_by { |link| link.from_organization.name }
+      .includes(:from_organization, evidence: :source).select { |link| held_today?(link) && link.evidence.any? }.sort_by { |link| link.from_organization.name }
   end
 
   def joint_ventures
     @joint_ventures ||= Relationship.published.co_owns.where(from_organization: organization)
-      .includes(:to_organization, evidence: :source).select { |link| link.evidence.any? }.sort_by { |link| link.to_organization.name }
+      .includes(:to_organization, evidence: :source).select { |link| held_today?(link) && link.evidence.any? }.sort_by { |link| link.to_organization.name }
   end
 
   def plant_links
@@ -211,6 +212,10 @@ class CompanyProfile
   end
 
   private
+    def held_today?(link)
+      (link.started_on.nil? || link.started_on <= Date.current) && (link.ended_on.nil? || link.ended_on > Date.current)
+    end
+
     # The company record's own evidence backs its description and the key
     # facts stored on it (website, aliases, legal name, headquarters, founded).
     def number_sources

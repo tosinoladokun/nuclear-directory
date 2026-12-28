@@ -334,6 +334,22 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
     assert_select ".nd-glance dd a[href=?]", company_path(slug: venture.slug), text: "Converter Partners"
   end
 
+  test "a co-owner that has sold its share, or doesn't hold it yet, isn't a key fact on either page" do
+    venture = cite!(company("Converter Partners"))
+    past, future = [ "Past Owner", "Future Owner" ].map { |name| cite!(company(name)) }
+    cite!(link(@kairos, "co_owns", venture))
+    cite!(link(past, "co_owns", venture)).update!(ended_on: Date.current)
+    cite!(link(future, "co_owns", venture)).update!(started_on: Date.current + 1)
+
+    get company_path(slug: venture.slug)
+    assert_select ".nd-glance dd a", text: "Kairos Power"
+    assert_select ".nd-glance dd a", text: /Past Owner|Future Owner/, count: 0
+    [ past, future ].each do |owner|
+      get company_path(slug: owner.slug)
+      assert_select ".nd-glance dt", text: "Joint venture", count: 0
+    end
+  end
+
   test "a parent company shows in the key facts, not as a deal" do
     parent = company("Southern Company")
     cite!(link(@kairos, "subsidiary_of", parent))
