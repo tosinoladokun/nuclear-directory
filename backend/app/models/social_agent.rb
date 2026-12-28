@@ -256,12 +256,7 @@ module SocialAgent
       end
       hard = SocialAgent::ApprovedDraft.hard_problems(post.exact_text ? SocialAgent::ApprovedDraft.exact_prose(text, post.link) : text, post.platform, exact: post.exact_text)
       return "its text no longer passes: #{hard.to_sentence}" if hard.any?
-      return if post.source_url.blank?
-
-      response = fetcher.get(post.source_url)
-      return if response.kind == :ok && response.status == 200
-
-      return "its source page no longer answers (#{response.status || response.reason})"
+      return source_problem(post, fetcher)
     end
 
     item = SocialAgent::Picker.new(platform: post.platform, now:, kinds: SocialAgent::Picker::ALL_KINDS, except: post.id).candidates.find { |candidate| candidate.subject == post.subject }
@@ -274,6 +269,16 @@ module SocialAgent
 
     post.update!(status: "blocked", reason: problems.to_sentence)
     "its checks no longer pass: #{problems.to_sentence}"
+  end
+
+  # Why a graders-approved post's source page would stop it on its morning, or nil. Asked at send time, and days ahead by SocialSourceCheckJob.
+  def self.source_problem(post, fetcher)
+    return if post.source_url.blank?
+
+    response = fetcher.get(post.source_url)
+    return if response.kind == :ok && response.status == 200
+
+    "its source page no longer answers (#{response.status || response.reason})"
   end
 
   def self.draft_refusal(post, now)

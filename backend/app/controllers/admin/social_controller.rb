@@ -98,10 +98,10 @@ class Admin::SocialController < Admin::BaseController
     permalink = params[:permalink].to_s.strip.presence
     return redirect_to(admin_social_path, alert: "That link isn't a web address.") if permalink && !web_address?(permalink)
 
-    # Still unknown under the row's lock: a late Buffer answer may have settled it first.
+    # Still unknown (or stuck part-way through sending) under the row's lock: a late Buffer answer may have settled it first.
     result = SocialPost.transaction do
       post = SocialPost.lock.find(params[:id])
-      next :settled unless post.status == "unknown"
+      next :settled unless post.status == "unknown" || post.stuck?
 
       if outcome == "sent"
         post.update!(status: "posted", reason: "confirmed by hand: it went out", permalink: permalink || post.permalink, posted_at: post.posted_at || Time.current)

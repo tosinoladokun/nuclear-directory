@@ -33,6 +33,12 @@ class SocialPost < ApplicationRecord
   scope :in_month, ->(time) { where("sent_on BETWEEN :s AND :e OR (sent_on IS NULL AND created_at BETWEEN :cs AND :ce)", s: time.beginning_of_month.to_date, e: time.end_of_month.to_date, cs: time.beginning_of_month, ce: time.end_of_month) }
   scope :since, ->(time) { where("COALESCE(sent_on::timestamp, created_at) >= ?", time) }
 
+  # A send takes seconds: one still "sending" after this was cut off part-way (a deploy, a restart). It may have gone out, so a person
+  # checks the account and settles it in Admin > Posts, as for "unknown". It's never sent again.
+  STUCK_AFTER = 15.minutes
+  scope :stuck, ->(now = Time.current) { where(status: "sending", updated_at: ..(now - STUCK_AFTER)) }
+  def stuck?(now = Time.current) = status == "sending" && updated_at <= now - STUCK_AFTER
+
   belongs_to :subject, polymorphic: true
   validates :platform, inclusion: { in: SocialChannel::PLATFORMS }
   validates :status, inclusion: { in: STATUSES }
