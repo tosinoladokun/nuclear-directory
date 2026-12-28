@@ -1,8 +1,8 @@
 module ApplicationHelper
-  # The browser bar colour on phones: --nd-paper from tokens.css, light and
+  # The browser bar colour on phones: --nd-band from tokens.css, so the bar joins the band, light and
   # dark. Meta tags can't read CSS custom properties, so it's repeated here
   # (and in public/manifest.webmanifest).
-  THEME_COLORS = { light: "#f7f7f5", dark: "#0c0c0d" }.freeze
+  THEME_COLORS = { light: "#0a0a0a", dark: "#000000" }.freeze
 
   # public/ files are cached for a year and the icons keep their names, so
   # the links carry a version. Bump it, and the ?v= in

@@ -1,11 +1,11 @@
-"""Subset the site's fonts to Latin woff2 and draw the wordmark as SVG (#90).
+"""Subset the site's fonts to Latin woff2 and draw the wordmark as SVG (#90; the v2 look's fonts, Dec 2026).
 
 Sources (SIL Open Font License, licences in app/assets/fonts/OFL-*.txt), from
-https://github.com/google/fonts: ofl/anton/Anton-Regular.ttf,
-ofl/robotoserif/RobotoSerif[GRAD,opsz,wdth,wght].ttf saved as RobotoSerif.ttf,
-ofl/robotomono/RobotoMono[wght].ttf saved as RobotoMono.ttf.
+https://github.com/google/fonts: ofl/libertinusserif/LibertinusSerif-Regular.ttf, and
+ofl/publicsans/PublicSans[wght].ttf and PublicSans-Italic[wght].ttf saved as
+PublicSans.ttf and PublicSans-Italic.ttf.
 
-Needs fonttools with woff2 support (pip install "fonttools[woff]==4.54.1").
+Needs fonttools with woff2 support and HarfBuzz (pip install "fonttools[woff]==4.54.1" uharfbuzz).
 Usage, from backend/:
   python script/build_fonts.py <source dir> app/assets/fonts <wordmark.svg>
 then paste the SVG into app/views/shared/_wordmark.html.erb. Timestamps are
@@ -13,9 +13,11 @@ kept from the source fonts, so the same inputs give the same files.
 """
 import io
 import sys
+import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from fontTools import subset
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 
@@ -44,40 +46,43 @@ def subset_to_woff2(font, path):
     font.save(path)
 
 
-# Roboto Serif: weights 400-700 stay variable; optical size is fixed at 14 (body text), grade
-# and width are fixed at their defaults.
-serif = TTFont(f"{src}/RobotoSerif.ttf", recalcTimestamp=False)
-serif = instancer.instantiateVariableFont(serif, {"wght": (400, 700), "opsz": 14, "GRAD": 0, "wdth": 100})
-subset_to_woff2(serif, f"{out}/roboto-serif-latin.woff2")
+# Libertinus Serif: 400 only, for titles.
+subset_to_woff2(TTFont(f"{src}/LibertinusSerif-Regular.ttf", recalcTimestamp=False), f"{out}/libertinus-serif-400-latin.woff2")
 
-# Roboto Mono: 400-500.
-mono = TTFont(f"{src}/RobotoMono.ttf", recalcTimestamp=False)
-mono = instancer.instantiateVariableFont(mono, {"wght": (400, 500)})
-subset_to_woff2(mono, f"{out}/roboto-mono-latin.woff2")
+# Public Sans, upright and italic: 400 to 700 stay variable. It has tabular figures ("tnum"), kept by the subset.
+for source, name in (("PublicSans", "public-sans"), ("PublicSans-Italic", "public-sans-italic")):
+    font = TTFont(f"{src}/{source}.ttf", recalcTimestamp=False)
+    subset_to_woff2(instancer.instantiateVariableFont(font, {"wght": (400, 700)}), f"{out}/{name}-latin.woff2")
 
-# Anton: one weight.
-subset_to_woff2(TTFont(f"{src}/Anton-Regular.ttf", recalcTimestamp=False), f"{out}/anton-latin.woff2")
+# The wordmark: "Nuclear Directory" in Libertinus Serif 400, kerned, with -0.018em tracking. The box is the capital
+# height: the "l" and "d" rise a little above it and the "y" hangs below, so the SVG needs overflow: visible.
+path = f"{src}/LibertinusSerif-Regular.ttf"
+serif = TTFont(path)
+glyphs = serif.getGlyphSet()
+order = serif.getGlyphOrder()
+upm = serif["head"].unitsPerEm
+cap = serif["OS/2"].sCapHeight
+tracking = -0.018 * upm
+buffer = hb.Buffer()
+buffer.add_str("Nuclear Directory")
+buffer.guess_segment_properties()
+hb.shape(hb.Font(hb.Face(open(path, "rb").read())), buffer, {"kern": True, "liga": False})
 
-# The wordmark: "NUCLEAR DIRECTORY" in Anton with 0.01em tracking, cropped
-# to cap height so it lines up with text set beside it.
-anton = TTFont(f"{src}/Anton-Regular.ttf")
-glyphs = anton.getGlyphSet()
-cmap = anton.getBestCmap()
-upm = anton["head"].unitsPerEm
-cap = anton["OS/2"].sCapHeight
-tracking = 0.01 * upm
-x = 0
-paths = []
-for char in "NUCLEAR DIRECTORY":
-    name = cmap[ord(char)]
-    pen = SVGPathPen(glyphs)
-    # Flip y (fonts draw upwards) and move each glyph along the line.
-    glyphs[name].draw(TransformPen(pen, (1, 0, 0, -1, x, cap)))
-    if pen.getCommands():
-        paths.append(pen.getCommands())
-    x += glyphs[name].width + tracking
-width = round(x - tracking)
+
+def draw(pen, x, top):
+    for info, position in zip(buffer.glyph_infos, buffer.glyph_positions):
+        # Flip y (fonts draw upwards) and move each glyph along the line.
+        glyphs[order[info.codepoint]].draw(TransformPen(pen, (1, 0, 0, -1, x + position.x_offset, top)))
+        x += position.x_advance + tracking
+
+
+bounds = BoundsPen(glyphs)
+draw(bounds, 0, 0)
+left, _, right, _ = bounds.bounds
+pen = SVGPathPen(glyphs, ntos=lambda value: str(round(value)))
+draw(pen, -left, cap)
+width = round(right - left)
 svg = (f'<svg class="nd-wordmark__svg" viewBox="0 0 {width} {cap}" aria-hidden="true" focusable="false" '
-       f'xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="{" ".join(paths)}"/></svg>')
+       f'xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="{pen.getCommands()}"/></svg>')
 open(wordmark_out, "w").write(svg)
 print(f"upm={upm} cap={cap} width={width} ratio={width / cap:.4f} cap/upm={cap / upm:.4f}")

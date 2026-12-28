@@ -1,28 +1,25 @@
-<%# Self-hosted Latin subsets (#90; built by script/build_fonts.py, OFL). The public site always shows its real
-    fonts: Roboto Serif and Roboto Mono are font-display: swap (Tosin, 27 Oct, reversing the 25 Oct "optional" that
-    left some visits on the fallback serif). Swapping would move the page (CLS 0.25 on /companies in CI), so each
-    has metric-matched fallbacks: local faces of the same widths and line heights (size-adjust and the
-    ascent, descent and line-gap overrides, measured from the font files against Georgia, Times New Roman /
-    Liberation Serif, DejaVu Serif, Noto Serif (Android), Menlo, Courier New / Liberation Mono, DejaVu Sans Mono and Noto Sans Mono), listed after the real font in the stacks in
-    tokens.css. The swap then changes the letters, not the layout. The wordmark is an SVG, so Anton loads only
-    where a display heading uses it. %>
+<%# Self-hosted Latin subsets (built by script/build_fonts.py, OFL): Libertinus Serif for titles, Public Sans for everything
+    else (Tosin, 28 Dec). All are font-display: swap, so the real fonts always show (Tosin, 27 Oct). Libertinus draws small,
+    so it's scaled to 117%, and Public Sans to 97%; every size in tokens.css assumes that.
+    Swapping would move the page (CLS 0.25 on /companies in CI), so each has metric-matched fallbacks: local faces of the
+    same widths and line heights, one per system font (a regular and a bold one for Public Sans), listed after the real font
+    in tokens.css. The swap then changes the letters, not the layout. %>
 
 <style>
-  @font-face { font-family: "Roboto Serif"; src: url("<%= asset_path "roboto-serif-latin.woff2" %>") format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; }
-  @font-face { font-family: "Roboto Mono"; src: url("<%= asset_path "roboto-mono-latin.woff2" %>") format("woff2"); font-weight: 400 500; font-style: normal; font-display: swap; }
-  @font-face { font-family: "Anton"; src: url("<%= asset_path "anton-latin.woff2" %>") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-  /* Fallbacks sized to Roboto's metrics, so the swap doesn't move the page: a regular face (400 to 500) and a bold one
-     (600 to 700) per local font, since a bold system face is far wider than Roboto Serif's 600. */
-  @font-face { font-family: "Roboto Serif Georgia"; src: local("Georgia"); font-weight: 400 500; size-adjust: 116.91%; ascent-override: 79.29%; descent-override: 20.87%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif Georgia"; src: local("Georgia Bold"), local("Georgia-Bold"); font-weight: 600 700; size-adjust: 104.01%; ascent-override: 89.12%; descent-override: 23.46%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif Times"; src: local("Times New Roman"), local("TimesNewRomanPSMT"), local("Liberation Serif"), local("Times"); font-weight: 400 500; size-adjust: 128.33%; ascent-override: 72.24%; descent-override: 19.01%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif Times"; src: local("Times New Roman Bold"), local("TimesNewRomanPS-BoldMT"), local("Liberation Serif Bold"), local("Times Bold"); font-weight: 600 700; size-adjust: 124.98%; ascent-override: 74.17%; descent-override: 19.52%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif DejaVu"; src: local("DejaVu Serif"), local("DejaVuSerif"); font-weight: 400 500; size-adjust: 100.28%; ascent-override: 92.44%; descent-override: 24.33%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif DejaVu"; src: local("DejaVu Serif Bold"), local("DejaVuSerif-Bold"); font-weight: 600 700; size-adjust: 94.09%; ascent-override: 98.52%; descent-override: 25.93%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif Noto"; src: local("Noto Serif"), local("NotoSerif"), local("Droid Serif"); font-weight: 400 500; size-adjust: 107.23%; ascent-override: 86.45%; descent-override: 22.76%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Serif Noto"; src: local("Noto Serif Bold"), local("NotoSerif-Bold"), local("Droid Serif Bold"); font-weight: 600 700; size-adjust: 104.74%; ascent-override: 88.51%; descent-override: 23.3%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Mono Menlo"; src: local("Menlo"), local("Menlo-Regular"); font-weight: 400 500; size-adjust: 99.68%; ascent-override: 105.12%; descent-override: 27.19%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Mono Courier"; src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono"), local("Courier"); font-weight: 400 500; size-adjust: 100%; ascent-override: 104.79%; descent-override: 27.1%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Mono Noto"; src: local("Noto Sans Mono"), local("NotoSansMono"), local("Droid Sans Mono"), local("DroidSansMono"); font-weight: 400 500; size-adjust: 100.02%; ascent-override: 104.77%; descent-override: 27.1%; line-gap-override: 0%; }
-  @font-face { font-family: "Roboto Mono DejaVu"; src: local("DejaVu Sans Mono"), local("DejaVuSansMono"); font-weight: 400 500; size-adjust: 99.68%; ascent-override: 105.13%; descent-override: 27.19%; line-gap-override: 0%; }
+  @font-face { font-family: "Libertinus Serif"; src: url("<%= asset_path "libertinus-serif-400-latin.woff2" %>") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; size-adjust: 117%; }
+  @font-face { font-family: "Public Sans"; src: url("<%= asset_path "public-sans-latin.woff2" %>") format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; size-adjust: 97%; }
+  @font-face { font-family: "Public Sans"; src: url("<%= asset_path "public-sans-italic-latin.woff2" %>") format("woff2"); font-weight: 400 700; font-style: italic; font-display: swap; size-adjust: 97%; }
+  /* Fallbacks sized to the real fonts' metrics, so the swap doesn't move the page. */
+  @font-face { font-family: "Libertinus Serif Georgia"; src: local("Georgia"); font-weight: 400; size-adjust: 109.69%; ascent-override: 95.36%; descent-override: 26.24%; line-gap-override: 0%; }
+  @font-face { font-family: "Libertinus Serif Times"; src: local("Times New Roman"), local("TimesNewRomanPSMT"), local("Liberation Serif"), local("Times"); font-weight: 400; size-adjust: 119.03%; ascent-override: 87.88%; descent-override: 24.18%; line-gap-override: 0%; }
+  @font-face { font-family: "Libertinus Serif DejaVu"; src: local("DejaVu Serif"), local("DejaVuSerif"); font-weight: 400; size-adjust: 93.62%; ascent-override: 111.73%; descent-override: 30.74%; line-gap-override: 0%; }
+  @font-face { font-family: "Libertinus Serif Noto"; src: local("Noto Serif"), local("NotoSerif"), local("Droid Serif"); font-weight: 400; size-adjust: 100.60%; ascent-override: 103.97%; descent-override: 28.61%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans Arial"; src: local("Arial"), local("ArialMT"), local("Helvetica"), local("Liberation Sans"); font-weight: 400 500; size-adjust: 101.14%; ascent-override: 91.11%; descent-override: 21.58%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans Arial"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Bold"), local("Liberation Sans Bold"); font-weight: 600 700; size-adjust: 96.09%; ascent-override: 95.90%; descent-override: 22.71%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans Roboto"; src: local("Roboto"), local("Roboto-Regular"); font-weight: 400 500; size-adjust: 102.24%; ascent-override: 90.13%; descent-override: 21.35%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans Roboto"; src: local("Roboto Bold"), local("Roboto-Bold"); font-weight: 600 700; size-adjust: 101.96%; ascent-override: 90.38%; descent-override: 21.41%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans Noto"; src: local("Noto Sans"), local("NotoSans"); font-weight: 400 500; size-adjust: 96.45%; ascent-override: 95.54%; descent-override: 22.63%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans Noto"; src: local("Noto Sans Bold"), local("NotoSans-Bold"); font-weight: 600 700; size-adjust: 92.46%; ascent-override: 99.67%; descent-override: 23.60%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans DejaVu"; src: local("DejaVu Sans"), local("DejaVuSans"); font-weight: 400 500; size-adjust: 89.72%; ascent-override: 102.70%; descent-override: 24.32%; line-gap-override: 0%; }
+  @font-face { font-family: "Public Sans DejaVu"; src: local("DejaVu Sans Bold"), local("DejaVuSans-Bold"); font-weight: 600 700; size-adjust: 80.79%; ascent-override: 114.06%; descent-override: 27.01%; line-gap-override: 0%; }
 </style>

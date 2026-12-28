@@ -149,10 +149,10 @@ class ConnectionsMapTest < ActiveSupport::TestCase
     layout = layout_for(map)
 
     left, right = layout.headings.partition { |heading| heading.anchor == "end" }
-    assert_equal [ "FUNDED BY", "SUPPLIED BY" ], left.map(&:text), "what is done to the record, funds before supplies, as on a phone"
-    assert_equal [ "SELLS POWER TO", "SUPPLIES" ], right.map(&:text)
+    assert_equal [ "Funded by", "Supplied by" ], left.map(&:text), "what is done to the record, funds before supplies, as on a phone"
+    assert_equal [ "Sells power to", "Supplies" ], right.map(&:text)
     tree = Class.new { include ConnectionsMapHelper }.new.map_tree_rows(map).map { |row| [ row.inbound, row.verb ] }.uniq
-    assert_equal tree.map { |inbound, verb| (inbound ? ConnectionsMapHelper::PASSIVE.fetch(verb) : verb).upcase }, left.map(&:text) + right.map(&:text), "both widths read in the same order"
+    assert_equal tree.map { |inbound, verb| (inbound ? ConnectionsMapHelper::PASSIVE.fetch(verb) : verb).upcase_first }, left.map(&:text) + right.map(&:text), "both widths read in the same order"
   end
 
   test "no heading sits on a line, and the record's name is clear of both buses (#682)" do

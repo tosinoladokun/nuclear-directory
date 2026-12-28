@@ -10,31 +10,36 @@
 
 :root {
   /* Color: light theme */
-  --nd-paper: #f7f7f5;
+  --nd-paper: #ffffff;
   --nd-paper-raised: #ffffff;
-  --nd-paper-sunken: #efefec;
-  --nd-rule: #e2e2df;
-  --nd-control: #848486;
+  --nd-paper-sunken: #f1f1f1;
+  --nd-rule: #d4d4d4;
+  --nd-control: #7a7a7a;
   --nd-scrim: rgb(20 20 22 / 0.45);
-  --nd-ink: #121212;
-  --nd-ink-muted: #57575a;
+  --nd-ink: #0a0a0a;
+  --nd-ink-muted: #525252;
   --nd-inverse: var(--nd-ink);
   --nd-on-inverse: var(--nd-paper);
   --nd-focus: var(--nd-ink);
   --nd-critical: #a8261b;
 
-  /* Category accents and tints, one per bucket (#281, Design's palette).
-     Colour only marks a category, always beside its icon and name. Plants
-     and sites has none: it stays ink. */
-  --nd-cat-utilities: #07618f;             --nd-cat-utilities-tint: #dff2ff;
-  --nd-cat-reactor-developers: #71448b;    --nd-cat-reactor-developers-tint: #f5e9fe;
-  --nd-cat-fuel: #7b5100;                  --nd-cat-fuel-tint: #f9eddd;
-  --nd-cat-components: #4c5d6e;            --nd-cat-components-tint: #eaeff4;
-  --nd-cat-waste-decommissioning: #5d600a; --nd-cat-waste-decommissioning-tint: #eef1de;
-  --nd-cat-services: #036966;              --nd-cat-services-tint: #dff3f2;
-  --nd-cat-power-buyers: #8c395e;          --nd-cat-power-buyers-tint: #ffe7ef;
-  --nd-cat-investors: #2c6a31;             --nd-cat-investors-tint: #e4f4e3;
-  --nd-cat-government-research: #4e5492;   --nd-cat-government-research-tint: #eaedff;
+  /* The black band behind the wordmark and search, the same in light and dark. edge: the search field's border in it. */
+  --nd-band: #0a0a0a;
+  --nd-on-band: #ffffff;
+  --nd-band-field: var(--nd-paper-raised);
+  --nd-band-edge: transparent;
+
+  /* Categories have no colour (v2 look, 28 Dec): every accent is ink and every tint is sunken paper, in light and dark.
+     An icon and a name, always together, tell a category. The names stay so a page can still say which it is. */
+  --nd-cat-utilities: var(--nd-ink); --nd-cat-utilities-tint: var(--nd-paper-sunken);
+  --nd-cat-reactor-developers: var(--nd-ink); --nd-cat-reactor-developers-tint: var(--nd-paper-sunken);
+  --nd-cat-fuel: var(--nd-ink); --nd-cat-fuel-tint: var(--nd-paper-sunken);
+  --nd-cat-components: var(--nd-ink); --nd-cat-components-tint: var(--nd-paper-sunken);
+  --nd-cat-waste-decommissioning: var(--nd-ink); --nd-cat-waste-decommissioning-tint: var(--nd-paper-sunken);
+  --nd-cat-services: var(--nd-ink); --nd-cat-services-tint: var(--nd-paper-sunken);
+  --nd-cat-power-buyers: var(--nd-ink); --nd-cat-power-buyers-tint: var(--nd-paper-sunken);
+  --nd-cat-investors: var(--nd-ink); --nd-cat-investors-tint: var(--nd-paper-sunken);
+  --nd-cat-government-research: var(--nd-ink); --nd-cat-government-research-tint: var(--nd-paper-sunken);
 
   /* Spacing (4px base) */
   --nd-space-1: 4px;
@@ -69,47 +74,37 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --nd-paper: #0c0c0d;
-    --nd-paper-raised: #151516;
-    --nd-paper-sunken: #1d1d1f;
-    --nd-rule: #2a2a2c;
-    --nd-control: #6c6c70;
+    --nd-paper: #181818;
+    --nd-paper-raised: #181818;
+    --nd-paper-sunken: #242424;
+    --nd-rule: #383838;
+    --nd-control: #858585;
     --nd-scrim: rgb(0 0 0 / 0.6);
-    --nd-ink: #ececea;
-    --nd-ink-muted: #a3a3a6;
+    --nd-ink: #e8e8e6;
+    --nd-ink-muted: #adadad;
     --nd-critical: #ff8f80;
-    --nd-cat-utilities: #85c6f4;             --nd-cat-utilities-tint: #1a262e;
-    --nd-cat-reactor-developers: #d4abee;    --nd-cat-reactor-developers-tint: #28212d;
-    --nd-cat-fuel: #deb67f;                  --nd-cat-fuel-tint: #2a2318;
-    --nd-cat-components: #b0c0d1;            --nd-cat-components-tint: #212428;
-    --nd-cat-waste-decommissioning: #bfc483; --nd-cat-waste-decommissioning-tint: #242519;
-    --nd-cat-services: #85cdca;              --nd-cat-services-tint: #1a2726;
-    --nd-cat-power-buyers: #f2a2c1;          --nd-cat-power-buyers-tint: #2e1f25;
-    --nd-cat-investors: #98ce99;             --nd-cat-investors-tint: #1d271d;
-    --nd-cat-government-research: #b0b9f5;   --nd-cat-government-research-tint: #21232e;
+    --nd-band: #000000;
+    --nd-on-band: #f2f2f0;
+    --nd-band-field: var(--nd-paper-sunken);
+    --nd-band-edge: var(--nd-control);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --nd-paper: #0c0c0d;
-  --nd-paper-raised: #151516;
-  --nd-paper-sunken: #1d1d1f;
-  --nd-rule: #2a2a2c;
-  --nd-control: #6c6c70;
+  --nd-paper: #181818;
+  --nd-paper-raised: #181818;
+  --nd-paper-sunken: #242424;
+  --nd-rule: #383838;
+  --nd-control: #858585;
   --nd-scrim: rgb(0 0 0 / 0.6);
-  --nd-ink: #ececea;
-  --nd-ink-muted: #a3a3a6;
+  --nd-ink: #e8e8e6;
+  --nd-ink-muted: #adadad;
   --nd-critical: #ff8f80;
-  --nd-cat-utilities: #85c6f4;             --nd-cat-utilities-tint: #1a262e;
-  --nd-cat-reactor-developers: #d4abee;    --nd-cat-reactor-developers-tint: #28212d;
-  --nd-cat-fuel: #deb67f;                  --nd-cat-fuel-tint: #2a2318;
-  --nd-cat-components: #b0c0d1;            --nd-cat-components-tint: #212428;
-  --nd-cat-waste-decommissioning: #bfc483; --nd-cat-waste-decommissioning-tint: #242519;
-  --nd-cat-services: #85cdca;              --nd-cat-services-tint: #1a2726;
-  --nd-cat-power-buyers: #f2a2c1;          --nd-cat-power-buyers-tint: #2e1f25;
-  --nd-cat-investors: #98ce99;             --nd-cat-investors-tint: #1d271d;
-  --nd-cat-government-research: #b0b9f5;   --nd-cat-government-research-tint: #21232e;
+  --nd-band: #000000;
+  --nd-on-band: #f2f2f0;
+  --nd-band-field: var(--nd-paper-sunken);
+  --nd-band-edge: var(--nd-control);
   color-scheme: dark;
 }
 
@@ -133,26 +128,35 @@
   --container-prose: var(--nd-prose-max);
 }
 
-/* Fonts (self-hosted Latin subsets, shared/_fonts): Anton and Roboto Serif from techequity.us, plus Roboto Mono. */
+/* Fonts (self-hosted Latin subsets, shared/_fonts). To change a font: its files and faces in shared/_fonts, its stack
+   here, and the sizes in this file; nothing else names a font family.
+   display: page and section titles, and the large numerals. text: everything else. mono: numbers, the reading font with
+   tabular figures (font-variant-numeric: tabular-nums) where they line up. */
 @theme {
-  --font-display: "Anton", "Arial Narrow", Impact, sans-serif;
-  --font-text: "Roboto Serif", "Roboto Serif Georgia", "Roboto Serif Times", "Roboto Serif DejaVu", "Roboto Serif Noto", Georgia, serif;
-  --font-mono: "Roboto Mono", "Roboto Mono Menlo", "Roboto Mono Courier", "Roboto Mono DejaVu", "Roboto Mono Noto", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Libertinus Serif", "Libertinus Serif Georgia", "Libertinus Serif Times", "Libertinus Serif DejaVu", "Libertinus Serif Noto", Georgia, serif;
+  --font-text: "Public Sans", "Public Sans Arial", "Public Sans Roboto", "Public Sans Noto", "Public Sans DejaVu", Arial, sans-serif;
+  --font-mono: var(--font-text);
+}
+
+/* Type that component classes share: small labels and the verbs on a map are italic and sentence case. */
+:root {
+  --nd-type-label: italic 400 16px/22px var(--font-text);
+  --nd-type-verb: italic 400 15px/20px var(--font-text);
+  --nd-type-about: 400 18px/28px var(--font-text);
+  --nd-type-info-heading: 400 27px/34px var(--font-display);
 }
 
 /* Type styles. Use these instead of composing size, weight and family by hand. */
 @utility type-display {
   font: 400 64px/1.05 var(--font-display);
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
+  letter-spacing: -0.018em;
   text-wrap: balance;
   /* Phones (#90): one line for a short name at 360px. */
   @media (max-width: 560px) { font-size: 40px; }
 }
 @utility type-title-lg {
   font: 400 44px/1.05 var(--font-display);
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
+  letter-spacing: -0.018em;
   text-wrap: balance;
 }
 /* The large home search field; 16px on phones so iOS doesn't zoom (#90). */
@@ -165,14 +169,13 @@
   font: 400 15px/24px var(--font-text);
   @media (max-width: 560px) { font-size: 16px; }
 }
-/* The one huge numeral on the 404 page (#110). Anton, sized to the screen:
+/* The one huge numeral on the 404 page (#110), sized to the screen:
    on phones it fills about the width, so it stays one line. */
 @utility type-numeral {
   font: 400 clamp(160px, 24vw, 280px)/0.82 var(--font-display);
-  letter-spacing: 0.01em;
-  @media (max-width: 560px) { font-size: min(44vh, 56vw); }
+  @media (max-width: 560px) { font-size: min(44vh, 52vw); }
 }
-/* Admin (#201, canvas A): stage headings, Anton counts, mono kickers and
+/* Admin (#201, canvas A): stage headings, counts, kickers and
    values. Only behind sign-in. */
 @utility type-admin-h1 {
   font: 600 32px/40px var(--font-text);
@@ -181,11 +184,10 @@
 @utility type-admin-h2 {
   font: 600 22px/28px var(--font-text);
 }
-/* A count beside a heading: Anton at the heading's size. */
+/* A count beside a heading, at the heading's size. */
 @utility type-count {
   font-family: var(--font-display);
   font-weight: 400;
-  letter-spacing: 0.01em;
 }
 /* Colour comes from the markup (text-ink-muted, or text-on-inverse on ink). */
 @utility type-kicker {
@@ -202,12 +204,10 @@
 }
 @utility type-tile {
   font: 400 64px/1 var(--font-display);
-  letter-spacing: 0.01em;
   @media (max-width: 767px) { font-size: 40px; }
 }
 @utility type-tile-sm {
   font: 400 48px/1 var(--font-display);
-  letter-spacing: 0.01em;
 }
 @utility type-subject {
   font: 600 18px/24px var(--font-text);
@@ -237,9 +237,7 @@
   font: 400 13px/18px var(--font-text);
 }
 @utility type-label {
-  font: 700 11px/16px var(--font-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: var(--nd-type-label);
   color: var(--nd-ink-muted);
 }
 @utility type-data {
@@ -251,16 +249,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The 25 Oct system (#558): a page's name and a section's title. */
-/* One line: shrinks to fit its box, never below 20px, before any ellipsis. --chars is the
-   name's length and --nd-name-room the width it has (set by .nd-pagehead; 100vw otherwise). */
+/* A page's name and a section's title: large and light. A name shrinks as it gets longer (--chars is its length), then
+   wraps; it is never cut. */
 @utility type-page-name {
-  --nd-name-size: 40px;
-  font: 600 40px/46px var(--font-text);
-  font-size: clamp(20px, calc(var(--nd-name-room, 100vw) / (var(--chars, 20) * 0.6)), var(--nd-name-size));
-  @media (max-width: 479px) { --nd-name-size: 28px; line-height: 34px; }
+  font: 400 54px/1.1 var(--font-display);
+  font-size: clamp(40px, calc(2200px / var(--chars, 20)), 54px);
+  line-height: round(1.1em, 1px); /* whole pixels, so nothing below sits on a fraction of one */
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  @media (max-width: 479px) { font-size: clamp(28px, calc(960px / var(--chars, 20)), 38px); line-height: round(1.15em, 1px); }
+  @media (max-width: 359px) { font-size: clamp(28px, calc(960px / var(--chars, 20)), 34px); }
 }
 @utility type-section-title {
-  font: 600 24px/32px var(--font-text);
-  @media (max-width: 479px) { font-size: 20px; line-height: 28px; }
+  font: 400 29px/36px var(--font-display);
+  letter-spacing: -0.01em;
+  @media (max-width: 479px) { font-size: 25px; line-height: 32px; }
 }
