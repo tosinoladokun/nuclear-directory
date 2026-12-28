@@ -99,6 +99,17 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     assert_select ".nd-company__head", text: /unknown/i, count: 0
   end
 
+  test "a long company name shows in full or short by width when its group lists no units, else short" do
+    long = "Los Angeles Department of Water & Power"
+    @southern.update!(name: long, short_name: "LADWP")
+    @georgia.update!(name: "Massachusetts Municipal Wholesale Electric", short_name: "MMWEC")
+    get plant_path(slug: "plant-vogtle")
+    assert_select ".nd-crow__who[title='#{long}'] .nd-crow__full", long, "the operator covers the whole site, so its row has room"
+    assert_select ".nd-crow__who[title='#{long}'] .nd-crow__short", "LADWP"
+    assert_select ".nd-crow__who[title='Massachusetts Municipal Wholesale Electric'] .nd-crow__name", "MMWEC", "the owner's row says which unit"
+    assert_select ".nd-crow__full", 1
+  end
+
   test "a company name that ends in a period doesn't give the owner sentence two" do
     @southern.update!(name: "Arizona Public Service Co.")
     get plant_path(slug: "plant-vogtle")
