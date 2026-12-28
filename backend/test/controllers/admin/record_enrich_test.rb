@@ -395,6 +395,51 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_equal "human:tosin", lapsed.reviewed_by
   end
 
+  test "one Approve publishes only the page it led with and pages Joy accepts; one Joy or Data Quality questions is closed unpublished (DQ)" do
+    questioned = copy_of(@agreed, "https://news.example/a", ai_recommendation: "needs_review")
+    turned_down = copy_of(@agreed, "https://news.example/b", dq_recommendation: "reject")
+    good = copy_of(@agreed, "https://www.acmefission.com/news")
+    ids = [ @agreed, questioned, turned_down, good ].map(&:id)
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: }
+    assert_equal "Approved.", flash[:notice], flash[:alert]
+    assert_equal %w[merged confirmed confirmed merged], ids.map { |id| Candidate.find(id).status }
+    assert_equal [ @agreed.source_id, good.source_id ].sort, @company.evidence.pluck(:source_id).sort
+  end
+
+  test "Approve all leaves out a fact Data Quality said no to on any page, also when Joy or Data Quality changed since the page loaded (DQ, Copilot)" do
+    @company.update_columns(verification_status: "pending", verified_by: nil)
+    VerificationEvent.where(subject: @company).delete_all
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    ids = [ @agreed.id, copy.id ].sort
+    [ { dq_recommendation: "reject" }, { ai_recommendation: "needs_review", status: "needs_review" } ].each do |change|
+      copy.update_columns(dq_recommendation: nil, ai_recommendation: "recommend_publish", status: "matched")
+      copy.update_columns(change)
+      get enrich_path
+      assert_select "button", text: /Approve all Joy agrees with/, count: 0
+      # Loaded before the change; the second time, before the copy was there at all.
+      [ ids, [ @agreed.id ] ].each do |shown|
+        post admin_record_enrich_agreed_path(type: "Organization", id: @company.id), params: { ids: shown, shown: Admin::CandidatesController.fingerprint(shown) }
+        assert_match "questions one of its pages now", flash[:alert]
+        assert_nil flash[:notice]
+        assert_equal "matched", @agreed.reload.status
+        assert_includes %w[matched needs_review], copy.reload.status
+      end
+    end
+  end
+
+  test "a finding decided or read again since the page loaded gets a message, not an error, and its copies stay open (Copilot)" do
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    approve = -> { post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: [ @agreed.id, copy.id ] } }
+    @agreed.update_columns(status: "rejected")
+    approve.call
+    assert_match "it was decided already", flash[:alert]
+    @agreed.destroy!
+    approve.call
+    assert_redirected_to enrich_path
+    assert_match "its page was read again", flash[:alert]
+    assert copy.reload.status_matched?
+  end
+
   test "Approve all counts a fact once and settles its copies; a copy Joy questions keeps the fact out of it" do
     @company.update_columns(verification_status: "pending", verified_by: nil)
     VerificationEvent.where(subject: @company).delete_all

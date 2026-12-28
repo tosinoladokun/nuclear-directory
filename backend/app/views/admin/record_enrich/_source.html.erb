@@ -6,3 +6,6 @@
   <span class="whitespace-nowrap"><%= source_type_label(item, @company) %></span> ·
   <span class="<%= 'text-ink-muted' unless accepts %>"><%= accepts ? "✓ #{joy}: accept" : (item.ai_recommendation ? "#{joy}: check it" : "#{joy} hasn't checked it yet") %></span>
 </p>
+<% if item.dq_recommendation == "reject" %>
+  <p class="type-small m-0 text-critical"><strong>Data Quality says no:</strong> <%= item.dq_reason.presence || "no reason given" %></p>
+<% end %>

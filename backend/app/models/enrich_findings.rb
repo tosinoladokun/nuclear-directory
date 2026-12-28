@@ -41,10 +41,10 @@ module EnrichFindings
 
   # The findings as facts, each once (Tosin, 27 Dec: Luna's listing came four times, once per page). Only findings
   # with the very same values are one fact: pages that disagree stay apart, so he sees both. It leads with a finding
-  # Joy accepts, then the company's own page, the official record and the rest.
+  # Joy accepts (and Data Quality hasn't turned down), then the company's own page, the official record and the rest.
   def self.facts(items, company)
     facts = items.group_by { |item| same_fact(item) }.values.map do |same|
-      lead, *copies = same.sort_by { |item| [ joy_accepts?(item) ? 0 : 1, SourceType.rank(source_type(item, company)), item.candidate_id ] }
+      lead, *copies = same.sort_by { |item| [ passes?(item) ? 0 : 1, SourceType.rank(source_type(item, company)), item.candidate_id ] }
       Fact.new(lead:, copies:)
     end
     by_lead = facts.index_by { |fact| fact.lead.candidate_id }
@@ -58,6 +58,9 @@ module EnrichFindings
   def self.same_fact(claim) = [ claim.kind, claim.subject_type, claim.subject_id, claim.payload.to_h.sort ]
 
   def self.joy_accepts?(item) = item.ai_recommendation == "recommend_publish" && item.status != "needs_review"
+
+  # Its page may be published without a look of its own: Joy accepts it and Data Quality hasn't said no.
+  def self.passes?(claim) = joy_accepts?(claim) && !DataQuality::Recommendations.says_no?(claim)
 
   def self.source_type(item, company) = SourceType.for(item.source.url, company.domain)
 

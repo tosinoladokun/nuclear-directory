@@ -461,12 +461,6 @@ module DataQuality::Review
           copy.id
         end
       end
-    # The fact itself is approved already: a copy someone else holds just now stays open (inside a caller's own
-    # transaction the whole of it is lost, so the caller hears).
-    rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
-      raise if Candidate.connection.transaction_open?
-
-      []
     end
 
     # Changes some of a candidate's values, then approves it. Link ends and
