@@ -1724,7 +1724,7 @@
   }
   /* A long owner name with a short one: in full where its column holds it, the short one elsewhere. */
   .nd-crow__full { display: none; }
-  @media (min-width: 768px) and (max-width: 1023px), (min-width: 1200px) {
+  @media (min-width: 768px) and (max-width: 1023px), (min-width: 1240px) {
     .nd-crow__full { display: inline; }
     .nd-crow__short { display: none; }
   }
