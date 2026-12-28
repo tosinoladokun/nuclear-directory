@@ -24,6 +24,8 @@ class SocialAgent::Picker
   def self.kinds = ENV.fetch("SOCIAL_POST_KINDS", "spotlight").split(",").map(&:strip).compact_blank
   ALL_KINDS = %w[news link new_company spotlight].freeze
   SPOTLIGHT_COOLDOWN = 8.weeks
+  # Where a headquarters with no source comes from: not a source outside the directory (the writer says "the directory lists").
+  OWN_RECORD = "the directory's own record".freeze
   # The agent tries the first TRIES (5) usable candidates, so ten eligible spotlights are plenty; and no more than SPOTLIGHT_MAX_TRIES companies are built
   # (each builds a CompanyProfile: a few queries), bounding a run (Infra).
   SPOTLIGHT_POOL = 10
@@ -39,7 +41,10 @@ class SocialAgent::Picker
     @holds = value
   end
 
-  def initialize(platform:, now: Time.current, fresh: FRESH, kinds: self.class.kinds, except: nil)
+  # own_record: a headquarters with no source counts, told as the directory's own record. Only for a rehearsal on publicly loaded data, which
+  # can't see the original source (our page is never saved as one); a real post needs a sourced headquarters (DQ).
+  def initialize(platform:, now: Time.current, fresh: FRESH, kinds: self.class.kinds, except: nil, own_record: false)
+    @own_record = own_record
     @kinds = kinds
     @except = except
     @platform = platform
@@ -177,9 +182,9 @@ class SocialAgent::Picker
         stage = " [stage: #{deal.stage_label.downcase}]" if deal.stage
         "#{deal.from_organization.name} and #{deal.to_organization.name}: #{deal.description.squish.delete_suffix('.')}#{" (#{date})" if date}#{stage}#{" [the source names the party as: #{party}]" if party}#{" [source: #{source_label(from, company)}]" if from}"
       end
-      headquarters = [ company.hq_city, company.hq_state ].compact_blank.join(", ") if located
+      headquarters = [ company.hq_city, company.hq_state ].compact_blank.join(", ") if located || @own_record
       facts = { "name" => company.name, "description" => company.description, "description comes from" => source_label(described.source&.url, company),
-                "headquarters" => headquarters.presence, "headquarters comes from" => (source_label(located.source&.url, company) if located),
+                "headquarters" => headquarters.presence, "headquarters comes from" => (located ? source_label(located.source&.url, company) : (OWN_RECORD if headquarters.present?)),
                 "records of its links" => deals.join("; ").presence,
                 "x_handle" => (self.class.tags.dig(company.slug, "x") if @platform == "x") }.compact_blank
       # The opener this post must start with: the first pattern not used in the last five posts on the platform.
@@ -188,7 +193,7 @@ class SocialAgent::Picker
       # The page its description rests on when that is the company's own site (a redirect on the bare homepage doesn't stop it), else the site.
       own = described.source.url if described.source&.url.present? && source_label(described.source.url, company) == "the company's own website"
       item = SocialAgent::Item.new(subject: company, kind: "spotlight", facts:, source_url: own || company.website,
-        source_quote: [ described.quote, located&.quote ].compact.uniq.join("\n"), path: "/companies/#{company.slug}", organization_ids: [ company.id, *told.flat_map { |deal| [ deal.from_organization_id, deal.to_organization_id ] } ].uniq)
+        source_quote: [ described.quote, located ? located.quote : headquarters ].compact.uniq.join("\n"), path: "/companies/#{company.slug}", organization_ids: [ company.id, *told.flat_map { |deal| [ deal.from_organization_id, deal.to_organization_id ] } ].uniq)
       # Complete only (DQ): a role, a website, a description, a sourced headquarters and at least one current link to a published company.
       item if headquarters.present? && deals.any?
     end
@@ -211,8 +216,6 @@ class SocialAgent::Picker
     def source_label(url, company)
       host = SocialAgent::Rules.host(url).to_s.delete_prefix("www.")
       return "an unnamed page" if host.blank?
-      # Our own page for the company is the directory's record, not a source outside it (the writer says "the directory lists").
-      return "the directory's own record" if host == "nuclear-directory.org"
 
       own = [ company.domain, company.website ].compact.map { |site| (site.include?("/") ? SocialAgent::Rules.host(site) : site).to_s.delete_prefix("www.") }.reject(&:blank?)
       own.any? { |site| host == site || host.end_with?(".#{site}") } ? "the company's own website" : "a page on #{host}"

@@ -764,7 +764,16 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     saved = Source.new(url: ours, source_kind: "company_pages", crawl_status: "ok", content_text: "<p>Acme Fission is based in Austin.</p>",
       content_sha256: "o", enrich_organization_id: @company.id).tap { |source| source.save!(validate: false) }
     asked = Class.new { def structured(**) = raise("asked about our own page") }.new
-    assert_empty DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: asked).extract(saved, nil)
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0, llm: asked)
+    claim = Candidate.create!(source: saved, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Austin" }, quote: "Acme Fission is based in Austin.", status: "new")
+    DataQuality::Pipeline.run(plugin.source_kind, plugin:, only: %w[extract])
+    assert claim.reload.status_new?, "its undecided claim stays as it is"
+    assert_nil saved.reload.extracted_sha256
+
+    # A click's re-read leaves it out.
+    saved.update_columns(extracted_sha256: "o")
+    plugin.send(:reread_own_pages, @company.id)
+    assert_equal "o", saved.reload.extracted_sha256
   end
 
   test "a result another request holds tonight defers this one, keeping its results for the retry; one a plugin already holds is left alone; found pages stop at the day's budget (#1030, Copilot)" do

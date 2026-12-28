@@ -43,6 +43,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
   BUSY_TRIES = 3
   BUSY_WAIT = 30
   SEARCH_RESULTS = 5
+  # Asked for in one request (the same price), so dropping our own pages still leaves enough.
+  SEARCH_FETCH = 20
   NUCLEAR = DataQuality::Plugins::WirePress::STRONG_NUCLEAR
   # Is it a US company (DATA.md, "Is it a US company?"; #987): "United States", "U.S." (also before a space), a US ZIP,
   # "Charlotte, NC", "Idaho Falls, Idaho", or a headquarters in a US region ("will remain in the Bay Area").
@@ -786,7 +788,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     def counted_today(key) = CrawlRun.where(source_kind:, stage: "crawl", started_at: Time.current.all_day).where("stats ? '#{key}'").count
 
     def brave(query)
-      uri = URI("#{SEARCH_API}?#{URI.encode_www_form(q: query, count: SEARCH_RESULTS, country: 'us')}")
+      uri = URI("#{SEARCH_API}?#{URI.encode_www_form(q: query, count: SEARCH_FETCH, country: 'us')}")
       response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) do |http|
         http.get(uri.request_uri, { "X-Subscription-Token" => @search_key, "Accept" => "application/json",
           "User-Agent" => DataQuality::Fetcher::USER_AGENT })

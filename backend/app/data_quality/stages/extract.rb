@@ -17,6 +17,9 @@ class DataQuality::Stages::Extract < DataQuality::Stage
 
       # Small batches: page bodies are large (Infra, 15 Nov: out of memory).
       sources.crawl_ok.find_each(batch_size: BATCH) do |source|
+        # One of our own pages saved before it was refused: nothing is taken from it, and what was stays as it is.
+        next if Source.ours?(source.url)
+
         # Over the plug-in's nightly cap of new sources (#513): read on a later night.
         if deferred.include?(source.id)
           stats["deferred"] = stats.fetch("deferred", 0) + 1

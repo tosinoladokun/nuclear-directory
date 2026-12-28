@@ -284,8 +284,6 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   end
 
   def extract(source, run)
-    # One of our own pages saved before it was refused: nothing is taken from it.
-    return [] if Source.ours?(source.url)
     return edgar_claims(source) if source.url.match?(EDGAR_URL)
     # A sitemap is only read for its links, never for claims.
     return [] if source.url.match?(%r{/sitemap\.xml\z})
@@ -477,7 +475,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       done = pages.where.not(extracted_sha256: nil)
       # The page that states what the company is comes first when it lacks a description: it alone may fill it.
       first = description_page_id(id, domain) if @directory.profile_gaps(id).include?("description")
-      ids = (done.where(id: first).ids + done.where.not(id: first).order(fetched_at: :desc).ids).first(room)
+      # Never one of our own pages saved before it was refused (Source.ours?).
+      ours = done.where("sources.url ILIKE ?", "%#{Source::OUR_DOMAIN}%").pluck(:id, :url).filter_map { |source_id, url| source_id if Source.ours?(url) }
+      ids = ((done.where(id: first).ids + done.where.not(id: first).order(fetched_at: :desc).ids) - ours).first(room)
       # Both hashes, so Extract's unchanged-rows shortcut can't skip it.
       Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
       ids.size
