@@ -40,7 +40,7 @@ class SourceCatalog
     "doe_isotope_sites" => { name: "DOE Isotope Program sites", daily: true },
     "nrc_uranium_recovery" => { name: "NRC uranium recovery sites", daily: true },
     "sec_form_d" => { name: "SEC Form D rounds", daily: true },
-    "sec_submissions" => { name: "SEC filing lists", note: "finds each company's Form D filings; the ticker-to-CIK list", daily: true },
+    "sec_submissions" => { name: "SEC filing lists", note: "finds each company's Form D filings; the ticker-to-CIK list and which exchange each ticker is on", daily: true },
     "company_newsrooms" => { name: "Company newsrooms (RSS)", daily: true },
     "federal_register_nrc" => { name: "NRC notices (Federal Register)", daily: true },
     "federal_register_index" => { name: "Federal Register API", note: "finds the NRC's notices", daily: true },

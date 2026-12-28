@@ -121,6 +121,7 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 - **`short_description`** is a noun phrase of at most 40 characters, no final full stop, no company name, no hype: "Uranium mining in Wyoming", not "Mines uranium". It is sourced like the description, with a quote that supports it.
 - **`short_name`** is a display label for a long legal or registered name, only where the company itself uses the short form. It never replaces the name and is never a source of identity.
 - **A company with no current role** (defunct, or absorbed) gets status `acquired` or `defunct`, backed by a primary-source quote, so it leaves the lists. It is never given a role it doesn't have.
+- **A US stock listing is proposed from a company's page only when the SEC lists it today** (`DataQuality::SecListings`): the same ticker, on the same exchange, for the same company, in the SEC's daily list of tickers and exchanges. An old page can state a listing the company has since left (Luna, 27 Dec). The SEC's list has NYSE American companies under NYSE, so it can't tell which of those two is right: check it before approving. With no list from the last 7 days, none is proposed. A listing outside the US has no such list and is proposed as the page states it, so check its date.
 
 ### Buckets and tags (Tosin, 15 Oct; #263, #267)
 

@@ -15,6 +15,7 @@ class DataQuality::Plugins::SecFormDTest < ActiveSupport::TestCase
     stub_request(:get, "https://www.sec.gov/robots.txt").to_return(body: "User-agent: *\nDisallow: /cgi-bin\n")
     @list = stub_request(:get, LIST).to_return(body: file_fixture("sec_form_d/newera_submissions.json").read, headers: { "Content-Type" => "application/json" })
     @tickers = stub_request(:get, Plugin::TICKERS_URL).to_return(body: { "0" => { cik_str: 2028336, ticker: "NUAI", title: "New Era Energy & Digital, Inc." } }.to_json)
+    @listings = stub_request(:get, DataQuality::SecListings::URL).to_return(body: { fields: %w[cik name ticker exchange], data: [ [ 2028336, "New Era Energy & Digital, Inc.", "NUAI", "Nasdaq" ] ] }.to_json)
     @notice = stub_request(:get, NOTICE).to_return(body: file_fixture("sec_form_d/newera_d.xml").read, headers: { "Content-Type" => "text/xml" })
     @company = Organization.create!(name: "New Era Energy & Digital", sec_cik: "0002028336").tap { |c| c.verify!(by: BY); c.aliases.create!(alias: c.name) }
   end
@@ -39,9 +40,11 @@ class DataQuality::Plugins::SecFormDTest < ActiveSupport::TestCase
     run = crawl
     second = crawl
 
-    assert_equal({ "ticker list" => "changed", "lists changed" => 1, "filings new" => 1 }, run.stats)
-    assert_equal({ "ticker list" => "skipped_recent", "lists skipped_recent" => 1, "filings stored_before" => 1 }, second.stats)
+    assert_equal({ "ticker list" => "changed", "exchange list" => "changed", "lists changed" => 1, "filings new" => 1 }, run.stats)
+    assert_equal({ "ticker list" => "skipped_recent", "exchange list" => "skipped_recent", "lists skipped_recent" => 1, "filings stored_before" => 1 }, second.stats)
     assert_requested @tickers, times: 1
+    assert_requested @listings, times: 1
+    assert DataQuality::SecListings.current?(@company, exchange: "NASDAQ", ticker: "NUAI")
     assert_match "NUAI", Source.find_by!(url: Plugin::TICKERS_URL).content_text, "kept for Data Quality to cite a CIK by ticker"
     assert_requested @list, times: 1
     assert_requested @notice, times: 1
