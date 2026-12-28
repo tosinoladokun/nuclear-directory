@@ -327,6 +327,13 @@ class Admin::SocialTest < ActionDispatch::IntegrationTest
     sending.update_columns(updated_at: 20.minutes.ago)
     get admin_social_path
     assert_select "form#social-never-#{sending.id}", 1
+
+    now = Time.current
+    SocialPost.insert_all!(Array.new(100) { |n| { platform: "x", status: "cancelled", subject_type: "NewsItem", subject_id: news.id, text: "Newer #{n}.", created_at: now + 1.minute, updated_at: now } })
+    get admin_social_path
+    assert_select "form#social-never-#{sending.id}", 1, "still there behind 100 newer posts, and only once"
+    assert_select "li[id^=social-post-]", 101
+
     post admin_social_reconcile_path(sending, outcome: "never")
     assert_equal "cancelled", sending.reload.status
   end

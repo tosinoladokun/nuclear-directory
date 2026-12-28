@@ -3,7 +3,9 @@
 class Admin::SocialController < Admin::BaseController
   def show
     @channels = SocialChannel::PLATFORMS.map { |platform| SocialChannel.for(platform) }
-    @posts = SocialPost.order(created_at: :desc).limit(100)
+    # Every post a person has to settle, however old, then the newest 100: an alert about one can always be cleared here (Copilot).
+    unsettled = SocialPost.where(status: "unknown").or(SocialPost.stuck).order(created_at: :desc).to_a
+    @posts = unsettled | SocialPost.order(created_at: :desc).limit(100).to_a
     @queue = SocialPost.waiting.includes(:subject).order(:send_on, :platform)
     @spent = SocialPost.where(status: SocialPost::SENT).in_month(Time.current).sum(:cost_usd)
   end
