@@ -10,13 +10,17 @@ class Admin::RecordEnrichController < Admin::BaseController
   before_action :load_company
 
   REFRESH_FOR = 1.hour
+  GONE = "it was decided already, or its page was read again, since you opened this list. Check the list and try again".freeze
+  QUESTIONED = "Joy or Data Quality questions one of its pages now, so decide it on its own".freeze
 
   def show
-    @items = EnrichFindings.ordered(DataQuality::Review.items(finding_ids), @company)
+    # { finding => why } for those Data Quality said no to, as Today reads it: also when the claim changed since.
+    @said_no = Candidate.where(id: finding_ids, dq_recommendation: "reject").pluck(:id, :dq_reason).to_h
+    @facts = EnrichFindings.facts(DataQuality::Review.items(finding_ids), @company, said_no: @said_no)
     # The shortcut takes what Joy recommends and nothing holds back from a
     # bulk approval (a change to a record a person decided is approved one
-    # at a time, as on Checks).
-    @agreed = @items.select { |item| item.ai_recommendation == "recommend_publish" && item.status != "needs_review" && item.held.nil? }.map(&:candidate_id)
+    # at a time, as on Checks). Every page's copy of the fact has to pass, and none may have Data Quality's no.
+    @agreed = @facts.select { |fact| fact.items.all? { |item| EnrichFindings.joy_accepts?(item) && item.held.nil? && !@said_no.key?(item.candidate_id) } }
     @runs = CrawlRun.where(source_kind: SOURCE_KIND).order(started_at: :desc).limit(4)
     # Reading what its pages say, after they were fetched: still going, or
     # stopped. The first extraction after its read (runs go one at a time),
@@ -109,17 +113,39 @@ class Admin::RecordEnrichController < Admin::BaseController
   # The address's form only: its page may be a saved source already.
   def self.usable_website?(url) = Organization.readable_website?(url)
 
+  # One yes or no on a fact, with its copies from the other pages the card listed, all of it or none. The first is the
+  # one the card led with, which he read: a yes publishes that one, or nothing.
   def decide
-    id = params[:candidate_id].to_i
-    raise ActiveRecord::RecordNotFound unless finding_ids.include?(id)
+    lead = params[:candidate_id].to_i
+    ids = [ lead, *Array(params[:ids]).map(&:to_i) ].uniq & finding_ids
+    # An open claim that isn't this company's finding is never decided here.
+    raise ActiveRecord::RecordNotFound if ids.first != lead && Candidate.find_by(id: lead)&.then { |claim| open?(claim) }
+    # Only copies of one fact, whatever the form says.
+    raise ActiveRecord::RecordNotFound if Candidate.where(id: ids).map { |claim| EnrichFindings.same_fact(claim) }.uniq.many?
 
-    result = if params[:decision] == "approve"
-      DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich").first
-    else
-      DataQuality::Review.reject([ id ], by: actor, reason: "Rejected in Enrich").first
+    errors = []
+    begin
+      ActiveRecord::Base.transaction(requires_new: true) do
+        claims = lock_findings(ids)
+        led = claims[lead]
+        # Decided, or read again from a changed page, since the card was shown.
+        next errors = [ GONE ] unless led && open?(led)
+
+        copies = claims.values.select { |claim| claim != led && open?(claim) && EnrichFindings.same_fact(claim) == EnrichFindings.same_fact(led) }
+        if params[:decision] == "reject"
+          errors = DataQuality::Review.reject([ lead, *copies.map(&:id) ], by: actor, reason: "Rejected in Enrich").flat_map(&:errors)
+        else
+          errors = DataQuality::Review.approve([ lead ], by: actor, reason: "Approved in Enrich").sole.errors
+          settle(led, copies) { |ids| DataQuality::Review.approve(ids, by: actor, reason: "Approved in Enrich") } if errors.empty?
+        end
+        # Review's own rollback is lost inside this transaction, so any refusal takes back the whole of it here.
+        raise ActiveRecord::Rollback if errors.any?
+      end
+    rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
+      errors = [ DataQuality::Review::BUSY ]
     end
-    if result&.ok? then flash[:notice] = params[:decision] == "approve" ? "Approved." : "Rejected."
-    else flash[:alert] = "Not done: #{Array(result&.errors).to_sentence.presence || 'it was decided already'}."
+    if errors.empty? then flash[:notice] = params[:decision] == "approve" ? "Approved." : "Rejected."
+    else flash[:alert] = "Not done: #{errors.uniq.to_sentence}."
     end
     redirect_after admin_record_enrich_path(type: "Organization", id: @company.id)
   end
@@ -139,40 +165,51 @@ class Admin::RecordEnrichController < Admin::BaseController
     directory = DataQuality::DirectoryClient.new
     results = begin
       ActiveRecord::Base.transaction do
-        # Review.approve's order: each claim's source then the claim, in claim
-        # order; then the company.
-        Candidate.where(id: ids).order(:id).pluck(:id, :source_id).each do |id, source_id|
-          Source.lock.find(source_id)
-          Candidate.lock.find(id)
-        end
-        Organization.lock.find(@company.id)
+        claims = lock_findings(ids)
         # Only the company row, locked here, is read before the batch; any
         # other record (a role, a technology) is checked live under its own lock.
         own = Candidate.where(id: ids, subject_type: "Organization", subject_id: @company.id).ids
         company_decided = @company.reload.verified_by.to_s.start_with?("human:")
         decided = own.index_with { company_decided }
         fields = []
+        own_fields = []
         check = lambda do |claim|
           held = DataQuality::Review.held_reason(claim, directory:, decided: decided[claim.id])
           next held if held
 
           mine = claim.kind == "organization" ? claim.payload.to_h.except("name").keys.map { |key| [ claim.subject_id, key ] } : []
-          next "another finding for the same field was approved just now; decide this one on its own" if mine.intersect?(fields)
+          # Another page's copy of the same fact isn't a second finding: it only adds its page.
+          next "another finding for the same field was approved just now; decide this one on its own" if mine.intersect?(fields - own_fields)
 
           nil
         end
-        # One at a time, so a field counts as taken only once its finding is in.
-        ids.flat_map do |id|
+        # One at a time, so a field counts as taken only once its finding is in; a fact's copies together.
+        approve_one = lambda do |id|
           pending = []
           held = lambda do |claim|
             why = check.call(claim)
             pending.concat(claim.kind == "organization" ? claim.payload.to_h.except("name").keys.map { |key| [ claim.subject_id, key ] } : []) unless why
             why
           end
-          DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich: Joy agrees", only_recommended: true, safe_check: held).tap do |result|
-            fields.concat(pending) if result.sole.ok?
+          DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich: Joy agrees", only_recommended: true, safe_check: held).sole.tap do |result|
+            [ fields, own_fields ].each { |taken| taken.concat(pending) } if result.ok?
           end
         end
+        # As they are now, under the locks: a fact with any copy decided since, or questioned by Joy or Data Quality
+        # (one that came after the page was shown included), waits for a decision of its own.
+        now = Candidate.where(id: finding_ids).order(:id).group_by { |claim| EnrichFindings.same_fact(claim) }
+        gone = ids - claims.keys
+        gone.map { |id| DataQuality::Review::Result.new(candidate_id: id, ref: nil, errors: [ GONE ]) } +
+          claims.values.group_by { |claim| EnrichFindings.same_fact(claim) }.map do |fact, copies|
+            stop = if !copies.all? { |claim| open?(claim) } then GONE
+            elsif !(copies | now.fetch(fact, [])).all? { |claim| EnrichFindings.passes?(claim) } then QUESTIONED
+            end
+            next DataQuality::Review::Result.new(candidate_id: copies.first.id, ref: nil, errors: [ stop ]) if stop
+
+            own_fields.clear
+            first, *rest = copies
+            approve_one.call(first.id).tap { |result| settle(first, rest) { |ids| ids.each { |id| approve_one.call(id) } } if result.ok? }
+          end
       end
     rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
       # Rolled back whole: each stays waiting, saying why.
@@ -185,6 +222,26 @@ class Admin::RecordEnrichController < Admin::BaseController
   end
 
   private
+    # The findings, locked as Review.approve locks them (each claim's source then the claim, in claim order), then the
+    # company, so nothing about it changes between a fact's copies. { id => claim }, without any deleted since.
+    def lock_findings(ids)
+      claims = Candidate.where(id: ids).order(:id).pluck(:id, :source_id).filter_map do |id, source_id|
+        Source.lock.find(source_id)
+        Candidate.lock.find_by(id:)
+      end
+      Organization.lock.find(@company.id)
+      claims.index_by(&:id)
+    end
+
+    def open?(claim) = claim.status.in?(%w[new matched needs_review])
+
+    # The other copies of a fact just approved: those Joy accepts and Data Quality hasn't said no to add their pages
+    # (the block approves them); the rest are closed without being published, so one yes settles them all.
+    def settle(approved, copies)
+      yield copies.select { |claim| EnrichFindings.passes?(claim) }.map(&:id)
+      DataQuality::Review.settle_copies(copies.map(&:id), approved_id: approved.id, by: actor)
+    end
+
     # A whole https address a page can be saved under (no spaces, a host).
     def load_company
       raise ActiveRecord::RecordNotFound unless params[:type] == "Organization"

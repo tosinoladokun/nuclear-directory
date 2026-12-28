@@ -59,9 +59,9 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     news = Source.create!(url: "https://www.world-nuclear-news.org/acme", source_kind: "company_pages", crawl_status: "ok", content_sha256: "n", enrich_organization_id: @company.id)
     sec = Source.create!(url: "https://data.sec.gov/submissions/CIK0001849056.json?enrich=1", source_kind: "company_pages", crawl_status: "ok", content_sha256: "s",
       enrich_organization_id: @company.id)
-    from_news = Candidate.create!(source: news, crawl_run: run, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Dallas" },
+    from_news = Candidate.create!(source: news, crawl_run: run, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Dallas", "hq_state" => "TX" },
       quote: "Dallas-based Acme Fission", status: "needs_review", subject_type: "Organization", subject_id: @company.id)
-    official = Candidate.create!(source: sec, crawl_run: run, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Austin" },
+    official = Candidate.create!(source: sec, crawl_run: run, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Austin", "hq_state" => "TX" },
       quote: "Austin, TX", status: "matched", subject_type: "Organization", subject_id: @company.id)
     # The news finding is the oldest here, so unordered it would list first.
     from_news.update_columns(created_at: 3.minutes.ago)
@@ -338,6 +338,145 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     post enrich_path
     assert_nil @company.reload.enriched_at
     assert_operator @company.enrich_requested_at, :<, 2.hours.ago
+  end
+
+
+  # Another page stating what @agreed states.
+  def copy_of(claim, url, **attrs)
+    page = Source.create!(url:, source_kind: "company_pages", crawl_status: "ok", content_sha256: "sha", content_text: claim.quote, enrich_organization_id: @company.id)
+    Candidate.create!(source: page, crawl_run: claim.crawl_run, kind: claim.kind, payload: claim.payload, quote: claim.quote, status: "matched",
+      subject_type: claim.subject_type, subject_id: claim.subject_id, ai_recommendation: "recommend_publish", ai_source_sha256: "sha", **attrs)
+  end
+
+  test "a fact several pages state is one card with its other pages; one Approve settles every copy (Tosin, 27 Dec)" do
+    news = copy_of(@agreed, "https://news.example/acme")
+    own = copy_of(@agreed, "https://www.acmefission.com/news")
+    get enrich_path
+    assert_select "li.nd-wait", 2, "the headquarters once, and the founding year"
+    assert_select "h2 .nd-num", "2"
+    assert_select "#finding-#{@agreed.id} summary", "Also stated on 2 other pages"
+    assert_select "#copies-#{@agreed.id} #copy-#{news.id}", /news\.example.*News or third party/m
+    assert_select "#copies-#{@agreed.id} #copy-#{own.id} a[href=?]", "https://www.acmefission.com/news"
+    assert_select "#finding-#{@agreed.id} form[action*=approve] input[name='ids[]']", 3
+    assert_equal 2, EnrichFindings.count(@company)
+
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: [ @agreed.id, own.id, news.id ] }
+    assert_equal "Approved.", flash[:notice], flash[:alert]
+    assert_equal "Austin", @company.reload.hq_city
+    assert_equal %w[merged merged merged], [ @agreed, own, news ].map { |claim| claim.reload.status }
+    assert @unsure.reload.status_needs_review?, "another fact is still his to decide"
+    get enrich_path
+    assert_select "li.nd-wait", 1
+  end
+
+  test "one Reject turns down every copy; pages that disagree stay two cards" do
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    other = copy_of(@agreed, "https://news.example/acme", payload: @agreed.payload.merge("hq_city" => "Dallas"))
+    get enrich_path
+    assert_select "#finding-#{@agreed.id} .type-body-strong", "Headquarters city: Austin"
+    assert_select "#finding-#{other.id} .type-body-strong", "Headquarters city: Dallas"
+
+    # A form that mixes two facts decides nothing.
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "reject"), params: { ids: [ @agreed.id, other.id ] }
+    assert_response :not_found
+    assert @agreed.reload.status_matched?
+
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "reject"), params: { ids: [ @agreed.id, copy.id ] }
+    assert_equal "Rejected.", flash[:notice], flash[:alert]
+    assert_equal %w[rejected rejected matched], [ @agreed, copy, other ].map { |claim| claim.reload.status }
+  end
+
+  test "a Reject that can't be finished takes nothing back halfway: every copy stays open (DQ)" do
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    refuse = ->(candidate, **) { candidate.id == copy.id ? [ "its record couldn't be retired" ] : [] }
+    original = DataQuality::Review.method(:retire_proposal)
+    DataQuality::Review.define_singleton_method(:retire_proposal, &refuse)
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "reject"), params: { ids: [ @agreed.id, copy.id ] }
+    assert_match "its record couldn't be retired", flash[:alert]
+    assert_equal %w[matched matched], [ @agreed, copy ].map { |claim| claim.reload.status }
+  ensure
+    DataQuality::Review.define_singleton_method(:retire_proposal, original) if original
+  end
+
+  test "a page Joy or Data Quality questions shows on the closed card (Design)" do
+    copy_of(@agreed, "https://news.example/a", ai_recommendation: "needs_review")
+    get enrich_path
+    assert_select "#copies-#{@agreed.id} summary", "Also stated on 1 other page. Joy: check it"
+    copy_of(@agreed, "https://news.example/b", dq_recommendation: "reject", dq_reason: "Another Acme.")
+    get enrich_path
+    assert_select "#copies-#{@agreed.id} summary", "Also stated on 2 other pages. Joy: check 1 of them. Data Quality says no to 1 of them"
+  end
+
+  test "a copy that can't be approved itself is closed by the yes, not asked again" do
+    lapsed = copy_of(@agreed, "https://www.acmefission.com/news", ai_source_sha256: "older")
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: [ @agreed.id, lapsed.id ] }
+    assert_equal "Approved.", flash[:notice], flash[:alert]
+    assert lapsed.reload.status_confirmed?
+    assert_equal "Same as candidate ##{@agreed.id}, approved from another page", lapsed.notes
+    assert_equal "human:tosin", lapsed.reviewed_by
+  end
+
+  test "one Approve publishes only the page it led with and pages Joy accepts; one Joy or Data Quality questions is closed unpublished (DQ)" do
+    questioned = copy_of(@agreed, "https://news.example/a", ai_recommendation: "needs_review")
+    turned_down = copy_of(@agreed, "https://news.example/b", dq_recommendation: "reject")
+    good = copy_of(@agreed, "https://www.acmefission.com/news")
+    ids = [ @agreed, questioned, turned_down, good ].map(&:id)
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: }
+    assert_equal "Approved.", flash[:notice], flash[:alert]
+    assert_equal %w[merged confirmed confirmed merged], ids.map { |id| Candidate.find(id).status }
+    assert_equal [ @agreed.source_id, good.source_id ].sort, @company.evidence.pluck(:source_id).sort
+  end
+
+  test "Approve all leaves out a fact Data Quality said no to on any page, also when Joy or Data Quality changed since the page loaded (DQ, Copilot)" do
+    @company.update_columns(verification_status: "pending", verified_by: nil)
+    VerificationEvent.where(subject: @company).delete_all
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    ids = [ @agreed.id, copy.id ].sort
+    [ { dq_recommendation: "reject" }, { ai_recommendation: "needs_review", status: "needs_review" } ].each do |change|
+      copy.update_columns(dq_recommendation: nil, ai_recommendation: "recommend_publish", status: "matched")
+      copy.update_columns(change)
+      get enrich_path
+      assert_select "button", text: /Approve all Joy agrees with/, count: 0
+      # Loaded before the change; the second time, before the copy was there at all.
+      [ ids, [ @agreed.id ] ].each do |shown|
+        post admin_record_enrich_agreed_path(type: "Organization", id: @company.id), params: { ids: shown, shown: Admin::CandidatesController.fingerprint(shown) }
+        assert_match "questions one of its pages now", flash[:alert]
+        assert_nil flash[:notice]
+        assert_equal "matched", @agreed.reload.status
+        assert_includes %w[matched needs_review], copy.reload.status
+      end
+    end
+  end
+
+  test "a finding decided or read again since the page loaded gets a message, not an error, and its copies stay open (Copilot)" do
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    approve = -> { post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: [ @agreed.id, copy.id ] } }
+    @agreed.update_columns(status: "rejected")
+    approve.call
+    assert_match "it was decided already", flash[:alert]
+    @agreed.destroy!
+    approve.call
+    assert_redirected_to enrich_path
+    assert_match "its page was read again", flash[:alert]
+    assert copy.reload.status_matched?
+  end
+
+  test "Approve all counts a fact once and settles its copies; a copy Joy questions keeps the fact out of it" do
+    @company.update_columns(verification_status: "pending", verified_by: nil)
+    VerificationEvent.where(subject: @company).delete_all
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    ids = [ @agreed.id, copy.id ].sort
+    get enrich_path
+    assert_select "button", /Approve all Joy agrees with \(1\)/
+    copy.update_columns(ai_recommendation: "needs_review", status: "needs_review")
+    get enrich_path
+    assert_select "button", text: /Approve all Joy agrees with/, count: 0
+    copy.update_columns(ai_recommendation: "recommend_publish", status: "matched")
+
+    post admin_record_enrich_agreed_path(type: "Organization", id: @company.id), params: { ids:, shown: Admin::CandidatesController.fingerprint(ids) }
+    assert_equal "Approved 1 finding.", flash[:notice], flash[:alert]
+    assert_nil flash[:alert]
+    assert_equal %w[merged merged], [ @agreed, copy ].map { |claim| claim.reload.status }
   end
 
   test "a role decided by a person after the page loaded isn't approved again by Approve all" do

@@ -45,23 +45,24 @@
           Not read yet. It reads its SEC record.
         <% end %>
       </p>
-      <%= button_to "Read its pages", admin_record_enrich_path(type: "Organization", id: @company.id), class: "nd-btn #{@items.any? ? 'nd-btn--outline' : 'nd-btn--primary'} type-ui" %>
+      <%= button_to "Read its pages", admin_record_enrich_path(type: "Organization", id: @company.id), class: "nd-btn #{@facts.any? ? 'nd-btn--outline' : 'nd-btn--primary'} type-ui" %>
   </section>
 
-  <% if @items.any? %>
-    <% held = @items.count { |item| item.ai_recommendation == "recommend_publish" && item.status != "needs_review" && item.held } %>
+  <% if @facts.any? %>
+    <% held = @facts.count { |fact| EnrichFindings.joy_accepts?(fact.lead) && fact.lead.held } %>
     <% if @agreed.empty? && held.positive? %>
       <p class="type-small text-ink-muted m-0">No Approve all here: these change what a person already decided, so approve them one at a time.</p>
     <% end %>
     <% if @agreed.any? %>
       <section class="nd-panel nd-stack" aria-label="Shortcut">
         <p class="type-body m-0"><%= joy %> agrees with <%= pluralize(@agreed.size, "finding") %> below. One click approves them, each checked once more first. A change to something a person already decided isn't in it: approve those one at a time.</p>
+        <% agreed_ids = @agreed.flat_map(&:ids).sort %>
         <%= button_to "Approve all #{joy} agrees with (#{@agreed.size})", admin_record_enrich_agreed_path(type: "Organization", id: @company.id),
-          params: { ids: @agreed.sort, shown: Admin::CandidatesController.fingerprint(@agreed.sort) }, class: "nd-btn nd-btn--primary type-ui" %>
+          params: { ids: agreed_ids, shown: Admin::CandidatesController.fingerprint(agreed_ids) }, class: "nd-btn nd-btn--primary type-ui" %>
       </section>
     <% end %>
 
-    <h2 class="type-admin-h2 m-0">What its pages state <span class="type-data nd-num text-ink-muted"><%= @items.size %></span></h2>
+    <h2 class="type-admin-h2 m-0">What its pages state <span class="type-data nd-num text-ink-muted"><%= @facts.size %></span></h2>
     <ol class="nd-waits">
       <% if @extract&.running? %>
         <p class="type-small text-ink-muted m-0">Still working out what its other pages state; more may appear here.</p>
@@ -70,8 +71,10 @@
       <% elsif @progress == :stopped %>
         <p class="type-small m-0">Reading its pages stopped with an error, so some findings may be missing. Read its pages again to retry.</p>
       <% end %>
-      <% @items.each do |item| %>
-        <% joy_accepts = item.ai_recommendation == "recommend_publish" && item.status != "needs_review" %>
+      <%# Each fact once, whatever number of pages state it: one Approve or Reject settles every copy. %>
+      <% @facts.each do |fact| %>
+        <% item = fact.lead %>
+        <% joy_accepts = EnrichFindings.joy_accepts?(item) %>
         <li class="nd-wait" id="finding-<%= item.candidate_id %>">
           <div class="nd-wait__what">
             <p class="type-kicker text-ink-muted m-0"><span class="nd-num">#<%= item.candidate_id %></span></p>
@@ -80,17 +83,29 @@
             <% if replaced.any? %>
               <p class="type-small m-0">Now: <%= replaced.map { |field| replaced.one? ? @company[field].to_s : "#{field_label(field)} #{@company[field]}" }.join(", ") %>. Approving replaces it.</p>
             <% end %>
-            <%= render "admin/quote", claim: item %>
-            <p class="type-small m-0">
-              <% if (url = safe_url(item.source.url)) %><%= link_to "#{source_host(url)} ↗", url, class: "nd-link", target: "_blank", rel: "noopener" %> · <% end %>
-              <span class="whitespace-nowrap"><%= source_type_label(item, @company) %></span> ·
-              <span class="<%= 'text-ink-muted' unless joy_accepts %>"><%= joy_accepts ? "✓ #{joy}: accept" : (item.ai_recommendation ? "#{joy}: check it" : "#{joy} hasn't checked it yet") %></span>
-            </p>
+            <%= render "admin/record_enrich/source", item:, joy: %>
+            <% if fact.copies.any? %>
+              <details class="nd-fold" id="copies-<%= item.candidate_id %>">
+                <%# What anyone questions on those pages shows while they're folded. %>
+                <% check = fact.copies.count { |copy| copy.ai_recommendation && !EnrichFindings.joy_accepts?(copy) } %>
+                <% no = fact.copies.count { |copy| @said_no.key?(copy.candidate_id) } %>
+                <% of_them = ->(count) { fact.copies.one? ? "it" : "#{count} of them" } %>
+                <%# One span: the summary is a flex row, where each part would be a column. %>
+                <summary class="type-small"><span>Also stated on <%= pluralize(fact.copies.size, "other page") %><% if check.positive? %>. <strong><%= joy %>: check <%= of_them.(check) %></strong><% end %><% if no.positive? %>. <strong class="text-critical">Data Quality says no to <%= of_them.(no) %></strong><% end %></span></summary>
+                <div class="nd-fold__body nd-stack">
+                  <% fact.copies.each do |copy| %>
+                    <div class="nd-stack" id="copy-<%= copy.candidate_id %>"><%= render "admin/record_enrich/source", item: copy, joy: %></div>
+                  <% end %>
+                </div>
+              </details>
+            <% end %>
           </div>
           <div class="nd-wait__actions type-ui">
             <%= button_to "Approve", admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: item.candidate_id, decision: "approve"),
+              params: { ids: fact.ids },
               class: "nd-btn #{joy_accepts ? 'nd-btn--primary' : 'nd-btn--outline'}" %>
             <%= button_to "Reject", admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: item.candidate_id, decision: "reject"),
+              params: { ids: fact.ids },
               class: "nd-btn nd-btn--outline" %>
           </div>
         </li>
