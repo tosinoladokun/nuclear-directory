@@ -7,7 +7,7 @@
 <div class="nd-stack">
   <%= render "admin/crumbs", parent_label: @company.name, parent_path: record, current: "Enrich" %>
   <h1 class="type-admin-h1 m-0">Enrich <%= @company.name %></h1>
-  <p class="type-body m-0">Reads the company's own pages, and its SEC record if it's public, for what they state about it. Each finding comes with the sentence it's from. Nothing goes live until you approve it, here or in Today.</p>
+  <p class="type-body m-0">Reads the company's own pages, and its SEC record if it's public, for what they state about it. Each finding comes with the sentence it's from and whose page it's on: the company's, an official record, or news and other third parties. The company's and the official record come first. Nothing goes live until you approve it, here or in Today.</p>
 
   <% if @step %>
     <% steps = [ [ :reading, "Reading its pages" ], [ :pulling, "Pulling out what they state" ], [ :checking, "Checking each finding" ] ] %>
@@ -83,6 +83,7 @@
             <%= render "admin/quote", claim: item %>
             <p class="type-small m-0">
               <% if (url = safe_url(item.source.url)) %><%= link_to "#{source_host(url)} ↗", url, class: "nd-link", target: "_blank", rel: "noopener" %> · <% end %>
+              <%= source_type_label(item, @company) %> ·
               <span class="<%= 'text-ink-muted' unless joy_accepts %>"><%= joy_accepts ? "✓ #{joy}: accept" : (item.ai_recommendation ? "#{joy}: check it" : "#{joy} hasn't checked it yet") %></span>
             </p>
           </div>

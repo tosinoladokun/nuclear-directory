@@ -12,7 +12,7 @@ class Admin::RecordEnrichController < Admin::BaseController
   REFRESH_FOR = 1.hour
 
   def show
-    @items = DataQuality::Review.items(finding_ids)
+    @items = EnrichFindings.ordered(DataQuality::Review.items(finding_ids), @company)
     # The shortcut takes what Joy recommends and nothing holds back from a
     # bulk approval (a change to a record a person decided is approved one
     # at a time, as on Checks).

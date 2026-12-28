@@ -54,6 +54,26 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_equal "human:tosin", @unsure.reviewed_by
   end
 
+  test "each finding says whose page it is on, and the company's own and the official record come before news for the same fact (#1030)" do
+    run = CrawlRun.order(:started_at).last
+    news = Source.create!(url: "https://www.world-nuclear-news.org/acme", source_kind: "company_pages", crawl_status: "ok", content_sha256: "n", enrich_organization_id: @company.id)
+    sec = Source.create!(url: "https://data.sec.gov/submissions/CIK0001849056.json?enrich=1", source_kind: "company_pages", crawl_status: "ok", content_sha256: "s",
+      enrich_organization_id: @company.id)
+    from_news = Candidate.create!(source: news, crawl_run: run, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Dallas" },
+      quote: "Dallas-based Acme Fission", status: "needs_review", subject_type: "Organization", subject_id: @company.id)
+    official = Candidate.create!(source: sec, crawl_run: run, kind: "organization", payload: { "name" => "Acme Fission", "hq_city" => "Austin" },
+      quote: "Austin, TX", status: "matched", subject_type: "Organization", subject_id: @company.id)
+    # The news finding is the oldest here, so unordered it would list first.
+    from_news.update_columns(created_at: 3.minutes.ago)
+    get enrich_path
+    assert_select "#finding-#{@agreed.id}", /Company site/
+    assert_select "#finding-#{official.id}", /Official record/
+    assert_select "#finding-#{from_news.id}", /News or third party/
+    ids = css_select("li.nd-wait").map { |li| li["id"].delete_prefix("finding-").to_i }
+    assert_operator ids.index(@agreed.id), :<, ids.index(official.id)
+    assert_operator ids.index(official.id), :<, ids.index(from_news.id)
+  end
+
   test "Approve all Joy agrees with takes only the list shown, only what Joy recommends, never a change to a decided record" do
     get enrich_path
     assert_select "button", text: /Approve all Joy agrees with/, count: 0 # the company was decided by a person: one at a time

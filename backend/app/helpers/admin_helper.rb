@@ -532,6 +532,9 @@ module AdminHelper
     url.to_s
   end
 
+  # Whose page a finding is from (#1030): the company's own site, an official record, or news and third parties.
+  def source_type_label(item, company) = SourceType.label(EnrichFindings.source_type(item, company))
+
   def safe_url(url)
     uri = URI.parse(url.to_s.strip)
     url.to_s.strip if %w[http https].include?(uri.scheme&.downcase) && uri.host.present?
