@@ -100,7 +100,8 @@ Pass `id:` to update a fact you already know. Get ids for other records from
   `domain` defaults to the website's; pass `domain: nil` to leave it blank,
   for example when several organizations share one website.
 - **Relationship types**: `supplies`, `invests_in` (equity), `funds` (grants
-  and awards), `offtake_with`, `subsidiary_of` (child → parent).
+  and awards), `offtake_with`, `subsidiary_of` (child → parent),
+  `co_owns` (owner → joint venture).
 - **Facility link types**: `owns`, `operates`, `vendor_for`, `offtakes_from`.
 
 ### Filling blanks

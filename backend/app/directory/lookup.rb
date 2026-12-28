@@ -483,7 +483,7 @@ module Directory
     # How a link reads to a person (VOICE.md's fixed verbs and words).
     LINK_VERBS = {
       "supplies" => "supplies", "invests_in" => "invests in", "funds" => "funds",
-      "offtake_with" => "has an offtake agreement with", "subsidiary_of" => "is a subsidiary of",
+      "offtake_with" => "has an offtake agreement with", "subsidiary_of" => "is a subsidiary of", "co_owns" => "co-owns",
       "owns" => "owns", "operates" => "operates", "vendor_for" => "is a vendor for", "offtakes_from" => "offtakes from"
     }.freeze
     # What a company with each role is, in a sentence ("TerraPower is a reactor

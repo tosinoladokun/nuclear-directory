@@ -43,7 +43,7 @@ module DataQuality::Review
   # The verbs a link added by hand may use (#202 part 2b), in the admin's
   # words: company to company, and company to plant.
   COMPANY_LINK_VERBS = { "supplies" => "supplies", "invests_in" => "invests in", "funds" => "funds",
-    "offtake_with" => "buys power from", "subsidiary_of" => "is a subsidiary of" }.freeze
+    "offtake_with" => "buys power from", "subsidiary_of" => "is a subsidiary of", "co_owns" => "co-owns" }.freeze
   PLANT_LINK_VERBS = { "owns" => "owns", "operates" => "operates", "vendor_for" => "is the reactor developer for",
     "offtakes_from" => "buys power from" }.freeze
   # A link added by hand, as the preview says it: "Meta funds TerraPower".

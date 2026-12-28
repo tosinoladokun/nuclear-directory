@@ -176,6 +176,9 @@ class ConnectionsMap
     def build_company(profile)
       current(profile.parents).each { |link| add(link.to_organization, centre.record, "owns", [ link ]) }
       current(profile.subsidiaries).each { |link| add(centre.record, link.from_organization, "owns", [ link ]) }
+      # A share of a venture is an "owns" arrow, as a share of a plant is.
+      current(profile.co_owners).each { |link| add(link.from_organization, centre.record, "owns", [ link ]) }
+      current(profile.joint_ventures).each { |link| add(centre.record, link.to_organization, "owns", [ link ]) }
       current(profile.deals).each do |deal|
         next note(deal) unless self.class.signed?(deal)
 
