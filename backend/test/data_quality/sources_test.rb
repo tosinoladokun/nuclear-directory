@@ -43,6 +43,17 @@ class DataQuality::SourcesTest < ActiveSupport::TestCase
     end
   end
 
+  test "refuses a page of our own site, any subdomain, new or already saved; a look-alike host is fine" do
+    %w[https://nuclear-directory.org https://www.nuclear-directory.org/companies/oklo http://NUCLEAR-DIRECTORY.org/data https://mail.nuclear-directory.org/x].each do |url|
+      result = DataQuality::Sources.find_or_create(url:)
+      assert_not result.ok?, url
+      assert_match "our own site", result.errors.join
+    end
+    Source.new(url: "https://nuclear-directory.org/companies/old", source_kind: "web_page").save!(validate: false)
+    assert_not DataQuality::Sources.find_or_create(url: "https://nuclear-directory.org/companies/old").ok?
+    %w[https://notnuclear-directory.org/a https://nuclear-directory.org.example.com/a https://example.com/nuclear-directory.org].each { |url| assert DataQuality::Sources.find_or_create(url:).ok?, url }
+  end
+
   test "accepts ordinary web addresses, including encoded characters and ports" do
     %w[
       http://example.com

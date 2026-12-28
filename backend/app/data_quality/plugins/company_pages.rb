@@ -284,6 +284,8 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   end
 
   def extract(source, run)
+    # One of our own pages saved before it was refused: nothing is taken from it.
+    return [] if Source.ours?(source.url)
     return edgar_claims(source) if source.url.match?(EDGAR_URL)
     # A sitemap is only read for its links, never for claims.
     return [] if source.url.match?(%r{/sitemap\.xml\z})
@@ -442,6 +444,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     def page(url, for_id: nil)
       url = url.to_s.strip
       return unless url.match?(%r{\Ahttps?://}i)
+      return if Source.ours?(url)
 
       source = Source.find_or_create_by!(url:) { |new_page| new_page.source_kind = source_kind }
       source.update!(source_kind:) if source.source_kind == "web_page"
@@ -642,7 +645,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         end
         done += 1
         stats["field_searches"] = stats.fetch("field_searches", 0) + 1 if status == :ok
-        urls.reject { |url| (URI(url).host.to_s.downcase rescue "").match?(SEARCH_SKIP) }.each do |url|
+        urls.reject { |url| Source.ours?(url) || (URI(url).host.to_s.downcase rescue "").match?(SEARCH_SKIP) }.each do |url|
           key = site_key(url)
           if read_for.key?(key) && read_for[key] != id
             stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1

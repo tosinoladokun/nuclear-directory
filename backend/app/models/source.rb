@@ -61,6 +61,7 @@ class Source < ApplicationRecord
 
   validates :url, presence: true, uniqueness: true
   validate :url_is_a_web_address
+  validate :url_is_not_our_own, on: :create
   validates :source_kind, presence: true
 
   # Absolute http(s) URLs only. Sources are shown as links, so anything else
@@ -72,7 +73,21 @@ class Source < ApplicationRecord
     false
   end
 
+  # Our own site, any subdomain included: it repeats what other sources state, so it's never a source itself (27 Dec: Enrich's
+  # web search returned our page for ARPA-E). A new row for one is refused; crawlers skip its links with this.
+  OUR_DOMAIN = "nuclear-directory.org".freeze
+  def self.ours?(url)
+    host = URI.parse(url.to_s.strip).host.to_s.downcase.delete_suffix(".")
+    host == OUR_DOMAIN || host.end_with?(".#{OUR_DOMAIN}")
+  rescue URI::InvalidURIError
+    false
+  end
+
   private
+    def url_is_not_our_own
+      errors.add(:url, "is a page of our own site, which is never a source") if self.class.ours?(url)
+    end
+
     def url_is_a_web_address
       return if url.blank? || self.class.web_address?(url)
 
