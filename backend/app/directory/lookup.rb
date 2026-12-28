@@ -490,7 +490,7 @@ module Directory
     # developer"), in visitors' words. A role not listed reads "has the role …".
     ROLE_WORDS = {
       "fuel" => "a fuel supplier", "mining" => "a uranium miner", "conversion" => "a uranium converter",
-      "enrichment" => "a uranium enricher", "fabrication" => "a fuel fabricator",
+      "enrichment" => "a uranium enricher", "fabrication" => "a fuel fabricator", "fuel_recycling" => "a nuclear fuel recycler",
       "reactor_vendor" => "a reactor developer", "reactor_services" => "a repair and services company",
       "utility" => "a utility", "operator" => "an operator", "data_center_offtaker" => "a power buyer",
       "coolant" => "a coolant supplier", "molten_salt" => "a molten salt coolant supplier",

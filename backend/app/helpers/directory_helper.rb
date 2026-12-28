@@ -54,6 +54,7 @@ module DirectoryHelper
     "conversion" => "Uranium conversion",
     "enrichment" => "Enrichment",
     "fabrication" => "Fuel fabrication",
+    "fuel_recycling" => "Fuel recycling",
     "reactor_vendor" => "Reactor designer",
     "project_developer" => "Project developer",
     "reactor_services" => "Repair and services",
@@ -431,7 +432,7 @@ module DirectoryHelper
   # uranium miner, plants and deals". Roles not listed use their label.
   TITLE_ROLES = {
     "fuel" => "fuel supplier", "mining" => "uranium miner", "conversion" => "uranium converter",
-    "enrichment" => "enrichment company", "fabrication" => "fuel fabricator",
+    "enrichment" => "enrichment company", "fabrication" => "fuel fabricator", "fuel_recycling" => "nuclear fuel recycler",
     "reactor_vendor" => "reactor developer", "reactor_services" => "nuclear services company",
     "utility" => "utility", "operator" => "plant operator", "data_center_offtaker" => "power buyer",
     "venture_capital" => "investor"
