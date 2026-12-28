@@ -648,7 +648,7 @@
   .nd-shell { display: flex; min-height: 100vh; background: var(--nd-paper); }
   .nd-shell__side { flex: none; width: 240px; box-sizing: border-box; padding: var(--nd-space-6) var(--nd-space-4); border-right: var(--nd-hairline) solid var(--nd-rule); display: flex; flex-direction: column; gap: 2px; }
   .nd-shell__brand { display: flex; justify-content: space-between; align-items: center; gap: var(--nd-space-3); padding: 0 var(--nd-space-3) 20px; }
-  .nd-shell__brand .nd-wordmark__svg { height: 20px; }
+  .nd-shell__brand .nd-wordmark__svg { height: 16px; } /* 172px wide: the menu has room for 183 */
   .nd-shell__menu { display: none; }
   .nd-shell__nav { display: flex; flex-direction: column; gap: 2px; }
   .nd-shell__nav a { display: flex; justify-content: space-between; align-items: center; gap: var(--nd-space-3); min-height: 44px; padding: 0 var(--nd-space-3); color: var(--nd-ink); text-decoration: none; }
