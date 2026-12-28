@@ -178,7 +178,8 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the about page: the facts, who runs it with a link to Tosin, and no profit line" do
     get about_path
-    %w[Covers Sources Data\ licence Code\ licence Dataset Price].each { |label| assert_select ".nd-glance dt", text: /#{label}/ }
+    %w[Covers Sources Data\ licence Code\ licence Dataset].each { |label| assert_select ".nd-glance dt", text: /#{label}/ }
+    assert_select ".nd-glance dt", text: "Price", count: 0
     assert_select ".nd-glance", text: /v2026\.11/
     assert_select "#who ~ p, #who + p", /builds and runs Nuclear Directory\. Hosting is supported by Render\./
     assert_select "a[href='https://tosinoladokun.com']", "Tosin Oladokun"
