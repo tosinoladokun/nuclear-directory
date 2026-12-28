@@ -106,6 +106,21 @@ class Api::SocialSourceChangeTest < ActionDispatch::IntegrationTest
     assert_refused "not_waiting"
   end
 
+  test "a page slow enough for the post's day to come changes nothing" do
+    approve
+    SocialAgent::SourceChange.fetcher = Page.new { travel_to Time.find_zone(SocialAgent::ZONE).local(2026, 11, 24, 0, 1) }
+    change
+    assert_refused "too_late"
+  end
+
+  test "an answer that can't be read is a refusal, not an error" do
+    approve
+    SocialAgent::SourceChange.fetcher = Page.new { raise Net::HTTPBadResponse, "wrong status line" }
+    change
+    assert_refused "source_unreachable"
+    assert_not_includes response.body, "wrong status line"
+  end
+
   test "an address that isn't a full https one, or is the one it has, is refused" do
     [ "", "http://example.org/new-page", "example.org", "https://", "https://user:pass@example.org/", "https://example.org/#{'a' * 2_000}", "https://exa mple.org" ].each do |url|
       change(url)
