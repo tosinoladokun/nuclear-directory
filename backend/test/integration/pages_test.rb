@@ -136,7 +136,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the about page's summary is one sentence: what the directory is (Tosin, 27 Nov)" do
     get about_path
-    assert_select "p.nd-info__summary", text: "Nuclear Directory is a free reference to the companies and plants of the US nuclear industry."
+    assert_select "p.nd-info__summary", text: "Nuclear Directory is a reference to the companies and plants of the US nuclear industry."
   end
 
   test "the about page lists the public sources a fact needs, as a list (Tosin, 27 Nov)" do
