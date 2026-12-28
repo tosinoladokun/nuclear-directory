@@ -123,6 +123,7 @@ class LinkCard
     NAME_LEADING = 1.02
     NAME_OUTDENT = 4 # the display font's capitals start a little inside their box
     NAME_LIFT = 6 # with no line over it, the name sits this much above the middle
+    NAME_MARGIN = 24 # at least, above and below the name
     WORDMARK_WIDTH = 420
     TOP = BAND_HEIGHT + PAD_TOP
     BOTTOM = HEIGHT - PAD_BOTTOM
@@ -153,7 +154,7 @@ class LinkCard
     def draw_name(parts)
       size, lines = name_lines
       line_height = size * NAME_LEADING
-      center = line ? (TOP + LINE_HEIGHT + BOTTOM) / 2.0 : (TOP + BOTTOM) / 2.0 - NAME_LIFT
+      center = (name_top + BOTTOM) / 2.0 - (line ? 0 : NAME_LIFT)
       top = center - lines.size * line_height / 2
       lines.each_with_index { |text, i| draw_text(parts, text, PAD_SIDE - NAME_OUTDENT, top + line_height * (i + 0.5), NAME.merge(size:)) }
     end
@@ -162,12 +163,18 @@ class LinkCard
       parts << Font.path(text, x, Font.centered_baseline(center, **style), fill: INK, **style)
     end
 
-    # The largest step at which the name fits two lines, else three lines at
-    # the smallest. Only a name longer than that is cut, with "…".
+    def name_top = line ? TOP + LINE_HEIGHT : TOP
+
+    # The largest step at which the name fits two lines and keeps NAME_MARGIN
+    # clear above and below, else three lines at the smallest. Only a name
+    # longer than that is cut, with "…".
     def name_lines
+      room = BOTTOM - name_top - 2 * NAME_MARGIN
       name_sizes.each do |size|
         lines = Font.wrap(name, TEXT_WIDTH, **NAME, size:)
-        return [ size, Font.balance(lines, **NAME, size:) ] if lines && lines.size <= (size == name_sizes.last ? 3 : 2)
+        next unless lines && lines.size <= (size == name_sizes.last ? 3 : 2) && lines.size * size * NAME_LEADING <= room
+
+        return [ size, Font.balance(lines, **NAME, size:) ]
       end
       size = name_sizes.last
       style = NAME.merge(size:)

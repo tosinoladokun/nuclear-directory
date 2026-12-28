@@ -13,7 +13,7 @@ class LinkCardTest < ActiveSupport::TestCase
     assert_equal "Power plant · Waynesboro", LinkCard.for_plant(vogtle(city: "Waynesboro", state: nil)).line
   end
 
-  def name_lines(name) = LinkCard.new(name:).send(:name_lines)
+  def name_lines(name) = LinkCard.new(name:, line: "Reactor designer").send(:name_lines)
 
   def name_width(line, size) = LinkCard::Font.width(line, font: :display, size:, tracking: -0.018)
 
@@ -26,6 +26,11 @@ class LinkCardTest < ActiveSupport::TestCase
   test "two lines are as even as they can be" do
     assert_equal [ 100, [ "Power plant owners", "and operators" ] ], name_lines("Power plant owners and operators")
     assert_equal [ "Florida Power", "& Light Co." ], name_lines("Florida Power & Light Co.").last
+  end
+
+  test "two lines keep 24px clear above and below, so under a line they never take the largest step" do
+    assert_equal [ 140, [ "Centrus Energy" ] ], name_lines("Centrus Energy"), "two lines at 168 would crowd the line above"
+    assert_equal [ 140, [ "Florida Power", "& Light Co." ] ], name_lines("Florida Power & Light Co.")
   end
 
   test "a name too long for two lines at the smallest step gets a third, and is cut with '…' only past that" do
