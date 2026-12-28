@@ -100,7 +100,13 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     end
   end
 
+  def sec_lists(*rows)
+    Source.create!(url: DataQuality::SecListings::URL, source_kind: "sec_submissions", crawl_status: "ok", fetched_at: Time.current,
+      content_text: { fields: %w[cik name ticker exchange], data: rows }.to_json)
+  end
+
   test "part 2: a listing with its ticker in the quote, and links naming the other party, in the directory's verbs" do
+    sec_lists([ 1, "ACME FISSION INC", "ACME", "Nasdaq" ])
     page = <<~HTML
       <html><body><p>Acme Fission Inc. designs small modular reactors.</p><p>Acme Fission trades on NASDAQ under the symbol ACME.</p>
       <p>Acme Fission supplies fuel to Bright Power.</p><p>Acme Fission operates Latest Point.</p><p>Big Fund invested in Acme Fission.</p></body></html>
@@ -266,7 +272,23 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_equal 1, payloads.map { |p| p["external_id"] }.uniq.size, "$37 million and $37M are one round"
   end
 
+  # Luna, 27 Dec: an old press release said NASDAQ, after the shares had moved.
+  test "a listing on an old page isn't proposed when the SEC's list no longer has it; one abroad is, as the page states it" do
+    sec_lists([ 1, "ACME FISSION INC", "ACME", "OTC" ])
+    quotes = { "NASDAQ" => "Acme Fission trades on NASDAQ as ACME.", "OTC" => "Acme Fission trades on the OTC market as ACME.", "TSX" => "Acme Fission trades on the TSX as ACME." }
+    stub_request(:get, HOME).to_return(body: "<html><body>#{quotes.values.map { |quote| "<p>#{quote}</p>" }.join}</body></html>", headers: { "Content-Type" => "text/html" })
+    @company.update_columns(enrich_requested_at: Time.current)
+    DataQuality::Plugins::CompanyPages.new(gap_fill: 0).crawl(nil)
+    proposed = quotes.select do |exchange, quote|
+      found = { "description" => nil, "hq_city" => nil, "hq_state" => nil, "founded_year" => nil, "legal_name" => nil, "roles" => [], "technologies" => [],
+        "listing" => { "exchange" => exchange, "ticker" => "ACME", "quote" => quote }, "links" => [], "rounds" => [], "deals" => [] }
+      DataQuality::Plugins::CompanyPages.new(llm: FakeLLM.new(found)).extract(Source.find_by!(url: HOME), nil).any? { |claim| claim[:payload].key?("ticker") }
+    end
+    assert_equal %w[OTC TSX], proposed.keys
+  end
+
   test "an amount ending a sentence counts; tickers with digits or a hyphen are kept" do
+    sec_lists([ 1, "ACME FISSION INC", "BRK-B", "NYSE" ])
     page = "<html><body><p>We closed a Series B funding round of $37 million.</p><p>Acme Fission is listed on NYSE as BRK-B.</p></body></html>"
     stub_request(:get, HOME).to_return(body: page, headers: { "Content-Type" => "text/html" })
     @company.update_columns(enrich_requested_at: Time.current)

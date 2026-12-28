@@ -341,6 +341,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # never looks like a dropped role (Copilot) and never proposes a new one.
     roles = company.verification_status == "pending" ? nil : @directory.role_keys(company.id)
     claims = candidates(company.name, found, text, url: source.url, roles:)
+    claims.reject! { |claim| claim[:payload].key?("ticker") && out_of_date_listing?(company, claim[:payload]) }
     # One description per company per read (DQ, 31 Oct): only from the page
     # that says what the company is (its About page, else its home page).
     claims.reject! { |claim| claim[:kind] == "organization" && claim[:payload].key?("description") } unless found_page?(company, source) || description_page?(source, company)
@@ -356,6 +357,13 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       else false
       end
     end
+  end
+
+  # A US listing the SEC's list doesn't have today: the page may be years old. Its EDGAR record is read separately.
+  # Listings abroad have no such list and are proposed as the page states them.
+  def out_of_date_listing?(company, listing)
+    DataQuality::SecListings.covers?(listing["exchange"]) &&
+      !DataQuality::SecListings.current?(company, exchange: listing["exchange"], ticker: listing["ticker"])
   end
 
   PAGE_DATA_NOTE = "Quote from page data (meta, structured or embedded data), not the page's visible text".freeze
