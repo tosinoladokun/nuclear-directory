@@ -52,7 +52,7 @@ class PlantOwnerNames < DeployData::Migration
     # Another company with the new name (its own or an alias) or its address, now or before.
     def holder(company, name, slug)
       others = Organization.where.not(id: company.id)
-      others.find_by(slug:) ||
+      others.find_by("LOWER(name) = ?", name.downcase) || others.find_by(slug:) ||
         others.joins(:aliases).find_by(organization_aliases: { normalized_alias: OrganizationAlias.normalize(name) }) ||
         others.joins(:former_slugs).find_by(former_slugs: { slug: })
     end

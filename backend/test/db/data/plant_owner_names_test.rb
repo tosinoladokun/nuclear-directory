@@ -33,6 +33,13 @@ class PlantOwnerNamesTest < ActionDispatch::IntegrationTest
     assert_redirected_to company_path("santee-cooper")
   end
 
+  test "a company that already has the new name, at another address and with no alias, is found too" do
+    other = Organization.create!(name: "Santee Cooper", slug: "scpsa").tap { |org| org.aliases.destroy_all }
+
+    assert_includes said, "Skipped 365 (South Carolina Public Service Authority): Santee Cooper (#{other.id}) already has the name"
+    assert_equal "South Carolina Public Service Authority", @companies[365].reload.name
+  end
+
   test "a company renamed since, unpublished, missing, or whose new name another has is left and said" do
     @companies[365].update_columns(name: "Santee")
     @companies[361].update_columns(verification_status: "unpublished")
