@@ -19,7 +19,7 @@ module SourceType
   def self.for(url, company_domain)
     host = host_of(url)
     return OTHER if host.blank?
-    return COMPANY if company_domain.present? && registrable(host) == registrable(company_domain)
+    return COMPANY if own?(host, company_domain)
     return OFFICIAL if host.match?(GOVERNMENT) || OFFICIAL_HOSTS.include?(registrable(host))
 
     OTHER
@@ -28,12 +28,23 @@ module SourceType
   def self.label(type) = LABELS.fetch(type)
   def self.rank(type) = RANK.fetch(type)
 
-  # Findings that state the same fact, the company's own and the official record first; the rest keep their order.
+  # The company's own host or a subdomain of it, matched at a label boundary: two tenants of one hosting domain
+  # (acme.wordpress.com, other.wordpress.com) are not the same site.
+  def self.own?(host, company_domain)
+    own = host_of(company_domain)
+    own.present? && (host == own || host.end_with?(".#{own}"))
+  end
+
+  # Findings that state the same fact, the company's own and the official record first. Each fact's findings
+  # are sorted among the places they already had, so findings of other facts never move.
   # `fact` says which fact a finding states, `type` its source's type.
   def self.order(items, fact:, type:)
-    first = {}
-    items.each_with_index { |item, index| first[fact.call(item)] ||= index }
-    items.each_with_index.sort_by { |item, index| [ first[fact.call(item)], rank(type.call(item)), index ] }.map(&:first)
+    result = items.dup
+    items.each_index.group_by { |index| fact.call(items[index]) }.each_value do |places|
+      sorted = places.sort_by { |index| [ rank(type.call(items[index])), index ] }
+      places.zip(sorted) { |place, index| result[place] = items[index] }
+    end
+    result
   end
 
   def self.host_of(url)

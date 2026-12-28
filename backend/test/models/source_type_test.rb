@@ -8,6 +8,12 @@ class SourceTypeTest < ActiveSupport::TestCase
     assert_equal :company, SourceType.for("https://acmefission.co.uk/", "www.acmefission.co.uk")
   end
 
+  test "another tenant of a shared hosting domain is not the company's own site" do
+    assert_equal :company, SourceType.for("https://acme.wordpress.com/about", "acme.wordpress.com")
+    assert_equal :other, SourceType.for("https://unrelated.wordpress.com/about", "acme.wordpress.com")
+    assert_equal :other, SourceType.for("https://notacme.wordpress.com/", "acme.wordpress.com")
+  end
+
   test "a government host or a regulator filing site is an official record" do
     %w[https://www.sec.gov/cgi-bin/browse-edgar https://data.sec.gov/submissions/CIK1.json https://www.nrc.gov/info-finder/x.html
        https://www.osti.gov/biblio/1 https://www.usaspending.gov/recipient/x https://sam.gov/entity/x https://sos.ca.gov/x
@@ -33,5 +39,13 @@ class SourceTypeTest < ActiveSupport::TestCase
     fact = ->(item) { item.first == :b || item.first == :c || item.first == :d ? :hq : item.first }
     ordered = SourceType.order(items, fact:, type: ->(item) { item.last })
     assert_equal %i[a d c b e], ordered.map(&:first)
+  end
+
+  test "findings of other facts never move: each fact is sorted within the places it already had" do
+    items = [ [ :hq1, :other ], [ :desc, :other ], [ :hq2, :company ] ]
+    fact = ->(item) { item.first.to_s.start_with?("hq") ? :hq : item.first }
+    assert_equal %i[hq2 desc hq1], SourceType.order(items, fact:, type: ->(item) { item.last }).map(&:first)
+    same = [ [ :hq1, :other ], [ :desc, :other ], [ :hq2, :other ] ]
+    assert_equal %i[hq1 desc hq2], SourceType.order(same, fact:, type: ->(item) { item.last }).map(&:first)
   end
 end
