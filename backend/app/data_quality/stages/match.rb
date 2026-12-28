@@ -136,11 +136,11 @@ class DataQuality::Stages::Match < DataQuality::Stage
     def not_in_text(source, history, facts)
       return facts if plugin.earlier_claims(source).nil?
 
-      stored = Source.find(source.id) # with its text, which flag_dropped's sources leave out
-      facts.reject do |type, id|
-        history.where(subject_type: type, subject_id: id, status: %w[merged confirmed]).pluck(:quote)
-          .any? { |quote| plugin.quote_in_source?(stored, quote) }
-      end
+      quotes = history.where(status: %w[merged confirmed]).where.not(subject_id: nil).pluck(:subject_type, :subject_id, :quote)
+        .group_by { |type, id, _| [ type, id ] }
+      # With its text, which flag_dropped's sources leave out, and never kept in the query cache.
+      stored = Source.uncached { Source.find(source.id) }
+      facts.reject { |fact| quotes.fetch(fact, []).any? { |_, _, quote| plugin.quote_in_source?(stored, quote) } }
     end
 
     # The sources this run fully checked for dropped facts, by id (safe
