@@ -342,6 +342,7 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
     cite!(link(future, "co_owns", venture)).update!(started_on: Date.current + 1)
 
     get company_path(slug: venture.slug)
+    assert_select ".nd-glance dt", "Co-owner", "one owner listed, so the label is singular"
     assert_select ".nd-glance dd a", text: "Kairos Power"
     assert_select ".nd-glance dd a", text: /Past Owner|Future Owner/, count: 0
     [ past, future ].each do |owner|

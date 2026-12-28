@@ -281,7 +281,7 @@ Every company page shares one frame. Its first key facts and its first sections 
 
 - **Shared by every company:**
   - crumbs; mark, name and the one-line summary with its sources; the role tag row; Type chips;
-  - the always-on key facts (Website, Headquarters, Parent company, Co-owners or Joint ventures, Also known as, Legal name), after the category's own;
+  - the always-on key facts (Website, Headquarters, Parent company, Co-owners or Joint ventures (singular when there is one), Also known as, Legal name), after the category's own;
   - the connections map (#363);
   - after the category's sections, everything live today: Deals and links (every link), Plants and sites, Sources, Report a correction ("Not verified yet" removed, 25 Oct).
   - Sources end with one line: "Cite this page: Nuclear Directory, {name}, {URL}, accessed {date}; dataset DOI {DOI}." (Founder),
