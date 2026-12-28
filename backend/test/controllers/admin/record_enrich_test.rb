@@ -67,6 +67,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     from_news.update_columns(created_at: 3.minutes.ago)
     get enrich_path
     assert_select "#finding-#{@agreed.id}", /Company site/
+    assert_select "#finding-#{from_news.id} span.whitespace-nowrap", "News or third party"
     assert_select "#finding-#{official.id}", /Official record/
     assert_select "#finding-#{from_news.id}", /News or third party/
     ids = css_select("li.nd-wait").map { |li| li["id"].delete_prefix("finding-").to_i }
