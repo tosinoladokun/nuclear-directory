@@ -400,6 +400,8 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "a page Joy or Data Quality questions shows on the closed card (Design)" do
     copy_of(@agreed, "https://news.example/a", ai_recommendation: "needs_review")
+    get enrich_path
+    assert_select "#copies-#{@agreed.id} summary", "Also stated on 1 other page. Joy: check it"
     copy_of(@agreed, "https://news.example/b", dq_recommendation: "reject", dq_reason: "Another Acme.")
     get enrich_path
     assert_select "#copies-#{@agreed.id} summary", "Also stated on 2 other pages. Joy: check 1 of them. Data Quality says no to 1 of them"
