@@ -90,6 +90,30 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_equal Plugin::SEARCHES_PER_DAY, Plugin.searches_in(Date.current)
   end
 
+  test "Enrich click searches are paid calls too: counted for the month, and told apart from the nightly's (#1030)" do
+    Plugin.call(lead("Ghost Nuclear").id, finder: finder)
+    runs = [ [ 1, "a" ], [ 2, "b" ] ].map do |n, field|
+      CrawlRun.create!(source_kind: "lead_finder", stage: "crawl", status: "succeeded", finished_at: Time.current,
+        stats: { Plugin::ENRICH_USAGE => 1, Plugin::ENRICH_FIELD => "#{n}:#{field}", "source" => "click" })
+    end
+    assert_equal 2, runs.size
+    assert_equal 3, Plugin.searches_in(Date.current)
+    assert_equal({ "nightly" => 1, "click" => 2 }, Plugin.searches_by_source(Date.current))
+  end
+
+  test "a click search that hits a network failure answers :failed instead of raising (#1030)" do
+    boom = Plugin.new(search: ->(_) { raise SocketError, "getaddrinfo: nodename nor servname provided" }, sleeper: ->(_) { })
+    assert_equal [ :failed, [] ], boom.search_field(1, "description", "q")
+    assert_equal [ :failed, [] ], Plugin.new(search: ->(_) { raise Errno::ECONNRESET }, sleeper: ->(_) { }).search_field(2, "description", "q")
+  end
+
+  test "a click search records result addresses as Source stores them, and a rested field gives its earlier results again (#1030)" do
+    plugin = Plugin.new(search: ->(_) { [ "https://news.example/", "https://news.example/", "https://news.example/acme/" ] }, sleeper: ->(_) { })
+    assert_equal [ :ok, [ "https://news.example", "https://news.example/acme/" ] ], plugin.search_field(5, "hq_city", "q")
+    again = Plugin.new(search: ->(_) { raise "no second search" }, sleeper: ->(_) { })
+    assert_equal [ :rested, [ "https://news.example", "https://news.example/acme/" ] ], again.search_field(5, "hq_city", "q")
+  end
+
   test "a search on a month's last afternoon counts for that month, not the next" do
     travel_to Time.zone.local(2026, 11, 30, 12) do
       Plugin.call(lead("Ghost Nuclear").id, finder: finder)
