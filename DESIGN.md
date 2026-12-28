@@ -71,6 +71,7 @@ Build order: #558, #559, #560, then #556, #557, #561. Homepage: no change (kept 
   | Planned | dotted grey |
 
 - **Sources are quiet:** an opened row shows its description, the quote, the source's domain as one muted link, then "Open <company>" (#655); one source mark per row, and one quiet line at the end of a page ("13 sources · Cite this page · Report a correction"). No Verified badge, no checked date in the panel, no per-row Report a correction.
+- **No lines that only say where else to look** (Tosin, 27 Dec). Don't add a helper line such as "Early-stage deals are listed under Deals and links." to a page, on screen or in screen-reader text: the section headings already say what is where. This doesn't cover source lines, form hints and errors, empty states, or text needed for accuracy, accessibility or privacy.
 - **Logos on a company's own page only** (#944), to the spec under Logos. Everywhere else a company is text. Page heads align left.
 - **Removals approved on 25 Oct**, as exceptions to "Nothing live is removed":
   - on profiles: "Not verified yet", the Verified badge and checked date, per-row Report a correction, boxed source numbers;

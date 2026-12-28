@@ -96,9 +96,11 @@ class ConnectionsMapPageTest < ApplicationSystemTestCase
     assert_no_selector ".nd-map__card", visible: :all
   end
 
-  test "a map with early-stage deals says they are under Deals and links" do
+  test "a map with early-stage deals has no line sending readers to another section" do
     visit "/companies/#{build_constellation.slug}"
-    assert_selector ".nd-map__note", text: "Early-stage deals are listed under Deals and links."
+    assert_selector ".nd-map__svg[data-laid-out=true]"
+    assert_no_text "Early-stage deals"
+    assert_no_selector ".nd-map [aria-label*='Early-stage deals']", visible: :all
   end
 
   test "the folded plants open in place and fold back, and the opened map is checked too" do

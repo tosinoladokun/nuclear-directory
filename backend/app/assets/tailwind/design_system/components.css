@@ -1306,8 +1306,6 @@
 
   /* The verb sits on its line in 12px muted text on a paper backing (the halo). */
 
-  .nd-map__note { margin: var(--nd-space-3) 0 0; }
-
   /* Phones: the page's record on top, a trunk down the left, one row (44px at least) per partner. */
   .nd-tree { display: none; }
   .nd-tree__centre { display: flex; align-items: center; gap: var(--nd-space-3); margin: 0; font: 600 16px/24px var(--font-text); }
