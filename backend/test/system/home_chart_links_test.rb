@@ -23,7 +23,7 @@ class HomeChartLinksTest < ApplicationSystemTestCase
 
   def style(selector, property, pseudo = nil) = page.evaluate_script("getComputedStyle(document.querySelector(#{selector.to_json}), #{pseudo.to_json}).#{property}")
 
-  test "a linked row keeps the chart's columns; hover fills it and darkens its bar; focus rings it; a click opens the plant" do
+  test "a linked row keeps the chart's columns; hover fills it and leaves its bar alone; focus rings it; a click opens the plant" do
     [ 1440, 375 ].each do |width|
       resize_viewport(width, 900)
       visit root_path(home: "b", charts: "largest_plants,state_power,reactor_types")
@@ -42,7 +42,7 @@ class HomeChartLinksTest < ApplicationSystemTestCase
     sleep 0.2 # the 120ms fade
     assert_not_equal "rgba(0, 0, 0, 0)", style(row, "backgroundColor", "::before"), "the row fills on hover"
     assert_equal %w[-8px -8px], [ style(row, "left", "::before"), style(row, "right", "::before") ], "the fill 8px past the name and the value (Design QA, #953)"
-    assert_not_equal plain, style("#{row} .nd-chartbars__bar", "backgroundColor"), "its bar mixes with ink"
+    assert_equal plain, style("#{row} .nd-chartbars__bar", "backgroundColor"), "its bar is ink already"
     assert_equal "none", style(row, "textDecorationLine"), "no underline"
     assert_equal "none", style("[data-home-chart=state_power] .nd-chartbars__row", "content", "::before"), "a state row stays plain"
 

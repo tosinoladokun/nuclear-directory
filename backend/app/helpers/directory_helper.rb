@@ -634,13 +634,6 @@ module DirectoryHelper
     page_description(head, [ *facts, deals ])
   end
 
-  # "3 · 1 framework" (#487, Design): signed deals counted, staged ones noted.
-  def deal_count(profile)
-    staged = profile.deals.filter_map(&:stage).tally
-    [ profile.counted_deals.size, ("#{staged['framework']} framework" if staged["framework"]),
-      ("#{staged['non_binding']} not binding" if staged["non_binding"]) ].compact.join(" · ")
-  end
-
   # A link description that carries a stage or a condition: planned, announced, non-binding, a letter of intent or MOU, a term sheet, proposed,
   # subject to approvals, conditional. A short flat phrase can't carry it, so such a link isn't stated flat anywhere (card, preview).
   STAGE_WORDS = /\b(plans?|planned|announced|announces|propos(?:ed|al|als)|non-?binding|letters? of intent|LOI|MOU|memorand(?:um|a)|term sheets?|framework|options?|preliminary|intends?|intended|expects?|expected|targets?|targeted|subject to|conditional|conditions?|approvals?|selected|collaborat\w*|lease[ds]?)\b/i

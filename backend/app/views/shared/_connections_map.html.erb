@@ -7,7 +7,7 @@
 %>
 <% views = if map.folds? then { "folded" => map.folded, "opened" => map.opened } else { "folded" => map.folded } end %>
 <section class="nd-map" aria-labelledby="connections-heading" data-controller="connections-map">
-  <%= render "shared/section_head", title: "Connections", count: map.others.size, id: "connections-heading" %>
+  <%= render "shared/section_head", title: "Connections", id: "connections-heading" %>
   <div class="nd-map__figure" role="group" aria-label="<%= map_summary(map) %>" data-connections-map-target="figure">
     <% views.each do |view, edges| %>
       <div class="nd-map__view" data-view="<%= view %>" data-connections-map-target="view"<%= " hidden" if view == "opened" %>>

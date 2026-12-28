@@ -2,7 +2,7 @@
 # name under it; what it does to others on the right, what others do to it on the left, as straight lines at right angles.
 # Each side has one trunk from the record's square to a vertical bus; from the bus a straight branch runs to each
 # company's square (an arrowhead on the right side's branches; on the left side the trunk's arrowhead points into the
-# record). Each group has its heading (mono, muted) above its rows, so no word ever sits on a line. Group order is the
+# record). Each group has its heading (italic, muted) above its rows, so no word ever sits on a line. Group order is the
 # phone tree's, so both widths read the same. Phones don't use this: they get a tree (shared/_connections_tree).
 #
 # The server works out every position; connections_map_controller.js then fits the names to their slots and crops the
@@ -10,7 +10,7 @@
 # no connections takes no room, and each side's names get the room the 696px column has.
 #
 #   layout = ConnectionsMap::Layout.new(map.folded, centre: map.centre, size: ConnectionsMap::Layout::WIDE, prefix: "cm-f-w")
-#   layout.headings.map(&:text) # => ["SUPPLIED BY", "FUNDED BY", ...]
+#   layout.headings.map(&:text) # => ["Supplied by", "Funded by", ...]
 class ConnectionsMap
   class Layout
     # font and floor: a name's size and the smallest it shrinks to (the one-line law, DESIGN.md: 13px); slot: the widest a
@@ -38,8 +38,8 @@ class ConnectionsMap
     # One straight line (a move and horizontal or vertical runs). arrow: it ends in an arrowhead.
     Line = Data.define(:path, :arrow)
     # A group's heading above its rows.
-    # The group heading on both widths: the verb, passive when the record receives it, in capitals.
-    def self.heading_text(verb, inbound) = (inbound ? ConnectionsMapHelper::PASSIVE.fetch(verb) : verb).upcase
+    # The group heading on both widths: the verb, passive when the record receives it, in sentence case.
+    def self.heading_text(verb, inbound) = (inbound ? ConnectionsMapHelper::PASSIVE.fetch(verb) : verb).upcase_first
 
     Heading = Data.define(:text, :x, :y, :anchor)
 

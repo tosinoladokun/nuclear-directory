@@ -64,7 +64,8 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
   test "a deal is one line: the other company, the verb, the date and a source mark; it opens to its details" do
     get company_path(slug: "kairos-power")
 
-    assert_select "#deals-heading .nd-sechead__count", "2"
+    assert_select ".nd-sechead__count, .nd-company__index .nd-num", 0, "no counts beside headings or in the index (Tosin, 28 Dec)"
+    assert_select ".nd-partygroup .nd-label", text: /\d/, count: 0
     assert_select ".nd-crow", text: /Google offtakes from Kairos Power/ do
       assert_select "button.nd-crow__line[aria-expanded=false][aria-controls]"
       assert_select ".nd-crow__more[hidden]" do
@@ -190,7 +191,7 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
       assert_select ".nd-crow__place", "Oak Ridge, TN"
       assert_select "a.nd-mark"
     end
-    assert_select "#plants-heading .nd-sechead__note", "· as owner", "every row shares the role, so the heading carries it"
+    assert_select "#plants-heading .nd-sechead__note", "as owner", "every row shares the role, so the heading carries it"
   end
 
   test "sources are numbered once, in reading order" do
@@ -365,9 +366,9 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
     assert_equal %w[nd-company__index nd-company__head nd-company__glance nd-company__main nd-company__end], order
     assert_select ".nd-company__index nav.nd-idx[aria-label='On this page']" do
       assert_select "a", text: /Overview/
-      assert_select "a[href='#deals']", /Deals and links\s*2/
-      assert_select "a[href='#plants']", /Plants and sites\s*1/
-      assert_select "a[href='#sources']", /Sources\s*2/
+      assert_select "a[href='#deals']", "Deals and links"
+      assert_select "a[href='#plants']", "Plants and sites"
+      assert_select "a[href='#sources']", "Sources"
     end
   end
 
@@ -442,7 +443,7 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
     get company_path(slug: "kairos-power")
 
     suppliers = CompanyProfile::VISIBLE_ITEMS + 4 # and the DOE
-    assert_select ".nd-partygroup", text: /Suppliers · #{suppliers}/ do
+    assert_select ".nd-partygroup", text: /Suppliers/ do
       assert_select "> ul.nd-crows > li", CompanyProfile::VISIBLE_ITEMS
       assert_select "details.nd-more summary .nd-more__open", "Show all #{suppliers} deals"
       assert_select "details.nd-more summary .nd-more__close", "Show fewer deals"

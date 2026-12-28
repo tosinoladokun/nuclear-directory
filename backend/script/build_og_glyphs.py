@@ -4,11 +4,13 @@ Each page's card is laid out by LinkCard (app/models/link_card.rb) as SVG
 paths and rasterized with libvips, so the server needs no fonts and no
 browser. This writes, for each face, its units per em and, for each
 character, its advance width and its outline as SVG path data in font units
-(y up), from the site's own font files.
+(y up), from the fonts in lib/link_card/fonts. The cards keep the site's
+earlier fonts (Anton, Roboto Mono, Roboto Serif), which the pages no longer
+load; their licenses (OFL-*.txt) are beside them and cover glyphs.json too.
 
 Needs fonttools with woff2 support (pip install "fonttools[woff]==4.54.1").
 From backend/:
-  python script/build_og_glyphs.py app/assets/fonts lib/link_card/glyphs.json
+  python script/build_og_glyphs.py lib/link_card/fonts lib/link_card/glyphs.json
 Run it again when the fonts change. The same inputs give the same file.
 """
 import json

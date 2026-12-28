@@ -27,9 +27,8 @@ class DealStageTest < ActionDispatch::IntegrationTest
     assert_equal [ @framework.id ], Relationship.staged.pluck(:id)
   end
 
-  test "the company page tags it and leaves it out of the count; the description says framework" do
+  test "the company page tags it and leaves it out of the description's count" do
     get company_path(slug: @buyer.slug)
-    assert_select "#deals-heading .nd-sechead__count", "1 · 1 framework"
     assert_select "span.nd-tag", "Framework"
     # The link preview says nothing about any link (PM, 21 Nov: never a flat "Offtakes from X"); the page itself still names the framework and the deal.
     assert_select "meta[property='og:description'][content*=?]", "Framework offtake with Oklo Stage Co", count: 0

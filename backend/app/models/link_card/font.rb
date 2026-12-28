@@ -1,5 +1,5 @@
 # Text for link cards (#245), measured and drawn from glyph outlines
-# exported from the site's fonts (lib/link_card/glyphs.json, written by
+# exported from lib/link_card/fonts (lib/link_card/glyphs.json, written by
 # script/build_og_glyphs.py). Faces: :anton, :mono, :mono_medium, :serif.
 # tracking is letter-spacing in ems, as in CSS. No kerning, as in the
 # site's wordmark.

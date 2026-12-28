@@ -30,7 +30,7 @@
     operator_parties = p.parties_for("operates")
     vendor_parties = p.parties_for("vendor_for")
     buyer_parties = p.parties_for("offtakes_from")
-    parties_count = (owner_parties + operator_parties + vendor_parties).size
+    has_parties = (owner_parties + operator_parties + vendor_parties).any?
     # The section is named after the groups it has (an "operator" only when there is one); the index uses the short word.
     group_names = [ ("owners" if owner_parties.any?), ("operator" if operator_parties.any?), ("developer" if vendor_parties.any?) ].compact
     parties_title = if group_names == [ "developer" ] then "Reactor developer"
@@ -47,11 +47,11 @@
     cite_text = "Nuclear Directory. “#{p.name}.” #{plant_url(slug: p.slug)}. Accessed #{Date.current.strftime("%-d %B %Y")}."
     covers = ->(parties) { parties.filter_map { |party| p.units_phrase(party) }.presence&.join("; ") }
     index = [ { label: "Overview", href: "#overview", current: true } ]
-    index << { label: "Latest", href: "#latest", count: p.latest.size } if p.latest.any?
-    index << { label: parties_index, href: "#parties", count: parties_count } if parties_count.positive?
-    index << { label: "Deals and links", href: "#deals", count: buyer_parties.size } if buyer_parties.any?
-    index << { label: "Units", href: "#units", count: p.units.size } if p.units.any?
-    index << { label: "Sources", href: "#sources", count: p.citations.sources.size } if p.citations.sources.any?
+    index << { label: "Latest", href: "#latest" } if p.latest.any?
+    index << { label: parties_index, href: "#parties" } if has_parties
+    index << { label: "Deals and links", href: "#deals" } if buyer_parties.any?
+    index << { label: "Units", href: "#units" } if p.units.any?
+    index << { label: "Sources", href: "#sources" } if p.citations.sources.any?
     facts = [
       { label: "Status", note: units_text, value: (render("shared/status_mark", status: p.status) if p.status.present?) },
       { label: "Capacity", note: (p.capacity_leaves_out_units? ? "operating units, net summer (EIA)" : "net summer (EIA)"), value: capacity },
@@ -81,13 +81,13 @@
 
     <div class="nd-company__main nd-secs">
       <%= render "shared/latest", items: p.latest if p.latest.any? %>
-      <% if parties_count.positive? %>
+      <% if has_parties %>
         <section aria-labelledby="parties-heading" id="parties">
-          <%= render "shared/section_head", title: parties_title, count: parties_count, id: "parties-heading" %>
+          <%= render "shared/section_head", title: parties_title, id: "parties-heading" %>
           <% [ [ "Owners", owner_parties ], [ "Operator", operator_parties ], [ "Reactor developer", vendor_parties ] ].each do |label, parties| %>
             <% next if parties.empty? %>
             <div class="nd-partygroup">
-              <p class="nd-label"><%= label %><% if parties.size > 1 %> · <%= parties.size %><% end %></p>
+              <p class="nd-label"><%= label %></p>
               <ul class="nd-crows"><%= safe_join(parties.map { |party| render("plants/party_row", party:, profile: p, verb: false, decimals: share_decimals) }) %></ul>
             </div>
           <% end %>
@@ -96,14 +96,14 @@
 
       <% if buyer_parties.any? %>
         <section aria-labelledby="deals-heading" id="deals">
-          <%= render "shared/section_head", title: "Deals and links", count: buyer_parties.size, id: "deals-heading" %>
+          <%= render "shared/section_head", title: "Deals and links", id: "deals-heading" %>
           <ul class="nd-crows"><%= safe_join(buyer_parties.map { |party| render("plants/party_row", party:, profile: p) }) %></ul>
         </section>
       <% end %>
 
       <% if p.units.any? %>
         <section aria-labelledby="units-heading" id="units">
-          <%= render "shared/section_head", title: "Units", count: p.units.size, id: "units-heading" %>
+          <%= render "shared/section_head", title: "Units", id: "units-heading" %>
           <%= render "plants/units_table", units: p.units, profile: p %>
         </section>
       <% end %>

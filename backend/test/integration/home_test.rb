@@ -14,11 +14,11 @@ class HomeTest < ActionDispatch::IntegrationTest
     cite!(link(google, "offtake_with", kairos))
   end
 
-  test "the real fonts always show: Roboto Mono and Roboto Serif swap in, with metric-matched fallbacks so nothing moves" do
+  test "the real fonts always show: Libertinus Serif and Public Sans swap in, with metric-matched fallbacks so nothing moves" do
     get root_path
 
-    assert_match(/font-family: "Roboto Mono"[^}]*font-display: swap/, response.body)
-    assert_match(/font-family: "Roboto Serif"[^}]*font-display: swap/, response.body)
+    assert_match(/font-family: "Public Sans"[^}]*font-display: swap/, response.body)
+    assert_match(/font-family: "Libertinus Serif"[^}]*font-display: swap/, response.body)
     assert_includes response.body, "size-adjust"
   end
 
