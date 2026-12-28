@@ -114,7 +114,7 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 | Ownership | Percent, 0–100, only on `owns`, only as stated. Co-owners' shares should sum to 100 or less |
 | Money | US dollars in deal terms (`amount_usd`). Other currencies are converted only if the source gives the figure |
 | Category (role) | See "Buckets and tags" below. One quote per category, saying what the company does |
-| Technology | `fission`, `fusion`, `smr`, `microreactor` today. **Microreactor or SMR** goes by the electric output of one reactor, never the whole plant: 20 MW or less is `microreactor`; above that, to about 300 MW, is `smr`, whatever the source calls it ([EIA](https://www.eia.gov/todayinenergy/detail.php?id=67584)). With no electric output stated for one reactor, the source's own word decides; heat output (MWt) doesn't. A company with both sizes carries both. Both sit under `fission`, neither under the other. Data Quality proposes one with `propose_technology`. Planned design types (roadmap, #263): `molten_salt_reactor`, `htgr`, `sodium_fast`, `light_water_smr`, tagged only from a source that states the design |
+| Technology | `fission`, `fusion`, `smr`, `microreactor` today. **Microreactor or SMR** goes by the electric output of one reactor, never the whole plant: 20 MW or less is `microreactor`; above that, to about 300 MW, is `smr`, whatever the source calls it ([EIA](https://www.eia.gov/todayinenergy/detail.php?id=67584)). The 20 MW line is the EIA's; the EIA counts microreactors as a kind of SMR, and Tosin chose to keep the two tags separate (27 Dec). With no electric output stated for one reactor, the source's own word decides; heat output (MWt) doesn't. A company with both sizes carries both. Both sit under `fission`, neither under the other. Data Quality proposes one with `propose_technology`. Planned design types (roadmap, #263): `molten_salt_reactor`, `htgr`, `sodium_fast`, `light_water_smr`, tagged only from a source that states the design |
 
 ### Location, short descriptions and short names (Design, 26 Oct)
 - **Location is only what a source states.** A city needs its state (a US company) or its country in a quote that says it, such as "Alameda, California United States". `country_code` stays blank unless a source states it. Never fill a state or country from a nearby fact, the company's other offices or what's likely.
@@ -280,7 +280,7 @@ The admin's Live screen and the nightly `data_quality:audit` are planned (Admin 
 | A state comes from EIA, not NRC's nearest city | Tosin | #197 |
 | "Not re-checked" windows: 14 days (NRC, EIA), 365 days (others) | PM | #238 |
 | Reactor design types: planned values, roadmap only | Tosin | #238, #263 |
-| Microreactor is its own technology, apart from SMR: one reactor of 20 MW electric or less, the EIA's line | Tosin | 27 Dec |
+| Microreactor is its own technology, separate from SMR (the EIA counts it as a kind of SMR). The size line, one reactor of 20 MW electric or less, is the EIA's | Tosin | 27 Dec |
 | Display names are ours; a source's spelling never renames | PM, Backend | #241 |
 | Data Quality may propose a pending company's display name, with a quote; Create uses it and the crawler's spelling stays an alias; never a published company's | Tosin | #1000 |
 | Company display name is the brand it uses; every other spelling is an alias (D1) | Tosin | #238 |
