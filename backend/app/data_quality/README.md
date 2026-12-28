@@ -161,6 +161,8 @@ A nightly crawl doesn't put facts back in the review queue when they haven't cha
   - It only runs after a complete read: the snapshot was extracted, and every row was
     placed. A blocked fetch flags nothing.
   - It only covers facts approved or confirmed from that source.
+  - Where a plug-in holds back rows whose claim is still open (`plugin.earlier_claims`), a fact whose approved
+    quote is still in the stored source isn't dropped, even if the latest read has no claim for it.
   - A read that would drop more than a quarter of them flags nothing (`plugin.max_dropped_share`; NRC
     decommissioning's site pages, a few facts each, allow any share).
   - `plugin.dropped(kind)` suggests the change. For NRC, a unit gone from the operating

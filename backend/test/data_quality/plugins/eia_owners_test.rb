@@ -534,4 +534,55 @@ class DataQuality::Plugins::EiaOwnersTest < ActiveSupport::TestCase
     assert_equal [ "needs_review", current, "rejected" ], [ first.reload.status, first.quote, copy.reload.status ]
     assert plugin.quote_in_source?(source, first.quote)
   end
+
+  # As in production (St. Lucie, 27 Dec 2026): the unit isn't found by EIA's name, so the claim waits on no record while
+  # each night adds a copy. The copies are closed, then a person places the first and approves it.
+  def approved_after_its_copies_closed
+    [ @catawba1, @catawba2 ].each { |unit| unit.update!(name: "#{unit.name.sub('Catawba', 'Catawba Nuclear Station, Unit')}") }
+    run!
+    waiting = unit_claims.first
+    copy = waiting.dup.tap { |c| c.update!(crawl_run: CrawlRun.create!(stage: "extract", source_kind: "eia_owners")) }
+    close!
+    assert_equal %w[needs_review rejected], [ waiting, copy ].map { |c| c.reload.status }
+    owner = Organization.create!(name: waiting.payload.dig("organization", "name"), verification_status: "verified", verified_by: "human:tosin")
+    link = FacilityRelationship.create!(organization: owner, facility: @catawba1, relationship_type: "owns",
+      ownership_pct: waiting.payload["ownership_pct"], verification_status: "verified", verified_by: "human:tosin")
+    waiting.update_columns(status: "merged", subject_type: "FacilityRelationship", subject_id: link.id)
+    plugin.define_singleton_method(:max_dropped_share) { |_source| 1.0 }
+    [ waiting, link ]
+  end
+
+  def match! = DataQuality::Pipeline.run("eia_owners", plugin:, only: %w[match])
+  def dropped_for(link) = Candidate.where(review_origin: "dropped", subject_type: "FacilityRelationship", subject_id: link.id)
+
+  test "an owner just approved isn't flagged as no longer listed while its row is still in the file (DQ, 27 Dec)" do
+    _, link = approved_after_its_copies_closed
+
+    match!
+
+    assert_empty dropped_for(link)
+  end
+
+  test "an owner whose row has left the file is still flagged, though its claim isn't in the latest read" do
+    claim, link = approved_after_its_copies_closed
+    claim.update_columns(quote: "a row the file no longer has")
+
+    match!
+
+    assert_equal 1, dropped_for(link).count
+  end
+
+  test "a flag closed as a mistake doesn't stop a later, real one; one a person decided does" do
+    claim, link = approved_after_its_copies_closed
+    claim.update_columns(quote: "a row the file no longer has")
+    match!
+    flag = dropped_for(link).sole
+    flag.update!(status: "rejected", notes: "Tosin kept it")
+    match!
+    assert_equal 1, dropped_for(link).count, "decided once"
+
+    flag.update!(notes: "#{DataQuality::Stages::Match::FLAGGED_BY_MISTAKE}: its row was still in the file")
+    match!
+    assert_equal 2, dropped_for(link).count
+  end
 end
