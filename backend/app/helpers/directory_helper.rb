@@ -345,12 +345,14 @@ module DirectoryHelper
       links << "#{orgs.size - shown.size} others" if shown.size < orgs.size
       links.size > 1 ? safe_join([ safe_join(links[0..-2], ", "), " and ", links.last ]) : links.first
     end
+    # A name that ends in a period ("Arizona Public Service Co.") ends the sentence itself.
+    sentence = ->(*parts) { text = safe_join(parts.compact); strip_tags(text).end_with?(".") ? text : safe_join([ text, "." ]) }
     limit = (2 if narrow)
-    if owners.one? && operators == owners then safe_join([ "Owned and operated by ", names.(owners), "." ])
+    if owners.one? && operators == owners then sentence.("Owned and operated by ", names.(owners))
     else
       parts = []
-      parts << safe_join([ "Owned by ", names.(owners, limit), "." ]) if owners.any?
-      parts << safe_join([ "Operated by ", names.(operators, limit), ((", a different company" if owners.any? && (operators & owners).empty?)), "." ].compact) if operators.any?
+      parts << sentence.("Owned by ", names.(owners, limit)) if owners.any?
+      parts << sentence.("Operated by ", names.(operators, limit), (", a different company" if owners.any? && (operators & owners).empty?)) if operators.any?
       safe_join(parts, " ") if parts.any?
     end
   end
