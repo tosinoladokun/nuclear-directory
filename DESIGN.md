@@ -246,7 +246,7 @@ Everyone in one part of the industry (e.g. fuel and materials), most connected f
 - **Sections, top to bottom (25 Oct, #560):**
   - **Desktop,** two columns:
     - **Left:** the category index (268px, sticky): All companies, then the ten categories with counts and their 16px icons. Short names where needed ("Plant operators", "Components").
-    - **Right:** the page head (category square, name; no description, which stays in the meta description; no count on a category list, a bare number on search, tag and filtered lists); the toolbar (Sort, Technology, State), applying as they change; the list in a white panel with no header row; Show N more after 24; only the plants list has a quiet line, "Add a plant".
+    - **Right:** the page head (category square, name; no description, which stays in the meta description; no count on a category list, a bare number on search, tag and filtered lists; on Fuel and materials only, its tags under the name, drawn as on a company page: Mining, Conversion, Enrichment, Fabrication, Isotopes, each opening its own list, Tosin, 28 Dec); the toolbar (Sort, Technology, State), applying as they change; the list in a white panel with no header row; Show N more after 24; only the plants list has a quiet line, "Add a plant".
   - **Phones:** category chips scrolled to the current one (All companies first); page head; Filters and Sort; the list panel (no header row; name, description, location on three lines); Show N more after 12; the plants list's quiet line.
   - **No About panel, on any size.**
 - **Above the fold:** at 390, header, chips, title, the definition line, Filters, the first 3 rows. At 1440, header through about 8 rows.
