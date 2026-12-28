@@ -1419,7 +1419,7 @@
   .nd-tag--icon { display: inline-flex; align-items: center; gap: 5px; }
   .nd-tag--icon .nd-ic { flex: none; color: var(--nd-cat, var(--nd-ink-muted)); }
   /* A tag that opens its list (#606): the same box; the label underlines on hover and focus. */
-  .nd-tag--link { position: relative; text-decoration: none; color: var(--nd-ink); border-color: var(--nd-control); }
+  .nd-tag--link { position: relative; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; color: var(--nd-ink); border-color: var(--nd-control); }
   .nd-tag--link:hover, .nd-tag--link:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
   /* A resting cue that doesn't need hover (phones have none): the ink label, a 12px chevron, the control border; the
      tap area is 44px tall without changing the box. */
