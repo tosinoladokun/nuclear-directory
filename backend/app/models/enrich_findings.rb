@@ -26,4 +26,24 @@ module EnrichFindings
     SQL
     (scope.ids + found_site.ids).uniq.sort
   end
+
+  # The findings in the order the Enrich page lists them (#1030): findings that state the same fact sit together,
+  # the company's own page and the official record before news and third-party pages.
+  def self.ordered(items, company)
+    SourceType.order(items, fact: method(:fact), type: ->(item) { source_type(item, company) })
+  end
+
+  def self.source_type(item, company) = SourceType.for(item.source.url, company.domain)
+
+  # What a finding states, to tell whether two are about the same thing: the fields of a company claim,
+  # a role, a technology; any other kind stands alone.
+  def self.fact(item)
+    payload = item.payload.to_h
+    case item.kind
+    when "organization" then [ item.kind, payload.except("name").keys.sort ]
+    when "organization_role" then [ item.kind, payload["role"] ]
+    when "organization_technology" then [ item.kind, payload["technology"] ]
+    else [ item.kind, item.candidate_id ]
+    end
+  end
 end
