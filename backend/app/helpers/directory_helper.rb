@@ -174,10 +174,9 @@ module DirectoryHelper
     roles + techs
   end
 
-  # The tags under a category's name on its list, drawn as a company's: each opens its own list.
-  def category_tags(category, tags)
-    Array(tags).map { |tag| { text: tag.short_name, icon: bucket_icon(category, size: 16), bucket: category, href: tag_href(tag) } }
-  end
+  # The tags under a category's name on its list: words and an arrow, each opening its own list. No icon, because
+  # every one would repeat the category's, already beside the name.
+  def category_tags(tags) = Array(tags).map { |tag| { text: tag.short_name, href: tag_href(tag) } }
 
   # A tag page's own icon square, the one its chip carries on a company: the role's category icon and colour, or the
   # technology's site icon. [icon html, Category or nil]

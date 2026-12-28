@@ -4,7 +4,7 @@
     about:    a one-line description (optional)
     crumbs:   [[label, href], ...] (optional)
     square:   HTML for a 40px category square icon (optional); bucket: the Category that colours it
-    tags:     [text, ...], or [{ text:, icon:, bucket: }, ...] for tags with an icon in their category's colour (optional)
+    tags:     [text, ...], or [{ text:, icon:, bucket:, href: }, ...] for tags that link or carry an icon in their category's colour (optional)
     status:   HTML on the tags' line, after them: a plant's "● Operating · 1 unit" (optional; #923). It drops under the
               tags only when the line can't hold both, and never wraps itself. %>
 <header class="nd-pagehead <%= bucket_class(bucket) if local_assigns[:bucket] %>">
