@@ -172,7 +172,8 @@ class SeedsTest < ActiveSupport::TestCase
 
     converdyn = Directory::Lookup.organization(name: "ConverDyn")
     solstice = Directory::Lookup.organization(name: "Solstice Advanced Materials")
-    assert Relationship.exists?(from_organization_id: converdyn.id, to_organization_id: solstice.id,
+    # A joint venture of Solstice and General Atomics: Tosin took "subsidiary of Solstice" off on 28 Dec 2026.
+    assert_not Relationship.exists?(from_organization_id: converdyn.id, to_organization_id: solstice.id,
       relationship_type: "subsidiary_of")
     assert_includes Organization.find(converdyn.id).roles.pluck(:key), "conversion"
   end
