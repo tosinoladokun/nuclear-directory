@@ -114,6 +114,16 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_equal [ :rested, [ "https://news.example", "https://news.example/acme/" ] ], again.search_field(5, "hq_city", "q")
   end
 
+  test "our own site is never a search result, nor a company's site; the next result takes its place" do
+    ours = [ "https://nuclear-directory.org/companies/arpa-e", "https://www.nuclear-directory.org/" ]
+    results = ours + %w[https://a.example/1 https://b.example/2 https://c.example/3]
+    plugin = Plugin.new(search: ->(_) { results }, sleeper: ->(_) { })
+    assert_equal [ :ok, results.last(3) ], plugin.search_field(6, "description", "q")
+    assert_equal %w[https://a.example https://b.example https://c.example], plugin.search_sites("ARPA-E")
+    assert_nil plugin.read_page(ours.first)
+    assert_not Source.exists?(url: ours.first)
+  end
+
   test "a search on a month's last afternoon counts for that month, not the next" do
     travel_to Time.zone.local(2026, 11, 30, 12) do
       Plugin.call(lead("Ghost Nuclear").id, finder: finder)

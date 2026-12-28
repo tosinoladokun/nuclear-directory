@@ -24,7 +24,7 @@ class SocialAgent::Rehearsal
 
   def run
     SocialChannel::PLATFORMS.flat_map do |platform|
-      items = fixtures + SocialAgent::Picker.new(platform:, now: @now, fresh: @days.days).candidates.map { |item| [ label(item), item ] }
+      items = fixtures + SocialAgent::Picker.new(platform:, now: @now, fresh: @days.days, own_record: !Rails.env.production?).candidates.map { |item| [ label(item), item ] }
       items.first(@per_platform + fixtures.size).map do |label, item|
         post = SocialPost.new(platform:)
         item, problems = SocialAgent.prepare(item, @fetcher)

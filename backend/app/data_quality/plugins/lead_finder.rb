@@ -43,6 +43,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
   BUSY_TRIES = 3
   BUSY_WAIT = 30
   SEARCH_RESULTS = 5
+  # Asked for in one request (the same price), so dropping our own pages still leaves enough.
+  SEARCH_FETCH = 20
   NUCLEAR = DataQuality::Plugins::WirePress::STRONG_NUCLEAR
   # Is it a US company (DATA.md, "Is it a US company?"; #987): "United States", "U.S." (also before a space), a US ZIP,
   # "Charlotte, NC", "Idaho Falls, Idaho", or a headquarters in a US region ("will remain in the Bay Area").
@@ -59,7 +61,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
   US_LISTING = /\b(?:Nasdaq|NYSE(?: American)?)\s*:\s*[A-Z]{1,5}\b/
   US_INCORPORATION = /\bInc\.?\s*[·|,–-]\s*Delaware\b|\ba Delaware (?:corporation|limited liability company|LLC)\b|\bincorporated in (?:the State of )?Delaware\b/i
   NEWS_HOSTS = /(?:\A|\.)(?:prnewswire|businesswire|globenewswire|accessnewswire|world-nuclear-news|ans|nucnet|neimagazine|utilitydive|reuters|bloomberg|yahoo)\.(?:com|org)\z/
-  NOT_OWN = /(?:\A|\.)(?:linkedin|twitter|x|facebook|youtube|instagram|wikipedia|crunchbase|bloomberg|google|sec|prnewswire|cision)\.[a-z.]+\z/
+  NOT_OWN = /(?:\A|\.)(?:linkedin|twitter|x|facebook|youtube|instagram|wikipedia|crunchbase|bloomberg|google|sec|prnewswire|cision|nuclear-directory)\.[a-z.]+\z/
 
   @@last_search = nil
 
@@ -143,7 +145,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     @@last_search = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     @search_failed = false
     # Addresses as Source stores them (a homepage without its slash), so a page read from the search is known to be one found by it.
-    urls = (@search || method(:brave)).call(query).first(FIELD_RESULTS).map { |url| Source.bare_homepage(url.to_s.strip) }.uniq
+    # Our own pages are dropped before the count, so they never take a result's place.
+    urls = (@search || method(:brave)).call(query).reject { |url| Source.ours?(url) }.first(FIELD_RESULTS).map { |url| Source.bare_homepage(url.to_s.strip) }.uniq
     return [ :failed, [] ] if @search_failed
 
     run.update!(stats: run.stats.merge("urls" => urls))
@@ -769,7 +772,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       @sleeper.call(wait) if wait&.positive?
       @@last_search = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       urls = (@search || method(:brave)).call([ "\"#{name}\"", @hints.presence, "nuclear" ].compact.join(" "))
-      urls.first(SEARCH_RESULTS).filter_map { |url| own_host(url) }.uniq
+      urls.reject { |url| Source.ours?(url) }.first(SEARCH_RESULTS).filter_map { |url| own_host(url) }.uniq
     end
 
     # Takes one of today's places atomically (a transaction-scoped advisory lock), so two finders can't both take the last.
@@ -785,7 +788,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     def counted_today(key) = CrawlRun.where(source_kind:, stage: "crawl", started_at: Time.current.all_day).where("stats ? '#{key}'").count
 
     def brave(query)
-      uri = URI("#{SEARCH_API}?#{URI.encode_www_form(q: query, count: SEARCH_RESULTS, country: 'us')}")
+      uri = URI("#{SEARCH_API}?#{URI.encode_www_form(q: query, count: SEARCH_FETCH, country: 'us')}")
       response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) do |http|
         http.get(uri.request_uri, { "X-Subscription-Token" => @search_key, "Accept" => "application/json",
           "User-Agent" => DataQuality::Fetcher::USER_AGENT })
@@ -904,6 +907,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
     # A page as a source of this kind, read through the shared Fetcher.
     def snapshot(url)
+      return if Source.ours?(url)
+
       # Read as a plain web page, so Enrich (company_pages) can take it over later; only a verified copy is this kind's.
       source = Source.find_or_create_by!(url:) { |row| row.source_kind = "web_page" }
       DataQuality::Snapshot.take(source, fetcher: @fetcher)

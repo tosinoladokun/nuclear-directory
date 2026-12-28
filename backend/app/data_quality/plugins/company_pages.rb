@@ -443,6 +443,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     def page(url, for_id: nil)
       url = url.to_s.strip
       return unless url.match?(%r{\Ahttps?://}i)
+      return if Source.ours?(url)
 
       source = Source.find_or_create_by!(url:) { |new_page| new_page.source_kind = source_kind }
       source.update!(source_kind:) if source.source_kind == "web_page"
@@ -475,7 +476,9 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       done = pages.where.not(extracted_sha256: nil)
       # The page that states what the company is comes first when it lacks a description: it alone may fill it.
       first = description_page_id(id, domain) if @directory.profile_gaps(id).include?("description")
-      ids = (done.where(id: first).ids + done.where.not(id: first).order(fetched_at: :desc).ids).first(room)
+      # Never one of our own pages saved before it was refused (Source.ours?).
+      ours = done.where("sources.url ILIKE ?", "%#{Source::OUR_DOMAIN}%").pluck(:id, :url).filter_map { |source_id, url| source_id if Source.ours?(url) }
+      ids = ((done.where(id: first).ids + done.where.not(id: first).order(fetched_at: :desc).ids) - ours).first(room)
       # Both hashes, so Extract's unchanged-rows shortcut can't skip it.
       Source.where(id: ids).update_all(extracted_sha256: nil, extracted_rows_sha256: nil)
       ids.size
@@ -643,7 +646,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
         end
         done += 1
         stats["field_searches"] = stats.fetch("field_searches", 0) + 1 if status == :ok
-        urls.reject { |url| (URI(url).host.to_s.downcase rescue "").match?(SEARCH_SKIP) }.each do |url|
+        urls.reject { |url| Source.ours?(url) || (URI(url).host.to_s.downcase rescue "").match?(SEARCH_SKIP) }.each do |url|
           key = site_key(url)
           if read_for.key?(key) && read_for[key] != id
             stats["deferred_shared_website"] = stats.fetch("deferred_shared_website", 0) + 1
