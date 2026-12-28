@@ -41,7 +41,6 @@ class OwnerInbox
       kinds = DataQuality::QuoteCheck.map_with_holds(waiting, &kind)
       @kinds = kinds.transform_keys(&:id)
       @with_data_quality = waiting.select { |candidate| kinds[candidate] == "dq" }
-        .uniq { |candidate| [ candidate.kind, candidate.subject_type, candidate.subject_id || candidate.id, candidate.payload.to_h.sort ] }.size
       mine = without_declined(waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) })
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
@@ -61,11 +60,22 @@ class OwnerInbox
     end
   end
 
-  # How many facts wait for Data Quality before he can decide them, each once however many pages state it: said on the
-  # page, so an empty Today explains itself. Trade-press leads and his own Enrich findings aren't counted.
+  # How many facts wait for Data Quality before he can decide them, each once however many pages or nights state it:
+  # said on the page, so an empty Today explains itself. Only what may still reach him (Data Quality, 28 Dec): not one
+  # it said no to, one that changes no value, or one saying what was already turned down. Trade-press leads and his own
+  # Enrich findings aren't among the claims read.
   def with_data_quality
-    groups
-    @with_data_quality
+    @facts_with_data_quality ||= begin
+      groups
+      open = @with_data_quality.reject do |claim|
+        DataQuality::Recommendations.says_no?(claim) || (claim.subject_id && DataQuality::Review.no_value_change?(claim, directory: @directory))
+      end
+      turned_down = Candidate.where(id: open.map(&:id)).where(<<~SQL.squish).pluck(:id).to_set
+        EXISTS (SELECT 1 FROM candidates said_no WHERE said_no.status = 'rejected' AND said_no.kind = candidates.kind AND said_no.payload = candidates.payload)
+      SQL
+      open.reject { |claim| turned_down.include?(claim.id) }
+        .uniq { |claim| [ claim.kind, claim.subject_type, claim.subject_id, claim.payload.to_h.except(*DataQuality::FieldEvidence::KEYS).sort ] }.size
+    end
   end
 
   # Findings of the owner's own Enrich clicks: shown on that company's Enrich page, where he decides them, not here.

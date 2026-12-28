@@ -49,12 +49,25 @@ class Admin::InboxTest < ActionDispatch::IntegrationTest
     copy = claim({ "name" => "Held Power", "description" => "Makes nuclear pumps." }, subject: held) # Joy hasn't answered about it yet
     copy.dup.update!(source: other)
     Candidate.create!(source: @page, crawl_run: @run, kind: "organization", payload: { "name" => "Lead Co", "lead" => true }, quote: "q", status: "needs_review")
+    # Never his to see, so not counted: no value changes, Data Quality said no, or the same fact was turned down before.
+    claim({ "name" => "Rockville Nuclear", "hq_city" => "Bethesda" }, subject: @decided)
+    unmatched = lambda do |name, **options|
+      Candidate.create!(source: @page, crawl_run: @run, kind: "organization", payload: { "name" => name }, quote: "q", status: "needs_review", **options)
+    end
+    DataQuality::Recommendations.record("#{unmatched.call("Refused Co").id} reject: out of scope", by: "human:dq")
+    unmatched.call("Repeated Co", status: "rejected")
+    unmatched.call("Repeated Co")
+    # One with no record yet, stated two nights running, is one.
+    2.times { unmatched.call("Twice Told Co") }
+    # So is a field split from two pages' claims, though each names its own (Copilot).
+    [ @create, @change ].each { |from| Candidate.create!(source: @page, crawl_run: @run, kind: "organization", quote: "q", status: "needs_review",
+      payload: { "name" => "Split Co", "hq_city" => "Reno", "field_of" => from.id.to_s }) }
     Candidate.where(id: [ @create.id, @change.id ]).update_all(status: "rejected")
     OwnerInbox.new.records.each { |fact| fact.type.constantize.find(fact.id).update_columns(verification_status: "rejected") }
 
     get admin_inbox_path
     assert_select "p", "Nothing to decide today."
-    assert_select "#with-data-quality", "2 facts are waiting for Data Quality."
+    assert_select "#with-data-quality", "4 facts are waiting for Data Quality."
 
     Candidate.where(status: %w[new matched needs_review]).update_all(status: "rejected")
     get admin_inbox_path
