@@ -19,6 +19,9 @@
 #      new/matched and nothing is written to the directory
 #    - review → needs_review, with the reason
 #    - reject → rejected (only test verifiers reject; the agent never does)
+# A company's description is also checked for the nuclear work it states
+# (DataQuality::NuclearWork), whatever its status while it's open.
+#
 # The recommendation (ai_*, verify_run) is stored on the candidate, so the
 # admin can list it by run and by reason. A candidate already recommended
 # isn't sent to the model again; later runs only repeat the code checks
@@ -49,6 +52,7 @@ class DataQuality::Stages::Verify < DataQuality::Stage
       # Every model call happens here, before anything is written, so a
       # failed call leaves every candidate as it was.
       verdicts = verdicts_for(checkable, run)
+      nuclear_work = nuclear_work_for(run, stats)
 
       pending.each do |candidate|
         # A human may approve or reject in the admin while the model is
@@ -60,7 +64,49 @@ class DataQuality::Stages::Verify < DataQuality::Stage
         end
       end
 
+      keep_nuclear_work(nuclear_work, stats)
       stats
+    end
+
+    # { claim => what to keep on it } for the open descriptions not yet checked under this rule.
+    # A failed question (or a spent budget) never costs the run its verdicts, already paid for: those descriptions
+    # stay held and are asked about next run (Infra).
+    def nuclear_work_for(run, stats)
+      open = candidates.where(status: DataQuality::Recommendations::OPEN, kind: "organization")
+        .where("coalesce(candidates.payload->>'description', '') <> ''").order(:id).reject { |claim| DataQuality::NuclearWork.answered?(claim) }
+      return {} if open.empty?
+
+      worded, wordless = open.partition do |claim|
+        names = [ claim.payload["name"], *(directory.organization_names(claim.subject_id) if claim.subject_type == "Organization" && claim.subject_id) ]
+        DataQuality::NuclearWork.words?(claim.payload["description"], names)
+      end
+      answers = ask_nuclear_work(worded, run, stats)
+      kept = wordless.to_h { |claim| [ claim, DataQuality::NuclearWork.result(claim, words: false) ] }
+      worded.each do |claim|
+        says, reason = answers[claim.id]
+        kept[claim] = DataQuality::NuclearWork.result(claim, words: true, says:, reason:) unless says.nil?
+      end
+      kept
+    end
+
+    def ask_nuclear_work(claims, run, stats)
+      return {} unless claims.any? && @verifier.respond_to?(:nuclear_work)
+
+      @verifier.nuclear_work(claims, run:)
+    rescue StandardError => error
+      Rails.logger.error("[verify] descriptions not checked: #{error.class}: #{error.message.truncate(300)}")
+      stats["descriptions_failed"] = claims.size
+      {}
+    end
+
+    # Without a new updated_at: nothing about the claim itself changed. One whose description was edited while the model
+    # was asked keeps an answer about the old text, which doesn't count (NuclearWork.answered?).
+    def keep_nuclear_work(kept, stats)
+      return if kept.empty?
+
+      kept.each { |claim, check| Candidate.where(id: claim.id).update_all(nuclear_work: check) }
+      stats["descriptions_checked"] = kept.size
+      stats["descriptions_not_nuclear"] = kept.count { |_, check| !check["says"] }
     end
 
     def apply(candidate, hold, verdict, run, stats)

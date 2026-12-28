@@ -13,7 +13,7 @@ class OneCreatePerCompanyTest < ActiveSupport::TestCase
   end
 
   def claim(source:, payload:, quote: "q", **extra)
-    Candidate.create!(source:, crawl_run: @run, kind: "organization", status: "matched", quote:, payload: { "name" => "Leapfrog Nuclear Co", **payload },
+    says_nuclear_work Candidate.create!(source:, crawl_run: @run, kind: "organization", status: "matched", quote:, payload: { "name" => "Leapfrog Nuclear Co", **payload },
       subject_type: "Organization", subject_id: @company.id, ai_source_sha256: "sha", **extra)
   end
 

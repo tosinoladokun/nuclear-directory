@@ -23,7 +23,7 @@ class Admin::FieldEvidenceTest < ActionDispatch::IntegrationTest
   def hq = { "fields" => %w[hq_city hq_state], "quote" => HQ_QUOTE, "source_url" => @contact.url }
 
   def claim(evidence = [ hq ], status: "new", **extra)
-    Candidate.create!(source: @about, crawl_run: @run, kind: "organization", status:, quote: NAME_QUOTE,
+    says_nuclear_work Candidate.create!(source: @about, crawl_run: @run, kind: "organization", status:, quote: NAME_QUOTE,
       payload: { "name" => "Fresh Fission LLC", "description" => "Designs microreactors.", "hq_city" => "Austin", "hq_state" => "TX",
         "evidence" => evidence, **extra })
   end

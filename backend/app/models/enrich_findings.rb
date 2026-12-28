@@ -24,7 +24,10 @@ module EnrichFindings
       :name IN (candidates.payload->>'name', candidates.payload->'organization'->>'name',
         candidates.payload->'from_organization'->>'name', candidates.payload->'to_organization'->>'name')
     SQL
-    (scope.ids + found_site.ids).uniq.sort
+    ids = (scope.ids + found_site.ids).uniq
+    # A description that doesn't say the company's nuclear work is Data Quality's first (Tosin, 27 Dec).
+    held = Candidate.where(id: ids, kind: "organization").where("candidates.payload->>'description' IS NOT NULL").select { |claim| DataQuality::NuclearWork.held?(claim) }
+    (ids - held.map(&:id)).sort
   end
 
   # The findings in the order the Enrich page lists them (#1030): findings that state the same fact sit together,

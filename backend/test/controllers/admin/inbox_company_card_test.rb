@@ -24,7 +24,7 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
   def page(url, kind) = Source.create!(url:, source_kind: kind, crawl_status: "ok", content_sha256: "sha", content_text: "q We supply fuel.")
 
   def claim(url, kind, payload, **options)
-    Candidate.create!(source: page(url, kind), crawl_run: @run, kind: "organization", payload: { "name" => "SpaceNukes", **payload },
+    says_nuclear_work Candidate.create!(source: page(url, kind), crawl_run: @run, kind: "organization", payload: { "name" => "SpaceNukes", **payload },
       quote: "q", status: "matched", subject: @company, ai_recommendation: "recommend_publish", ai_source_sha256: "sha", **options)
   end
 
@@ -337,6 +337,25 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     create edit: { founded_year: "last year" }
     assert_match "four digits", flash[:alert]
     assert_equal "pending", @company.reload.verification_status
+  end
+
+  # Tosin, 27 Dec: a description that doesn't say the nuclear work never reaches him, by its claim or by the record it filled.
+  test "a held description isn't on the card, nor written by Create; the rest of the company still is" do
+    @company.update!(description: "Makes software for crews.")
+    held = claim("https://spacenukes.test/crews", "company_pages", { "description" => "Makes software for crews." })
+    held.update_columns(nuclear_work: DataQuality::NuclearWork.result(held, words: false))
+    assert_not_includes card.claims.map(&:id), held.id
+    assert_empty card.rows.find { |row| row.field == "description" }&.choices.to_a
+    held.update!(status: "rejected")
+    assert_empty card.rows.find { |row| row.field == "description" }&.choices.to_a, "still off the card once its claim is turned down"
+    held.update!(status: "matched")
+    get admin_inbox_path
+    assert_select "li.nd-co", { text: /Makes software for crews/, count: 0 }
+    assert_select "li.nd-co button", "Create"
+    create
+    assert_nil flash[:alert]
+    assert_nil @company.reload.description
+    assert held.reload.status_matched?
   end
 
   test "a shown field that stops being ready makes the card stale" do
