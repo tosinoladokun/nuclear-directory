@@ -64,6 +64,9 @@ class DataQuality::Stages::Match < DataQuality::Stage
   # (normalized), or an id. Not a domain, a brand or a similar name.
   EXACT = [ "name", "NRC docket", "EIA plant ID", "SEC CIK", "EIA utility ID" ].freeze
   Review = Data.define(:reason)
+  # How the note starts on a "no longer listed" flag closed because its source did still list the fact: nobody decided
+  # the fact, so one that really goes later is flagged again.
+  FLAGGED_BY_MISTAKE = "Flagged by mistake"
   # A new unit that belongs under an existing site record.
   Under = Data.define(:site)
 
@@ -119,11 +122,25 @@ class DataQuality::Stages::Match < DataQuality::Stage
       history = history.where.not(id: DqAction.where(action: "propose_site_fields").select(:candidate_id))
       supported = history.where(status: %w[merged confirmed]).where.not(subject_id: nil).distinct.pluck(:subject_type, :subject_id)
       dropped = supported.reject { |pair| listed.include?(pair) }.select { |type, id| directory.published?(type:, id:) }
+      dropped = not_in_text(source, history, dropped) if dropped.any?
       return checked_dropped(source) if dropped.empty?
       return skip_dropped_check if dropped.size > supported.size * plugin.max_dropped_share(source)
 
       dropped.each { |type, id| flag_one_dropped(source, history, type, id) }
       checked_dropped(source)
+    end
+
+    # Leaves out a fact whose approved quote the stored source still has. A plug-in that holds claims back
+    # (Plugin#earlier_claims) doesn't propose a row again while its claim waits, so once a person approves that claim, the
+    # latest read may have none for it (St. Lucie's owners, 27 Dec 2026: the read's own copies had been closed).
+    def not_in_text(source, history, facts)
+      return facts if plugin.earlier_claims(source).nil?
+
+      quotes = history.where(status: %w[merged confirmed]).where.not(subject_id: nil).pluck(:subject_type, :subject_id, :quote)
+        .group_by { |type, id, _| [ type, id ] }
+      # With its text, which flag_dropped's sources leave out, and never kept in the query cache.
+      stored = Source.uncached { Source.find(source.id) }
+      facts.reject { |fact| quotes.fetch(fact, []).any? { |_, _, quote| plugin.quote_in_source?(stored, quote) } }
     end
 
     # The sources this run fully checked for dropped facts, by id (safe
@@ -133,7 +150,7 @@ class DataQuality::Stages::Match < DataQuality::Stage
     def skip_dropped_check = @stats["dropped_check_skipped"] = @stats.fetch("dropped_check_skipped", 0) + 1
 
     # Once per absence: not again while one is open, nor after a person
-    # decided one, until the source lists the fact again.
+    # decided one (closed as a mistake isn't a decision), until the source lists the fact again.
     def flag_one_dropped(source, from_source, type, id)
       sightings = from_source.where(subject_type: type, subject_id: id)
       last = sightings.order(:id).last
@@ -143,7 +160,8 @@ class DataQuality::Stages::Match < DataQuality::Stage
       # Once across the document's editions: not again in a later year while
       # one is open, or after a person decided one.
       editions = [ source.id, *plugin.earlier_editions(source) ]
-      return if Candidate.where(source_id: editions, subject_type: type, subject_id: id, review_origin: "dropped").where("id > ?", last.id).exists?
+      flags = Candidate.where(source_id: editions, subject_type: type, subject_id: id, review_origin: "dropped").where("id > ?", last.id)
+      return if flags.any? { |flag| !(flag.status_rejected? && flag.notes.to_s.start_with?(FLAGGED_BY_MISTAKE)) }
 
       payload, advice = plugin.dropped(kept.kind) ||
         [ kept.payload, "Approve to keep it as it is; if it's no longer true, unpublish it on its page." ]
