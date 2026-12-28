@@ -425,6 +425,23 @@ class Api::DqMatchingTest < ActionDispatch::IntegrationTest
     assert_equal "rejected", claim.reload.status
   end
 
+  test "propose_technology: a sourced technology claim for a company; an unknown key is refused; Undo takes it back" do
+    Technology.find_by(key: "microreactor") || Technology.create!(key: "microreactor", name: "Microreactor")
+    row = { action: "propose_technology", target: @holtec.id, technology: "microreactor", quote: "Each reactor makes 10 MW of electricity.",
+      source_url: "https://holtecinternational.com/micro", reason: "One reactor is 10 MWe" }
+    act(row, row.merge(technology: "nonsense"), row.merge(quote: ""))
+    assert results.first["ok"], results.inspect
+    assert_match "isn't a technology", results.second["error"]
+    assert_match "give the quote", results.third["error"]
+    claim = Candidate.find(results.first["id"])
+    assert_equal [ "organization_technology", "new", "microreactor", "Holtec International" ],
+      [ claim.kind, claim.status, claim.payload["technology"], claim.payload.dig("organization", "name") ]
+    assert_empty @holtec.technologies.to_a, "only a claim: nothing is written until Tosin's yes"
+
+    assert_nil DataQuality::Matching.undo(DqAction.sole.id)
+    assert_equal "rejected", claim.reload.status
+  end
+
   test "propose_role: a retry is answered before the cap; Undo refuses after a reopen or when another source supports the role" do
     Role.find_by(key: "reactor_vendor") || Role.create!(key: "reactor_vendor", name: "Reactor vendor")
     row = { action: "propose_role", target: @holtec.id, role: "reactor_vendor", quote: "Holtec designs the SMR-300.",

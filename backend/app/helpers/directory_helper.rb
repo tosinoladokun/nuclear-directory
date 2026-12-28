@@ -159,7 +159,7 @@ module DirectoryHelper
   # The tags under a company's summary, each with an icon (Tosin, 27 Oct): a role carries its
   # category's icon and colour ("Fuel supplier" the fuel can), a technology the closest site icon.
   # [{ text:, icon:, bucket: }, ...]
-  TECHNOLOGY_ICONS = { "fusion" => "site-fusion", "smr" => "site-advanced" }.freeze
+  TECHNOLOGY_ICONS = { "fusion" => "site-fusion", "smr" => "site-advanced", "microreactor" => "site-advanced" }.freeze
   def company_tags(profile)
     roles = profile.shown_roles.map do |link|
       keys = [ link.role.key, link.role.parent&.key ].compact
@@ -172,6 +172,11 @@ module DirectoryHelper
       { text: tech.name, icon: icon(name, set: :nd, size: 16), bucket: nil, href: tag_href(Tag.for_technology(tech.key)) }
     end
     roles + techs
+  end
+
+  # The tags under a category's name on its list, drawn as a company's: each opens its own list.
+  def category_tags(category, tags)
+    Array(tags).map { |tag| { text: tag.short_name, icon: bucket_icon(category, size: 16), bucket: category, href: tag_href(tag) } }
   end
 
   # A tag page's own icon square, the one its chip carries on a company: the role's category icon and colour, or the

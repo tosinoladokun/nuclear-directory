@@ -55,7 +55,7 @@ class DirectoryController < ApplicationController
     return render(json: { count: @companies_total + @plants_total }) if request.format.json?
 
     list = self.class.list(@listing, @shown, counts: !turbo_frame_request?, totals: [ @companies_total, @plants_total ])
-    @companies, @plants, @counts, @all_count, @short = list.values_at(:companies, :plants, :counts, :all_count, :short)
+    @companies, @plants, @counts, @all_count, @short, @tags = list.values_at(:companies, :plants, :counts, :all_count, :short, :tags)
 
     # Show more (?shown=2) is the same search, expanded: not a new one.
     # A gap is a search of the whole directory finding nothing: a category,
@@ -75,6 +75,7 @@ class DirectoryController < ApplicationController
     {
       companies:, plants: listing.plants.limit(shown).to_a, companies_total:, plants_total:,
       counts: (DirectoryListing.category_counts if counts), all_count: (DirectoryListing.new.company_scope.count if counts),
+      tags: (Tag.for_category(listing.category) if counts),
       # The middle column of each company row, for the whole list in one go (#560).
       short: ShortDescription.for(companies, category: listing.category)
     }

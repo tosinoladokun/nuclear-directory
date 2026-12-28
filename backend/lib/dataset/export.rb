@@ -44,7 +44,7 @@ module Dataset
         "status" => "active, acquired or defunct",
         "buckets" => "Every industry group its sourced categories and links put it in (see Buckets)",
         "roles" => "Its categories, each from a quote that states it (see Roles)",
-        "technologies" => "Technologies it works on: fission, fusion, smr",
+        "technologies" => "Technologies it works on: fission, fusion, microreactor (one reactor of 20 MW electric or less), smr (above that, to about 300)",
         "checked_on" => "Date a person or the verifier last checked it",
         "url" => "Its page on nuclear-directory.org"
       },

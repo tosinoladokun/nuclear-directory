@@ -29,6 +29,22 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
     Tag.all.each { |tag| assert_operator "#{tag.title} | Nuclear Directory".length, :<=, 60, "#{tag.key}: the whole title" }
   end
 
+  test "microreactors and SMRs are separate lists, both under fission; an empty tag isn't listed" do
+    fission = technology("fission", "Fission")
+    smr = technology("smr", "Small modular reactor", parent: fission)
+    cite!(company("NuScale", techs: [ smr ]))
+    assert_not_includes PublicPages.new.tags.map(&:key), "microreactor"
+
+    cite!(company("Radiant", techs: [ technology("microreactor", "Microreactor", parent: fission) ]))
+    listed = ->(key) { Organization.where(id: Tag.find(key).organization_ids).order(:name).pluck(:name) }
+    assert_equal [ [ "Radiant" ], [ "NuScale" ], [ "NuScale", "Radiant" ] ], [ listed.("microreactor"), listed.("smr"), listed.("fission") ]
+    assert_includes PublicPages.new.tags.map(&:key), "microreactor"
+
+    get companies_path(tag: "microreactor")
+    assert_response :success
+    assert_select "head > title", "Microreactor companies in the US | Nuclear Directory"
+  end
+
   test "a tag page uses its search title and its count; the heading stays short" do
     fusion = technology("fusion", "Fusion")
     %w[Helion TAE].each { |name| cite!(company(name, techs: [ fusion ])) }

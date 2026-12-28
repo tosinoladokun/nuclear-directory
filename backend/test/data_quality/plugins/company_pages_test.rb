@@ -93,6 +93,13 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     assert_includes rules, "Never when the page lists several offices, plants or sites without marking one as the main one"
   end
 
+  test "both models get the microreactor and SMR size rule (DATA.md, Technology)" do
+    [ DataQuality::Plugins::CompanyPages::INSTRUCTIONS, DataQuality::Verifiers::Agent::INSTRUCTIONS ].each do |rules|
+      assert_includes rules, "electric output of ONE reactor"
+      assert_includes rules, "20 MW or less is microreactor"
+    end
+  end
+
   test "part 2: a listing with its ticker in the quote, and links naming the other party, in the directory's verbs" do
     page = <<~HTML
       <html><body><p>Acme Fission Inc. designs small modular reactors.</p><p>Acme Fission trades on NASDAQ under the symbol ACME.</p>

@@ -186,7 +186,7 @@ For each `new` or `matched` candidate:
      the page's visible text, and for NRC a whole table row
    - its plug-in holds it for a person (`hold_for_review`), e.g. a unit NRC lists as decommissioning whose
      owner plans a restart
-2. **The verifier agent** (`Verifiers::Agent`, `OPENROUTER_VERIFY_MODEL`, prompt `verify-v3`) reads the
+2. **The verifier agent** (`Verifiers::Agent`, `OPENROUTER_VERIFY_MODEL`, prompt `verify-v4`) reads the
    claim (`Claim.describe`) against an excerpt (`verification_context`; for NRC the header and the row),
    15 claims per call. All model calls happen before anything is written. A plug-in can also say what its
    source states as a whole (`source_facts`). For example, every row of NRC's list is an operating US power

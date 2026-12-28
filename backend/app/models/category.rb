@@ -13,13 +13,14 @@
 # "11 companies designing reactors or developing new nuclear plants in the US".
 # role_keys are the roles that put a company in the bucket (child roles
 # count through their parent); links names the rule for the links that do
-# (Bucket).
-Category = Data.define(:key, :name, :title, :about, :role_keys, :links, :plants, :short) do
+# (Bucket). shows_tags puts the category's tags under its name on its list
+# (Tag.for_category; Fuel and materials only, Tosin, 28 Dec).
+Category = Data.define(:key, :name, :title, :about, :role_keys, :links, :plants, :short, :shows_tags) do
   def self.all = self::ALL
   def self.find(key) = self::ALL.find { |category| category.key == key.to_s }
   def self.buckets = self::ALL.reject(&:plants)
 
-  def initialize(key:, name:, title:, about:, role_keys: [], links: nil, plants: false, short: nil)
+  def initialize(key:, name:, title:, about:, role_keys: [], links: nil, plants: false, short: nil, shows_tags: false)
     super
   end
 
@@ -52,7 +53,7 @@ class Category
     new(key: "reactor-developers", name: "Reactor developers", role_keys: %w[reactor_vendor project_developer],
       title: "Nuclear reactor and project developers in the US",
       about: "companies designing reactors or developing new nuclear plants in the US, including small modular reactors and fusion"),
-    new(key: "fuel", name: "Fuel and materials", role_keys: %w[fuel coolant isotopes],
+    new(key: "fuel", name: "Fuel and materials", role_keys: %w[fuel coolant isotopes], shows_tags: true,
       title: "Uranium, nuclear fuel and materials suppliers in the US",
       about: "companies supplying uranium, nuclear fuel, coolant and isotopes in the US"),
     new(key: "components", name: "Components and manufacturing", short: "Components", role_keys: %w[components],

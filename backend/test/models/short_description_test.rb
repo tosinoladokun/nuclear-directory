@@ -39,6 +39,12 @@ class ShortDescriptionTest < ActiveSupport::TestCase
     assert_equal "Molten salt–cooled reactor design", ShortDescription.for([ @company ], category: developers)[@company.id]
   end
 
+  test "a microreactor company reads so" do
+    give_role(@company, role("reactor_vendor", "Reactor vendor"))
+    give_technology(@company, "microreactor", "Microreactor")
+    assert_equal "Reactor designer · Microreactor", ShortDescription.for([ @company ], category: Category.find("reactor-developers"))[@company.id]
+  end
+
   test "with no technology, the next role; the category's role comes first" do
     give_role(@company, role("isotopes", "Isotopes"))
     give_role(@company, role("enrichment", "Enrichment"))
