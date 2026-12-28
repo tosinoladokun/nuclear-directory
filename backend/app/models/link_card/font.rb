@@ -25,12 +25,6 @@ module LinkCard::Font
     chars.each_with_index.map { |char, i| glyph(face, char)[0] + face["kern"].fetch("#{char}#{chars[i + 1]}", 0) }
   end
 
-  # A line's natural height ("normal" in CSS, which rounds each part).
-  def self.line_height(font:, size:, **)
-    face = face(font)
-    (face["ascent"] * size / face["upm"]).round + (-face["descent"] * size / face["upm"]).round
-  end
-
   # The baseline that centres a line's ascent and descent on center.
   def self.centered_baseline(center, font:, size:, **)
     face = face(font)

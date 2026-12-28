@@ -104,10 +104,9 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # #910: the card image counted every deal and link (Kairos 5) while og:description counted signed deals (2); on X both
-  # show together. Both read CompanyProfile#signed_deals now: a signed supply deal counts; an MOU, an investment and a
-  # grant are on the page but aren't deals (DATA.md).
-  test "a company's card image and its descriptions count the same deals" do
+  # #910: both descriptions read CompanyProfile#signed_deals: a signed supply deal counts; an MOU, an investment and
+  # a grant are on the page but aren't deals (DATA.md).
+  test "a company's two descriptions count the same deals, and its card image counts none" do
     kairos = company("Kairos Power", description: "Builds fluoride salt-cooled reactors.")
     cite!(kairos)
     cite!(link(cite!(company("Fuel Co")), "supplies", kairos).tap { |deal| deal.update!(description: "Supplies TRISO fuel.") })
@@ -120,9 +119,9 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     get company_path(slug: "kairos-power")
     og = css_select("meta[property='og:description']").sole["content"]
     meta = css_select("meta[name='description']").sole["content"]
-    card = LinkCard.for_company(profile).facts
-    [ og, meta, card ].each { |text| assert_includes text, "1 deal", text }
-    [ og, meta, card ].each { |text| assert_no_match(/\b[2-9] deals\b/, text) }
+    [ og, meta ].each { |text| assert_includes text, "1 deal", text }
+    [ og, meta ].each { |text| assert_no_match(/\b[2-9] deals\b/, text) }
+    assert_no_match(/deal/, LinkCard.for_company(profile).alt)
   end
 
   test "a category keeps its own preview address; search and filters don't" do
