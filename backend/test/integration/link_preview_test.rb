@@ -120,7 +120,7 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     get company_path(slug: "kairos-power")
     og = css_select("meta[property='og:description']").sole["content"]
     meta = css_select("meta[name='description']").sole["content"]
-    card = LinkCard.for_company(profile).footer_right
+    card = LinkCard.for_company(profile).facts
     [ og, meta, card ].each { |text| assert_includes text, "1 deal", text }
     [ og, meta, card ].each { |text| assert_no_match(/\b[2-9] deals\b/, text) }
   end
