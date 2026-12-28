@@ -8,7 +8,7 @@ module Autopilot
       "company-pages-failing" => "Crawl",
       "pending-without-role" => "DQ", "pending-without-website" => "DQ", "unchecked-claims" => "DQ", "stuck-leads" => "DQ", "finds-unconfirmed" => "DQ",
       "no-creates" => "DQ",
-      "social-silent" => "Backend", "posts-unknown" => "Backend", "social-queue" => "Infra",
+      "social-silent" => "Backend", "posts-unknown" => "Backend", "social-queue" => "Infra", "social-sources" => "Infra",
       "dataset-draft-failed" => "Infra", "dataset-doi" => "Infra", "dataset-release-late" => "Infra", "dataset-draft-ready" => "DQ",
       "dq-pass-failed" => "Infra", "dq-pass-stalled" => "Infra", "dq-pass-budget" => "DQ",
       "budget" => "PM"

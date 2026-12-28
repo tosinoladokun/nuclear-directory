@@ -3,7 +3,9 @@
 class Admin::SocialController < Admin::BaseController
   def show
     @channels = SocialChannel::PLATFORMS.map { |platform| SocialChannel.for(platform) }
-    @posts = SocialPost.order(created_at: :desc).limit(100)
+    # Every post a person has to settle, however old, then the newest 100: an alert about one can always be cleared here (Copilot).
+    unsettled = SocialPost.where(status: "unknown").or(SocialPost.stuck).order(created_at: :desc).to_a
+    @posts = unsettled | SocialPost.order(created_at: :desc).limit(100).to_a
     @queue = SocialPost.waiting.includes(:subject).order(:send_on, :platform)
     @spent = SocialPost.where(status: SocialPost::SENT).in_month(Time.current).sum(:cost_usd)
   end
@@ -98,10 +100,10 @@ class Admin::SocialController < Admin::BaseController
     permalink = params[:permalink].to_s.strip.presence
     return redirect_to(admin_social_path, alert: "That link isn't a web address.") if permalink && !web_address?(permalink)
 
-    # Still unknown under the row's lock: a late Buffer answer may have settled it first.
+    # Still unknown (or stuck part-way through sending) under the row's lock: a late Buffer answer may have settled it first.
     result = SocialPost.transaction do
       post = SocialPost.lock.find(params[:id])
-      next :settled unless post.status == "unknown"
+      next :settled unless post.status == "unknown" || post.stuck?
 
       if outcome == "sent"
         post.update!(status: "posted", reason: "confirmed by hand: it went out", permalink: permalink || post.permalink, posted_at: post.posted_at || Time.current)

@@ -87,7 +87,7 @@
                     data: { turbo_confirm: "Send this exact draft (hash #{post.text_hash}) to #{post.platform == 'x' ? 'X' : 'LinkedIn'} now?" } %>
               <p class="type-small m-0">Text hash <%= post.text_hash %></p>
             <% end %>
-            <% if post.status == "unknown" %>
+            <% if post.status == "unknown" || post.stuck? %>
               <p class="type-small m-0">Check the account, then say what happened:</p>
               <%= button_to "It never went out", admin_social_reconcile_path(post, outcome: "never"), class: "nd-btn nd-btn--outline type-ui", form: { id: "social-never-#{post.id}" },
                     data: { turbo_confirm: "You checked the account and it isn't there?" } %>

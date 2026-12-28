@@ -73,6 +73,10 @@ class SocialQueueWatchJob < ApplicationJob
       posts.where(sent_on: day, status: %w[failed unknown]).order(:id).each do |post|
         found << "Row #{post.id} (#{post.platform}, #{slug(post)}) is #{post.status}#{' (it may have gone out: check the account)' if post.status == 'unknown'}."
       end
+      # Cut off part-way through a send, on any day: nothing else settles it.
+      posts.stuck(now).order(:id).each do |post|
+        found << "Row #{post.id} (#{post.platform}, #{slug(post)}) stopped part-way through sending (it may have gone out: check the account, then settle it in Admin > Posts)."
+      end
       posts.where(status: "queued", posted_at: ..(now - QUEUED_LATE)).order(:id).each do |post|
         found << "Row #{post.id} (#{post.platform}, #{slug(post)}) is still queued #{((now - post.posted_at) / 60).round} minutes after its Buffer due time."
       end

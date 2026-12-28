@@ -112,6 +112,16 @@ class SocialQueueWatchJobTest < ActiveSupport::TestCase
     assert_equal 1, body.scan("Row ").size
   end
 
+  test "a row cut off part-way through sending is named, from any day; one being sent now is not" do
+    stuck = post(status: "sending", sent_on: MONDAY.to_date - 3, updated_at: MONDAY - 3.days)
+    post(platform: "linkedin", status: "sending", sent_on: MONDAY.to_date, updated_at: MONDAY - 1.minute)
+    run_job
+
+    body = @alerts.raised.sole[2]
+    assert_includes body, "Row #{stuck.id} (x, acme-fission) stopped part-way through sending (it may have gone out: check the account"
+    assert_equal 1, body.scan("Row ").size
+  end
+
   test "nothing wrong resolves the alert; posted and cancelled rows are fine" do
     post(status: "posted", sent_on: MONDAY.to_date)
     post(platform: "linkedin", status: "cancelled", send_on: nil)
