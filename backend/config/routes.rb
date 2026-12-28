@@ -44,6 +44,7 @@ Rails.application.routes.draw do
   scope "api/social", module: "api/social", defaults: { format: :json } do
     post "approved_drafts" => "approved_drafts#create", as: :api_social_approved_drafts
     get "approved_drafts" => "approved_drafts#index"
+    post "approved_drafts/:id/source" => "approved_drafts#source", as: :api_social_approved_draft_source, constraints: { id: /\d+/ }
   end
 
   scope "api/dq", module: "api/dq", defaults: { format: :json } do
