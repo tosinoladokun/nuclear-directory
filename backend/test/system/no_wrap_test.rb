@@ -72,6 +72,27 @@ class NoWrapTest < ApplicationSystemTestCase
     end
   end
 
+  # #1111: where the full name doesn't fit the row, the record's short name shows, so no owner's name is cut.
+  test "an owner with a short name is never cut on a plant page, with a share bar or without" do
+    utility = Role.find_by!(key: "utility")
+    site = cite!(plant("Zephyr Point", facility_type: "power_reactor", status: "operating", city: "Somewhere", state: "TX"))
+    { "Massachusetts Municipal Wholesale Electric" => "MMWEC", "Los Angeles Department of Water & Power" => "LADWP", "Old Dominion Electric Coop Inc" => "ODEC", "Tennessee Valley Authority" => "TVA" }.each do |name, short|
+      owner = cite!(company(name, roles: [ utility ], short_name: short))
+      cite!(link(owner, "owns", site)).update!(ownership_pct: 25)
+    end
+    names = -> { page.evaluate_script("[...document.querySelectorAll('.nd-partygroup .nd-crow__name')].map((name) => [ name.innerText, name.scrollWidth > name.clientWidth ])") }
+    [ 320, 360, 374, 375, 390, 640, 768, 1023, 1024, 1144, 1200, 1279, 1280, 1440 ].each do |width|
+      resize_viewport(width, 900)
+      visit plant_path(slug: site.slug)
+      page.evaluate_async_script("document.fonts.ready.then(() => arguments[0](true))")
+      assert_equal 4, names.call.size
+      assert_empty names.call.select(&:last), "at #{width}"
+      assert_includes names.call.map(&:first), (width < 375 ? "TVA" : "Tennessee Valley Authority"), "at #{width}"
+      assert_includes names.call.map(&:first), (width.in?(768..1023) || width >= 1280 ? "Los Angeles Department of Water & Power" : "LADWP"), "at #{width}"
+    end
+    assert_selector ".nd-crow__share", count: 4
+  end
+
   test "on a touch phone the footer links are 44px tall and their tap areas never overlap (the credit moved to About, #660)" do
     resize_viewport(390, 844)
     page.driver.browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: true, maxTouchPoints: 5)

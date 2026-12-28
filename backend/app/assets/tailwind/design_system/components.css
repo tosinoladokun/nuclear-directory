@@ -1724,9 +1724,16 @@
   }
   /* A long owner name with a short one: in full where its column holds it, the short one elsewhere. */
   .nd-crow__full { display: none; }
-  @media (min-width: 768px) and (max-width: 1023px), (min-width: 1240px) {
+  @media (min-width: 768px) and (max-width: 1023px), (min-width: 1280px) {
     .nd-crow__full { display: inline; }
     .nd-crow__short { display: none; }
+  }
+  /* A middling name fits every row but those on the narrowest phones, where its short one shows at full size. */
+  .nd-crow__name--phone .nd-crow__full { display: inline; }
+  .nd-crow__name--phone .nd-crow__short { display: none; }
+  @media (max-width: 374px) {
+    .nd-crow__name--phone .nd-crow__full { display: none; }
+    .nd-crow__name--phone .nd-crow__short { display: inline; font-size: 15px; }
   }
 }
 
