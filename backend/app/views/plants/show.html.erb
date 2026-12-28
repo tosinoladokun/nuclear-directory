@@ -86,9 +86,10 @@
           <%= render "shared/section_head", title: parties_title, id: "parties-heading" %>
           <% [ [ "Owners", owner_parties ], [ "Operator", operator_parties ], [ "Reactor developer", vendor_parties ] ].each do |label, parties| %>
             <% next if parties.empty? %>
+            <% wide = parties.none? { |party| p.units_phrase(party) } %>
             <div class="nd-partygroup">
               <p class="nd-label"><%= label %></p>
-              <ul class="nd-crows"><%= safe_join(parties.map { |party| render("plants/party_row", party:, profile: p, verb: false, decimals: share_decimals) }) %></ul>
+              <ul class="nd-crows"><%= safe_join(parties.map { |party| render("plants/party_row", party:, profile: p, verb: false, decimals: share_decimals, wide:) }) %></ul>
             </div>
           <% end %>
         </section>

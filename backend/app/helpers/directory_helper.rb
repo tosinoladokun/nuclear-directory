@@ -366,6 +366,8 @@ module DirectoryHelper
   # rare longest keeps one size (Tosin, 28 Oct). [text, small?]
   LINE_NAME_FULL = 26
   LINE_NAME_SMALL = 31
+  # An owner row with no units beside any name: 360px at 15px (components.css, nd-crow__full).
+  OWNER_NAME_FULL = 42
   LIST_NAME_FULL = 33
   LIST_NAME_SMALL = 38
   def line_name(name, short_name = nil, full: LINE_NAME_FULL, small: LINE_NAME_SMALL)
