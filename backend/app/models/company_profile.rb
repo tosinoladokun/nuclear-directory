@@ -67,12 +67,12 @@ class CompanyProfile
   end
 
   # Deals in both directions, with the other company published (the scope
-  # needs both ends published), except "subsidiary of", which the key facts
-  # show as the parent company.
+  # needs both ends published), except "subsidiary of" and "co-owns", which the key facts
+  # show as the parent company, the co-owners and the joint ventures.
   def deals
     @deals ||= Relationship.published
       .where(from_organization: organization).or(Relationship.published.where(to_organization: organization))
-      .where.not(relationship_type: "subsidiary_of")
+      .where.not(relationship_type: %w[subsidiary_of co_owns])
       .includes(:from_organization, :to_organization, { deal_terms: { evidence: :source } }, evidence: :source).to_a
       .select { |deal| deal.evidence.any? }
       .sort_by { |deal| [ -(deal_date(deal)&.jd || 0), deal.relationship_type, other_party(deal).name ] }
@@ -124,6 +124,17 @@ class CompanyProfile
   def subsidiaries
     @subsidiaries ||= Relationship.published.subsidiary_of.where(to_organization: organization)
       .includes(:from_organization, evidence: :source).select { |link| link.evidence.any? }
+  end
+
+  # The companies that own this joint venture together, and the joint ventures this company holds part of.
+  def co_owners
+    @co_owners ||= Relationship.published.co_owns.where(to_organization: organization)
+      .includes(:from_organization, evidence: :source).select { |link| link.evidence.any? }.sort_by { |link| link.from_organization.name }
+  end
+
+  def joint_ventures
+    @joint_ventures ||= Relationship.published.co_owns.where(from_organization: organization)
+      .includes(:to_organization, evidence: :source).select { |link| link.evidence.any? }.sort_by { |link| link.to_organization.name }
   end
 
   def plant_links
@@ -209,7 +220,7 @@ class CompanyProfile
       shown_roles.each { |role| cite(role) }
       technologies.each { |technology| cite(technology) }
       cite(organization) if hq_city.present? || hq_state.present? || founded_year.present? || listing?
-      (parents + subsidiaries).each { |link| cite(link) }
+      (parents + subsidiaries + co_owners + joint_ventures).each { |link| cite(link) }
       deals.each do |deal|
         cite(deal)
         terms_of(deal).each { |term| cite(term) }

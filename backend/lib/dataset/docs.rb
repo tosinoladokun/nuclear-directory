@@ -21,7 +21,8 @@ module Dataset
       "invests_in" => "Company to company. Takes equity",
       "funds" => "Company to company. Grants, awards or cost-shared programs",
       "offtake_with" => "Company to company. Has agreed to buy power from the company's fleet, not one plant",
-      "subsidiary_of" => "Company to company. Points from the child to its parent"
+      "subsidiary_of" => "Company to company. Points from the child to its parent",
+      "co_owns" => "Company to company. Holds part of a joint venture. Points from each owner to the venture"
     }.freeze
 
     # What each crawled source is, for the README's method (only those in the release).

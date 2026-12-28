@@ -4,7 +4,7 @@ class ReleaseData::Tools::GetCompany < ReleaseData::Tools::Base
   DESCRIPTION = "One company by slug: every field, its links to other companies and to plants (who owns, operates, supplies, funds, buys power), " \
     "and the public sources behind them (source_ids point into sources). A link reads from_slug -> type -> to_slug. Links come 20 at a " \
     "time: when there are more, next_offset says where to go on, and link_type narrows them. Find slugs with search_companies.".freeze
-  LINK_TYPES = %w[operates owns vendor_for offtakes_from supplies invests_in funds offtake_with subsidiary_of].freeze
+  LINK_TYPES = %w[operates owns vendor_for offtakes_from supplies invests_in funds offtake_with subsidiary_of co_owns].freeze
   PAGE = 20
 
   def self.schema

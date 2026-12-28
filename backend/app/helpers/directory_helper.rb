@@ -8,7 +8,8 @@ module DirectoryHelper
     "invests_in" => "invests in",
     "funds" => "funds",
     "offtake_with" => "offtakes from",
-    "subsidiary_of" => "is a subsidiary of"
+    "subsidiary_of" => "is a subsidiary of",
+    "co_owns" => "co-owns"
   }.freeze
 
   # "<company> <verb> <plant>", e.g. "Westinghouse is the reactor developer for Plant Vogtle".

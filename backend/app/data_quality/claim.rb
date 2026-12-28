@@ -8,7 +8,7 @@
 module DataQuality::Claim
   RELATIONSHIP_VERBS = {
     "supplies" => "supplies", "invests_in" => "invests in", "funds" => "funds",
-    "offtake_with" => "has an offtake agreement with", "subsidiary_of" => "is a subsidiary of",
+    "offtake_with" => "has an offtake agreement with", "subsidiary_of" => "is a subsidiary of", "co_owns" => "co-owns",
     "owns" => "owns", "operates" => "operates", "vendor_for" => "is a vendor for", "offtakes_from" => "offtakes from"
   }.freeze
   # Roles in visitors' words (VOICE.md), each with its article: the same

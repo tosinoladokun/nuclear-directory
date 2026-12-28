@@ -45,6 +45,8 @@
       { label: p.parents.size > 1 ? "Parent companies" : "Parent company", wide: p.parents.size > 1,
         list: p.parents.map { |l| link_to(l.to_organization.name, company_url_for(l.to_organization), class: "nd-link") } },
       { label: p.subsidiaries.size > 1 ? "Subsidiaries" : "Subsidiary", wide: true, list: p.subsidiaries.map { |l| link_to(l.from_organization.name, company_url_for(l.from_organization), class: "nd-link") } },
+      { label: "Co-owners", wide: true, list: p.co_owners.map { |l| link_to(l.from_organization.name, company_url_for(l.from_organization), class: "nd-link") } },
+      { label: p.joint_ventures.size > 1 ? "Joint ventures" : "Joint venture", wide: true, list: p.joint_ventures.map { |l| link_to(l.to_organization.name, company_url_for(l.to_organization), class: "nd-link") } },
       # The legal name has its own fact; it isn't listed again as another name.
       { label: "Also known as", list: p.aliases - [ p.legal_name ], wide: (p.aliases - [ p.legal_name ]).size > 1 },
       { label: "Legal name", value: p.legal_name, wide: true },
