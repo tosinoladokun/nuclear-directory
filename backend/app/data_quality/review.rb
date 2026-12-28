@@ -444,6 +444,31 @@ module DataQuality::Review
       candidate_ids.map { |id| Result.new(candidate_id: id, ref: nil, errors: [ BUSY ]) }
     end
 
+    # Closes the open copies of a fact a person just approved from another page (same record, same values), so it isn't
+    # asked again: a copy whose own approval was refused (its link already cites a page of this source, #390; its
+    # record is decided now) adds nothing. A claim that says anything else is left alone. Returns the ids closed.
+    def settle_copies(candidate_ids, approved_id:, by:)
+      human!(by)
+      approved = Candidate.find(approved_id)
+      Candidate.where(id: candidate_ids).where.not(id: approved_id).order(:id).filter_map do |copy|
+        Candidate.transaction do
+          lock_for_decision(copy)
+          next unless approved.status_merged? && open?(copy) && copy.kind == approved.kind && copy.payload == approved.payload
+          next unless copy.subject_id.nil? || [ copy.subject_type, copy.subject_id ] == [ approved.subject_type, approved.subject_id ]
+
+          copy.update!(status: "confirmed", subject_type: approved.subject_type, subject_id: approved.subject_id,
+            notes: "Same as candidate ##{approved.id}, approved from another page", reviewed_by: by, reviewed_at: Time.current)
+          copy.id
+        end
+      end
+    # The fact itself is approved already: a copy someone else holds just now stays open (inside a caller's own
+    # transaction the whole of it is lost, so the caller hears).
+    rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
+      raise if Candidate.connection.transaction_open?
+
+      []
+    end
+
     # Changes some of a candidate's values, then approves it. Link ends and
     # slug can't be edited here.
     def edit_and_approve(candidate_id, attributes:, by:, reason: nil, directory: DataQuality::DirectoryClient.new)

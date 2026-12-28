@@ -33,6 +33,32 @@ module EnrichFindings
     SourceType.order(items, fact: method(:fact), type: ->(item) { source_type(item, company) })
   end
 
+  # One fact as the Enrich page shows it: the finding it leads with, and the same fact as other pages state it.
+  Fact = Data.define(:lead, :copies) do
+    def items = [ lead, *copies ]
+    def ids = items.map(&:candidate_id)
+  end
+
+  # The findings as facts, each once (Tosin, 27 Dec: Luna's listing came four times, once per page). Only findings
+  # with the very same values are one fact: pages that disagree stay apart, so he sees both. It leads with a finding
+  # Joy accepts, then the company's own page, the official record and the rest.
+  def self.facts(items, company)
+    facts = items.group_by { |item| same_fact(item) }.values.map do |same|
+      lead, *copies = same.sort_by { |item| [ joy_accepts?(item) ? 0 : 1, SourceType.rank(source_type(item, company)), item.candidate_id ] }
+      Fact.new(lead:, copies:)
+    end
+    by_lead = facts.index_by { |fact| fact.lead.candidate_id }
+    ordered(facts.map(&:lead), company).map { |lead| by_lead.fetch(lead.candidate_id) }
+  end
+
+  # How many facts wait for a company, each counted once however many pages state it.
+  def self.count(company) = Candidate.where(id: ids(company)).map { |claim| same_fact(claim) }.uniq.size
+
+  # What makes two findings the same fact: the same record and the same values (as Today groups them, OwnerInbox#groups).
+  def self.same_fact(claim) = [ claim.kind, claim.subject_type, claim.subject_id, claim.payload.to_h.sort ]
+
+  def self.joy_accepts?(item) = item.ai_recommendation == "recommend_publish" && item.status != "needs_review"
+
   def self.source_type(item, company) = SourceType.for(item.source.url, company.domain)
 
   # What a finding states, to tell whether two are about the same thing: the fields of a company claim,

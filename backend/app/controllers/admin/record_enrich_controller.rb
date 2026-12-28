@@ -12,11 +12,11 @@ class Admin::RecordEnrichController < Admin::BaseController
   REFRESH_FOR = 1.hour
 
   def show
-    @items = EnrichFindings.ordered(DataQuality::Review.items(finding_ids), @company)
+    @facts = EnrichFindings.facts(DataQuality::Review.items(finding_ids), @company)
     # The shortcut takes what Joy recommends and nothing holds back from a
     # bulk approval (a change to a record a person decided is approved one
-    # at a time, as on Checks).
-    @agreed = @items.select { |item| item.ai_recommendation == "recommend_publish" && item.status != "needs_review" && item.held.nil? }.map(&:candidate_id)
+    # at a time, as on Checks). Every page's copy of the fact has to pass.
+    @agreed = @facts.select { |fact| fact.items.all? { |item| EnrichFindings.joy_accepts?(item) && item.held.nil? } }
     @runs = CrawlRun.where(source_kind: SOURCE_KIND).order(started_at: :desc).limit(4)
     # Reading what its pages say, after they were fetched: still going, or
     # stopped. The first extraction after its read (runs go one at a time),
@@ -109,17 +109,22 @@ class Admin::RecordEnrichController < Admin::BaseController
   # The address's form only: its page may be a saved source already.
   def self.usable_website?(url) = Organization.readable_website?(url)
 
+  # One yes or no on a fact, with its copies from the other pages the card listed. The first is the one it led with.
   def decide
-    id = params[:candidate_id].to_i
-    raise ActiveRecord::RecordNotFound unless finding_ids.include?(id)
+    ids = [ params[:candidate_id].to_i, *Array(params[:ids]).map(&:to_i) ].uniq & finding_ids
+    claims = Candidate.where(id: ids).index_by(&:id)
+    # Only copies of one fact, whatever the form says.
+    raise ActiveRecord::RecordNotFound unless claims.values.map { |claim| EnrichFindings.same_fact(claim) }.uniq.one?
 
-    result = if params[:decision] == "approve"
-      DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich").first
+    if params[:decision] == "approve"
+      approved, errors = approve_fact(ids) { |id| DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich").sole }
+      done = approved.present?
     else
-      DataQuality::Review.reject([ id ], by: actor, reason: "Rejected in Enrich").first
+      errors = DataQuality::Review.reject(ids, by: actor, reason: "Rejected in Enrich").flat_map(&:errors)
+      done = errors.empty?
     end
-    if result&.ok? then flash[:notice] = params[:decision] == "approve" ? "Approved." : "Rejected."
-    else flash[:alert] = "Not done: #{Array(result&.errors).to_sentence.presence || 'it was decided already'}."
+    if done then flash[:notice] = params[:decision] == "approve" ? "Approved." : "Rejected."
+    else flash[:alert] = "Not done: #{errors.uniq.to_sentence}."
     end
     redirect_after admin_record_enrich_path(type: "Organization", id: @company.id)
   end
@@ -152,26 +157,34 @@ class Admin::RecordEnrichController < Admin::BaseController
         company_decided = @company.reload.verified_by.to_s.start_with?("human:")
         decided = own.index_with { company_decided }
         fields = []
+        own_fields = []
         check = lambda do |claim|
           held = DataQuality::Review.held_reason(claim, directory:, decided: decided[claim.id])
           next held if held
 
           mine = claim.kind == "organization" ? claim.payload.to_h.except("name").keys.map { |key| [ claim.subject_id, key ] } : []
-          next "another finding for the same field was approved just now; decide this one on its own" if mine.intersect?(fields)
+          # Another page's copy of the same fact isn't a second finding: it only adds its page.
+          next "another finding for the same field was approved just now; decide this one on its own" if mine.intersect?(fields - own_fields)
 
           nil
         end
-        # One at a time, so a field counts as taken only once its finding is in.
-        ids.flat_map do |id|
+        # One at a time, so a field counts as taken only once its finding is in; a fact's copies together.
+        approve_one = lambda do |id|
           pending = []
           held = lambda do |claim|
             why = check.call(claim)
             pending.concat(claim.kind == "organization" ? claim.payload.to_h.except("name").keys.map { |key| [ claim.subject_id, key ] } : []) unless why
             why
           end
-          DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich: Joy agrees", only_recommended: true, safe_check: held).tap do |result|
-            fields.concat(pending) if result.sole.ok?
+          DataQuality::Review.approve([ id ], by: actor, reason: "Approved in Enrich: Joy agrees", only_recommended: true, safe_check: held).sole.tap do |result|
+            [ fields, own_fields ].each { |taken| taken.concat(pending) } if result.ok?
           end
+        end
+        facts = Candidate.where(id: ids).order(:id).group_by { |claim| EnrichFindings.same_fact(claim) }.values.map { |copies| copies.map(&:id) }
+        facts.map do |copies|
+          own_fields.clear
+          approved, errors = approve_fact(copies, &approve_one)
+          DataQuality::Review::Result.new(candidate_id: approved || copies.first, ref: nil, errors: approved ? [] : errors.uniq)
         end
       end
     rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
@@ -185,6 +198,19 @@ class Admin::RecordEnrichController < Admin::BaseController
   end
 
   private
+    # Approves a fact from the first of its claims that can be, then the rest, which add their pages; a copy that
+    # can't be added is closed, so one yes settles them all. Returns the claim it was approved from (nil when none
+    # could be) and why the others weren't.
+    def approve_fact(ids)
+      approved, errors = nil, []
+      ids.each do |id|
+        result = yield(id)
+        result.ok? ? approved ||= id : errors.concat(result.errors)
+      end
+      DataQuality::Review.settle_copies(ids, approved_id: approved, by: actor) if approved
+      [ approved, errors ]
+    end
+
     # A whole https address a page can be saved under (no spaces, a host).
     def load_company
       raise ActiveRecord::RecordNotFound unless params[:type] == "Organization"
