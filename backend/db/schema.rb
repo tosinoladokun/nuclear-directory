@@ -56,6 +56,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_070000) do
     t.string "dq_by"
     t.datetime "dq_at"
     t.string "dq_payload_sha256"
+    t.jsonb "nuclear_work"
     t.index ["ai_recommendation", "verify_run_id"], name: "index_candidates_on_ai_recommendation_and_verify_run_id"
     t.index ["crawl_run_id"], name: "index_candidates_on_crawl_run_id"
     t.index ["dq_recommendation"], name: "index_candidates_on_dq_recommendation", where: "(dq_recommendation IS NOT NULL)"

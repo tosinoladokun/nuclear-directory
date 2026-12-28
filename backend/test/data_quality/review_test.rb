@@ -494,6 +494,7 @@ class DataQuality::ReviewTest < ActiveSupport::TestCase
     Evidence.create!(subject: decided, source: @source, quote: "Hand Written Co", found_by: "human")
     on_decided = Candidate.create!(source: @source, kind: "organization", payload: { "name" => "Hand Written Co", "description" => "1 award, 2021" },
       quote: "Hand Written Co", status: "matched", subject_type: "Organization", subject_id: decided.id)
+    says_nuclear_work(on_decided)
     fresh = candidate("organization", { "name" => "Fresh Fission Co" }, quote: "Fresh Fission Co")
     @source.update!(content_text: "Hand Written Co Fresh Fission Co")
     run_stage("match")
@@ -523,7 +524,7 @@ class DataQuality::ReviewTest < ActiveSupport::TestCase
 
   test "a recommended claim not attached to a record yet waits, so approving can't land on a decided record by its name" do
     decided = Organization.create!(name: "Named Co", description: "A person's.", verification_status: "verified", verified_by: BY)
-    unattached = candidate("organization", { "name" => "Named Co", "description" => "The crawler's." }, quote: "Named Co")
+    unattached = says_nuclear_work(candidate("organization", { "name" => "Named Co", "description" => "The crawler's." }, quote: "Named Co"))
     @source.update!(content_text: "Named Co")
     run_stage("verify", verifier: Recommend.new) # verified without a match run: no record attached
     unattached.update!(ai_recommendation: "recommend_publish")

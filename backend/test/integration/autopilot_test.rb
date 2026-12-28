@@ -29,6 +29,7 @@ class AutopilotTest < ActionDispatch::IntegrationTest
   # The verifier: supported and sure, as the model says when the page states the claim.
   class Supported
     def call(candidate) = DataQuality::Verdict.new(outcome: :publish, confidence: 0.95, reason: "The page states it.")
+    def nuclear_work(claims, run:) = claims.to_h { |claim| [ claim.id, [ true, "It designs microreactors." ] ] }
   end
 
   setup do

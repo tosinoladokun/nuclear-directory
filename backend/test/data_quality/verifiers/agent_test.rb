@@ -35,6 +35,27 @@ class DataQuality::Verifiers::AgentTest < ActiveSupport::TestCase
   def candidate(name) = Candidate.create!(source: @source, kind: "organization", payload: { "name" => name }, quote: name)
   def verdicts(model, candidates) = Agent.new(llm: model).verdicts(candidates, run: @run, plugin: DummyPlugin.new)
 
+  # Data Quality's wording (27 Dec): asked about the description alone, never with the source or its quote.
+  test "asks whether each description says the company's nuclear work, and leaves out one it gave no answer for" do
+    claims = [ "Makes pumps for nuclear plants.", "Makes heat exchanger reactors.", "Makes valves." ].map do |description|
+      Candidate.create!(source: @source, kind: "organization", payload: { "name" => "Acme", "description" => description }, quote: "Acme Nuclear")
+    end
+    asked = nil
+    model = Object.new
+    model.define_singleton_method(:structured) do |messages:, schema:, **options|
+      asked = { messages:, **options }
+      results = [ { "id" => claims[0].id.to_s, "says" => true, "reason" => "Pumps for plants." }, { "id" => claims[1].id.to_s, "says" => false, "reason" => "Chemical  reactors." } ]
+      raise "outside the schema" if JSONSchemer.schema(schema).validate({ "results" => results }).any?
+
+      FakeModel::Response.new(data: { "results" => results })
+    end
+
+    assert_equal({ claims[0].id => [ true, "Pumps for plants." ], claims[1].id => [ false, "Chemical reactors." ] }, Agent.new(llm: model).nuclear_work(claims, run: @run))
+    assert_equal [ :verify, @run ], asked.values_at(:role, :crawl_run)
+    assert_match "is developing, or has done for the nuclear industry", asked[:messages].first[:content]
+    assert_no_match "Acme Nuclear", asked[:messages].last[:content]
+  end
+
   test "publishes what the model confirms with enough confidence" do
     acme = candidate("Acme Nuclear")
     model = FakeModel.new

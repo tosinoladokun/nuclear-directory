@@ -1717,6 +1717,8 @@
 @layer components {
   @media (min-width: 640px) {
     .nd-partygroup .nd-crow__who { display: flex; flex: 0 1 280px; max-width: none; }
+    /* No units beside any name in the group: the name takes that room ("Los Angeles Department of Water & Power"). */
+    .nd-partygroup:not(:has(.nd-crow__what)) .nd-crow__who { flex-basis: 360px; }
     .nd-partygroup .nd-crow__who .nd-crow__name { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .nd-partygroup .nd-crow__what { flex: 0 0 auto; min-width: 0; }
   }

@@ -22,14 +22,14 @@ class DirectoryTest < ActionDispatch::IntegrationTest
 
   test "the Fuel list shows its tags under the heading, in the order the fuel moves, each opening its own list" do
     fuel = role("fuel")
-    %w[isotopes fabrication enrichment conversion mining].each do |key|
+    %w[isotopes fuel_recycling fabrication enrichment conversion mining].each do |key|
       cite!(company("#{key.capitalize} Company", roles: [ key == "isotopes" ? role(key) : role(key, parent: fuel) ]))
     end
     get companies_path(category: "fuel")
-    assert_equal %w[Mining Conversion Enrichment Fabrication Isotopes], css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag.text.strip }
-    assert_equal %w[uranium conversion enrichment fuel-fabrication isotopes].map { |key| companies_path(tag: key) }, css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag["href"] }
+    assert_equal %w[Mining Conversion Enrichment Fabrication Recycling Isotopes], css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag.text.strip }
+    assert_equal %w[uranium conversion enrichment fuel-fabrication fuel-recycling isotopes].map { |key| companies_path(tag: key) }, css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag["href"] }
     assert_select ".nd-pagehead__tags a.nd-tag > .nd-ic", 0, "the category's icon is beside the name, not repeated on every tag"
-    assert_select ".nd-pagehead__tags .nd-tag__go", 5
+    assert_select ".nd-pagehead__tags .nd-tag__go svg", 6
 
     get companies_path(tag: "enrichment")
     assert_select ".nd-line__name", text: "Enrichment Company"

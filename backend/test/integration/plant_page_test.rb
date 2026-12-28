@@ -99,6 +99,20 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     assert_select ".nd-company__head", text: /unknown/i, count: 0
   end
 
+  test "a company name that ends in a period doesn't give the owner sentence two" do
+    @southern.update!(name: "Arizona Public Service Co.")
+    get plant_path(slug: "plant-vogtle")
+    assert_select ".nd-sentence--wide", "Owned by Georgia Power. Operated by Arizona Public Service Co., a different company."
+
+    cite!(link(@southern, "owns", @vogtle))
+    get plant_path(slug: "plant-vogtle")
+    assert_select ".nd-sentence--wide", "Owned by Arizona Public Service Co. and Georgia Power. Operated by Arizona Public Service Co."
+
+    FacilityRelationship.find_by!(organization: @georgia).unpublish!(by: "human:test")
+    get plant_path(slug: "plant-vogtle")
+    assert_select ".nd-sentence--wide", "Owned and operated by Arizona Public Service Co."
+  end
+
   test "owners and operator: one row per company, the units it covers, the stated share as a bar, sources" do
     get plant_path(slug: "plant-vogtle")
 

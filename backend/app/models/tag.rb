@@ -16,7 +16,7 @@ Tag = Data.define(:key, :name, :title, :about, :technology_key, :role_key, :shor
   def self.for_technology(key) = self::ALL.find { |tag| tag.technology_key == key.to_s }
 
   # The tags under a category's name on its list (Fuel and materials: Mining, Conversion, Enrichment, Fabrication,
-  # Isotopes): every tag about one of the category's roles or their children, in the order of all, leaving out a tag
+  # Recycling, Isotopes): every tag about one of the category's roles or their children, in the order of all, leaving out a tag
   # with no company. A tag added to all shows here by itself.
   def self.for_category(category)
     return [] unless category&.shows_tags
@@ -57,7 +57,7 @@ Tag = Data.define(:key, :name, :title, :about, :technology_key, :role_key, :shor
 end
 
 class Tag
-  # Fuel's tags are in the order the fuel moves: mined, converted, enriched, fabricated.
+  # Fuel's tags are in the order the fuel moves: mined, converted, enriched, fabricated, recycled.
   ALL = [
     new(key: "fusion", name: "Fusion", technology_key: "fusion",
       title: "Fusion energy companies in the US",
@@ -86,6 +86,9 @@ class Tag
     new(key: "fuel-fabrication", name: "Fuel fabrication", short: "Fabrication", role_key: "fabrication",
       title: "Nuclear fuel fabrication companies",
       about: "nuclear fuel fabrication companies in the US"),
+    new(key: "fuel-recycling", name: "Fuel recycling", short: "Recycling", role_key: "fuel_recycling",
+      title: "Nuclear fuel recycling companies",
+      about: "companies recycling used nuclear fuel in the US"),
     new(key: "isotopes", name: "Isotopes", role_key: "isotopes",
       title: "Isotope producers in the US",
       about: "companies producing medical and industrial isotopes in the US"),

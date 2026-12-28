@@ -119,9 +119,15 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 
 ### Location, short descriptions and short names (Design, 26 Oct)
 - **Location is only what a source states.** A city needs its state (a US company) or its country in a quote that says it, such as "Alameda, California United States". `country_code` stays blank unless a source states it. Never fill a state or country from a nearby fact, the company's other offices or what's likely.
+- **`description` says what the company does in nuclear (Tosin's hard rule, 27 Dec):** one or two plain sentences on what it contributes to the nuclear industry or its supply chain, and what that is used for. A company that also works outside nuclear is described by its nuclear work, even if that is one division, and the text says so. Planned and past work count when the text says which. Every part is in the quote; no marketing words.
+  - **The check** (`DataQuality::NuclearWork`): with the company's own names taken out, the description must have a nuclear word, and the checker must answer yes to "does it say what the company does, is developing, or has done for the nuclear industry?" A description that fails either, or isn't answered yet, is held for Data Quality. It never shows in Today or on an Enrich page and can't be approved as it is.
+  - **Overruling the checker:** Data Quality recommends the claim with a reason after the checker's no. A description with no nuclear word is reworded, or the word is added to the list.
+  - **Already waiting on 27 Dec:** those stay where Tosin can see them until the checker has answered.
+  - **Not covered:** descriptions already published, and ones Tosin types.
 - **`short_description`** is a noun phrase of at most 40 characters, no final full stop, no company name, no hype: "Uranium mining in Wyoming", not "Mines uranium". It is sourced like the description, with a quote that supports it.
 - **`short_name`** is a display label for a long legal or registered name, only where the company itself uses the short form. It never replaces the name and is never a source of identity.
 - **A company with no current role** (defunct, or absorbed) gets status `acquired` or `defunct`, backed by a primary-source quote, so it leaves the lists. It is never given a role it doesn't have.
+- **A US stock listing is proposed from a company's page only when the SEC lists it today** (`DataQuality::SecListings`): the same ticker, on the same exchange, for the same company, in the SEC's daily list of tickers and exchanges. An old page can state a listing the company has since left (Luna, 27 Dec). The SEC's list has NYSE American companies under NYSE, so it can't tell which of those two is right: check it before approving. With no list from the last 7 days, none is proposed. A listing outside the US has no such list and is proposed as the page states it, so check its date.
 
 ### Buckets and tags (Tosin, 15 Oct; #263, #267)
 
@@ -169,7 +175,7 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 | Group | Tags |
 |---|---|
 | Investor type | Venture capital, private equity, bank, project finance, corporate fund, each from a quote |
-| Fuel-cycle stage | Uranium (mining and milling), conversion, enrichment, fabrication |
+| Fuel-cycle stage | Uranium (mining and milling), conversion, enrichment, fabrication, recycling (`fuel_recycling`: separates reusable material from used nuclear fuel so it can go into new fuel, or develops a plant that does; storing, moving or disposing of used fuel is waste and decommissioning) |
 | Activity | Isotopes, fresh-fuel transport, spent-fuel transport (each from a quote that says which fuel it carries), construction (EPC), licensing and consulting, legal, insurance, software |
 | Sector | University, national lab, agency |
 | Technology | Fission, fusion, SMR, microreactor (design types are on the roadmap, #263). Fusion is a tag under Reactor developers, never its own bucket |
@@ -281,7 +287,9 @@ The admin's Live screen and the nightly `data_quality:audit` are planned (Admin 
 | A state comes from EIA, not NRC's nearest city | Tosin | #197 |
 | "Not re-checked" windows: 14 days (NRC, EIA), 365 days (others) | PM | #238 |
 | Reactor design types: planned values, roadmap only | Tosin | #238, #263 |
+| Fuel recycling is its own fuel tag, the sixth; Exodys Energy is the first company | Tosin | 27 Dec |
 | Microreactor is its own technology, separate from SMR (the EIA counts it as a kind of SMR). The size line, one reactor of 20 MW electric or less, is the EIA's | Tosin | 27 Dec |
+| Every company description says what the company does in nuclear; one that doesn't never reaches Tosin | Tosin | 27 Dec |
 | Display names are ours; a source's spelling never renames | PM, Backend | #241 |
 | Data Quality may propose a pending company's display name, with a quote; Create uses it and the crawler's spelling stays an alias; never a published company's | Tosin | #1000 |
 | Company display name is the brand it uses; every other spelling is an alias (D1) | Tosin | #238 |

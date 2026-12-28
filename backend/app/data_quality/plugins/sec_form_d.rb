@@ -68,6 +68,10 @@ class DataQuality::Plugins::SecFormD < DataQuality::Plugin
     stats["ticker list"] = DataQuality::Snapshot.take(tickers, fetcher: @fetcher).to_s
     return true if blocked?(stats["ticker list"], tickers)
 
+    listings = listings_source
+    stats["exchange list"] = DataQuality::Snapshot.take(listings, fetcher: @fetcher).to_s
+    return true if blocked?(stats["exchange list"], listings)
+
     @directory.organizations_with_sec_cik.each do |company|
       filings = filing_list(company, stats) or return true
 
@@ -125,6 +129,14 @@ class DataQuality::Plugins::SecFormD < DataQuality::Plugin
       Source.find_or_create_by!(url: TICKERS_URL) do |source|
         source.source_kind = INDEX_SOURCE_KIND
         source.title = "SEC: company tickers and CIKs"
+      end
+    end
+
+    # Which exchange each ticker trades on today (DataQuality::SecListings).
+    def listings_source
+      Source.find_or_create_by!(url: DataQuality::SecListings::URL) do |source|
+        source.source_kind = INDEX_SOURCE_KIND
+        source.title = "SEC: company tickers and exchanges"
       end
     end
 
