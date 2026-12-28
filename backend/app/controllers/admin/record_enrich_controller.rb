@@ -14,12 +14,13 @@ class Admin::RecordEnrichController < Admin::BaseController
   QUESTIONED = "Joy or Data Quality questions one of its pages now, so decide it on its own".freeze
 
   def show
-    @facts = EnrichFindings.facts(DataQuality::Review.items(finding_ids), @company)
+    # { finding => why } for those Data Quality said no to, as Today reads it: also when the claim changed since.
+    @said_no = Candidate.where(id: finding_ids, dq_recommendation: "reject").pluck(:id, :dq_reason).to_h
+    @facts = EnrichFindings.facts(DataQuality::Review.items(finding_ids), @company, said_no: @said_no)
     # The shortcut takes what Joy recommends and nothing holds back from a
     # bulk approval (a change to a record a person decided is approved one
     # at a time, as on Checks). Every page's copy of the fact has to pass, and none may have Data Quality's no.
-    said_no = Candidate.where(id: finding_ids, dq_recommendation: "reject").ids.to_set
-    @agreed = @facts.select { |fact| fact.items.all? { |item| EnrichFindings.joy_accepts?(item) && item.held.nil? && !said_no.include?(item.candidate_id) } }
+    @agreed = @facts.select { |fact| fact.items.all? { |item| EnrichFindings.joy_accepts?(item) && item.held.nil? && !@said_no.key?(item.candidate_id) } }
     @runs = CrawlRun.where(source_kind: SOURCE_KIND).order(started_at: :desc).limit(4)
     # Reading what its pages say, after they were fetched: still going, or
     # stopped. The first extraction after its read (runs go one at a time),
@@ -122,22 +123,26 @@ class Admin::RecordEnrichController < Admin::BaseController
     # Only copies of one fact, whatever the form says.
     raise ActiveRecord::RecordNotFound if Candidate.where(id: ids).map { |claim| EnrichFindings.same_fact(claim) }.uniq.many?
 
-    errors = begin
-      ActiveRecord::Base.transaction do
+    errors = []
+    begin
+      ActiveRecord::Base.transaction(requires_new: true) do
         claims = lock_findings(ids)
         led = claims[lead]
         # Decided, or read again from a changed page, since the card was shown.
-        next [ GONE ] unless led && open?(led)
+        next errors = [ GONE ] unless led && open?(led)
 
         copies = claims.values.select { |claim| claim != led && open?(claim) && EnrichFindings.same_fact(claim) == EnrichFindings.same_fact(led) }
-        next DataQuality::Review.reject([ lead, *copies.map(&:id) ], by: actor, reason: "Rejected in Enrich").flat_map(&:errors) if params[:decision] == "reject"
-
-        result = DataQuality::Review.approve([ lead ], by: actor, reason: "Approved in Enrich").sole
-        settle(led, copies) { |ids| DataQuality::Review.approve(ids, by: actor, reason: "Approved in Enrich") } if result.ok?
-        result.errors
+        if params[:decision] == "reject"
+          errors = DataQuality::Review.reject([ lead, *copies.map(&:id) ], by: actor, reason: "Rejected in Enrich").flat_map(&:errors)
+        else
+          errors = DataQuality::Review.approve([ lead ], by: actor, reason: "Approved in Enrich").sole.errors
+          settle(led, copies) { |ids| DataQuality::Review.approve(ids, by: actor, reason: "Approved in Enrich") } if errors.empty?
+        end
+        # Review's own rollback is lost inside this transaction, so any refusal takes back the whole of it here.
+        raise ActiveRecord::Rollback if errors.any?
       end
     rescue ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout
-      [ DataQuality::Review::BUSY ]
+      errors = [ DataQuality::Review::BUSY ]
     end
     if errors.empty? then flash[:notice] = params[:decision] == "approve" ? "Approved." : "Rejected."
     else flash[:alert] = "Not done: #{errors.uniq.to_sentence}."

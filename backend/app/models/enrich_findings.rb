@@ -42,9 +42,10 @@ module EnrichFindings
   # The findings as facts, each once (Tosin, 27 Dec: Luna's listing came four times, once per page). Only findings
   # with the very same values are one fact: pages that disagree stay apart, so he sees both. It leads with a finding
   # Joy accepts (and Data Quality hasn't turned down), then the company's own page, the official record and the rest.
-  def self.facts(items, company)
+  # said_no: the findings Data Quality said no to, by id.
+  def self.facts(items, company, said_no: {})
     facts = items.group_by { |item| same_fact(item) }.values.map do |same|
-      lead, *copies = same.sort_by { |item| [ passes?(item) ? 0 : 1, SourceType.rank(source_type(item, company)), item.candidate_id ] }
+      lead, *copies = same.sort_by { |item| [ joy_accepts?(item) && !said_no.key?(item.candidate_id) ? 0 : 1, SourceType.rank(source_type(item, company)), item.candidate_id ] }
       Fact.new(lead:, copies:)
     end
     by_lead = facts.index_by { |fact| fact.lead.candidate_id }

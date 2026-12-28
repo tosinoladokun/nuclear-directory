@@ -86,7 +86,10 @@
             <%= render "admin/record_enrich/source", item:, joy: %>
             <% if fact.copies.any? %>
               <details class="nd-fold" id="copies-<%= item.candidate_id %>">
-                <summary class="type-small">Also stated on <%= pluralize(fact.copies.size, "other page") %></summary>
+                <%# What anyone questions on those pages shows while they're folded. %>
+                <% check = fact.copies.count { |copy| copy.ai_recommendation && !EnrichFindings.joy_accepts?(copy) } %>
+                <% no = fact.copies.count { |copy| @said_no.key?(copy.candidate_id) } %>
+                <summary class="type-small">Also stated on <%= pluralize(fact.copies.size, "other page") %><% if check.positive? %>. <strong><%= joy %>: check <%= check %> of them</strong><% end %><% if no.positive? %>. <strong class="text-critical">Data Quality says no to <%= no %> of them</strong><% end %></summary>
                 <div class="nd-fold__body nd-stack">
                   <% fact.copies.each do |copy| %>
                     <div class="nd-stack" id="copy-<%= copy.candidate_id %>"><%= render "admin/record_enrich/source", item: copy, joy: %></div>

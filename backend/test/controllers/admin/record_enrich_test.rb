@@ -386,6 +386,25 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_equal %w[rejected rejected matched], [ @agreed, copy, other ].map { |claim| claim.reload.status }
   end
 
+  test "a Reject that can't be finished takes nothing back halfway: every copy stays open (DQ)" do
+    copy = copy_of(@agreed, "https://www.acmefission.com/news")
+    refuse = ->(candidate, **) { candidate.id == copy.id ? [ "its record couldn't be retired" ] : [] }
+    original = DataQuality::Review.method(:retire_proposal)
+    DataQuality::Review.define_singleton_method(:retire_proposal, &refuse)
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "reject"), params: { ids: [ @agreed.id, copy.id ] }
+    assert_match "its record couldn't be retired", flash[:alert]
+    assert_equal %w[matched matched], [ @agreed, copy ].map { |claim| claim.reload.status }
+  ensure
+    DataQuality::Review.define_singleton_method(:retire_proposal, original) if original
+  end
+
+  test "a page Joy or Data Quality questions shows on the closed card (Design)" do
+    copy_of(@agreed, "https://news.example/a", ai_recommendation: "needs_review")
+    copy_of(@agreed, "https://news.example/b", dq_recommendation: "reject", dq_reason: "Another Acme.")
+    get enrich_path
+    assert_select "#copies-#{@agreed.id} summary", "Also stated on 2 other pages. Joy: check 1 of them. Data Quality says no to 1 of them"
+  end
+
   test "a copy that can't be approved itself is closed by the yes, not asked again" do
     lapsed = copy_of(@agreed, "https://www.acmefission.com/news", ai_source_sha256: "older")
     post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: @agreed.id, decision: "approve"), params: { ids: [ @agreed.id, lapsed.id ] }
