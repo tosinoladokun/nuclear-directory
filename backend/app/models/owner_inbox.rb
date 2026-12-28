@@ -40,6 +40,8 @@ class OwnerInbox
       # those pages at a time, each slice's text let go after (Copilot); the rest without reading any page.
       kinds = DataQuality::QuoteCheck.map_with_holds(waiting, &kind)
       @kinds = kinds.transform_keys(&:id)
+      @with_data_quality = waiting.select { |candidate| kinds[candidate] == "dq" }
+        .uniq { |candidate| [ candidate.kind, candidate.subject_type, candidate.subject_id || candidate.id, candidate.payload.to_h.sort ] }.size
       mine = without_declined(waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) })
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
@@ -57,6 +59,13 @@ class OwnerInbox
       end
       one_create_per_company(grouped)
     end
+  end
+
+  # How many facts wait for Data Quality before he can decide them, each once however many pages state it: said on the
+  # page, so an empty Today explains itself. Trade-press leads and his own Enrich findings aren't counted.
+  def with_data_quality
+    groups
+    @with_data_quality
   end
 
   # Findings of the owner's own Enrich clicks: shown on that company's Enrich page, where he decides them, not here.
@@ -103,10 +112,11 @@ class OwnerInbox
   end
 
   # New companies he can still create today: CREATES_A_DAY less the ones he decided (created or said no) today.
+  # The day is his, Pacific, as on the rest of Today: in UTC an evening's decisions used up the next day's share.
   def creates_left(now: Time.current)
     @creates_left ||= begin
       decided = VerificationEvent.where(subject_type: "Organization", from_status: "pending", to_status: %w[verified rejected],
-        created_at: now.all_day).where("verification_events.by LIKE 'human:%'").distinct.count(:subject_id)
+        created_at: now.in_time_zone(Today::ZONE).all_day).where("verification_events.by LIKE 'human:%'").distinct.count(:subject_id)
       [ CREATES_A_DAY - decided, 0 ].max
     end
   end
