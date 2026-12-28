@@ -21,17 +21,18 @@
   <%= render "shared/breadcrumb", trail: page_trail(p.category, p.name) %>
 
   <%
+    # No counts beside the headings, labels or index (Tosin, 28 Dec).
     index = [ { label: "Overview", href: "#overview", current: true } ]
-    index << { label: "Latest", href: "#latest", count: p.latest.size } if p.latest.any?
-    index << { label: "Deals and links", href: "#deals", count: p.counted_deals.size } if p.deals.any?
+    index << { label: "Latest", href: "#latest" } if p.latest.any?
+    index << { label: "Deals and links", href: "#deals" } if p.deals.any?
     # A plant the company both owns and operates is one row ("owner and operator"), not two. Only links to
     # the same facility fold: two units of one site, one operated and one owned, stay two rows.
     plants = p.plant_links.group_by(&:facility).values
-    # Deals sit under labels that carry the verb ("Investors · 2"), biggest group first.
+    # Deals sit under labels that carry the verb ("Investors"), biggest group first.
     deal_groups = p.deals.group_by { |deal| [ deal.relationship_type, deal.from_organization_id == p.organization.id ] }
       .sort_by { |(type, from_us), deals| [ -deals.size, deal_group_label(type, from_us) ] }
-    index << { label: "Plants and sites", href: "#plants", count: plants.size } if plants.any?
-    index << { label: "Sources", href: "#sources", count: p.citations.sources.size } if p.citations.sources.any?
+    index << { label: "Plants and sites", href: "#plants" } if plants.any?
+    index << { label: "Sources", href: "#sources" } if p.citations.sources.any?
     plant_roles = p.plant_links.map(&:relationship_type).uniq
     plant_role = ("as #{facility_role_noun(plant_roles.first)}" if plant_roles.one?)
     cite_text = "Nuclear Directory. “#{p.name.chomp(".")}.” #{company_url(slug: p.slug)}. Accessed #{Date.current.strftime("%-d %B %Y")}."
@@ -70,10 +71,10 @@
       <%= render "shared/latest", items: p.latest if p.latest.any? %>
       <% if p.deals.any? %>
         <section aria-labelledby="deals-heading" id="deals">
-          <%= render "shared/section_head", title: "Deals and links", count: deal_count(p), id: "deals-heading" %>
+          <%= render "shared/section_head", title: "Deals and links", id: "deals-heading" %>
           <% deal_groups.each do |(type, from_us), deals| %>
             <div class="nd-partygroup">
-              <h3 class="nd-label"><%= deal_group_label(type, from_us) %><% if deals.size > 1 %> · <%= deals.size %><% end %></h3>
+              <h3 class="nd-label"><%= deal_group_label(type, from_us) %></h3>
               <%= render "companies/crows", label: "deals", rows: deals.map { |deal| render("companies/deal_row", deal:, profile: p, grouped: true) } %>
             </div>
           <% end %>
@@ -82,7 +83,7 @@
 
       <% if plants.any? %>
         <section aria-labelledby="plants-heading" id="plants">
-          <h2 id="plants-heading" class="nd-sechead type-section-title">Plants and sites<span class="nd-sechead__count"><%= plants.size %></span><% if plant_role %><span class="nd-sechead__note">· <%= plant_role %></span><% end %></h2>
+          <h2 id="plants-heading" class="nd-sechead type-section-title">Plants and sites<% if plant_role %><span class="nd-sechead__note"><%= plant_role %></span><% end %></h2>
           <%= render "companies/crows", label: "plants and sites",
                 rows: plants.map { |links| render("companies/plant_link_row", link: links.first, links:, profile: p, role: (links.map { |link| facility_role_noun(link.relationship_type) }.uniq.to_sentence unless plant_role)) } %>
         </section>

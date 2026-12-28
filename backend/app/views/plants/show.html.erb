@@ -80,7 +80,7 @@
     <div class="nd-company__glance"><%= render "shared/glance", facts: %></div>
 
     <div class="nd-company__main nd-secs">
-      <%= render "shared/latest", items: p.latest if p.latest.any? %>
+      <%= render "shared/latest", items: p.latest, count: p.latest.size if p.latest.any? %>
       <% if parties_count.positive? %>
         <section aria-labelledby="parties-heading" id="parties">
           <%= render "shared/section_head", title: parties_title, count: parties_count, id: "parties-heading" %>

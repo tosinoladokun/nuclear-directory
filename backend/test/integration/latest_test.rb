@@ -22,7 +22,7 @@ class LatestTest < ActionDispatch::IntegrationTest
 
     get company_path(slug: holtec.slug)
 
-    assert_select "#latest-heading", /Latest\s*3/
+    assert_select "#latest-heading", "Latest"
     assert_equal [ "Newest item", "Third item", "Second item" ], css_select("#latest .nd-news__title").map { |node| node.text.strip }
     assert_select "#latest .nd-news__date", "2026-10-15"
     assert_select "#latest a.nd-news__src[href='https://news.holtec.com/third'][rel~=noopener][target=_blank]", /news\.holtec\.com/
