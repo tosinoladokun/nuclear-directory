@@ -27,6 +27,9 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     stub_request(:get, ABOUT).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
     # The usual addresses a click tries on a site that links to none (#758).
     stub_request(:get, %r{\Ahttps://www\.acmefission\.com/(about-us|contact|contact-us|company)\z}).to_return(status: 404)
+    # A click looks a company without a headquarters up at USAspending.gov (#1030 part 3): nothing found unless a test says so.
+    stub_request(:get, "https://api.usaspending.gov/robots.txt").to_return(status: 404)
+    stub_request(:post, DataQuality::Plugins::CompanyPages::USASPENDING_SEARCH).to_return(body: { results: [] }.to_json)
   end
 
   test "crawl reads only requested companies: the home page and its own about page, then marks it read" do
@@ -1010,5 +1013,72 @@ class DataQuality::Plugins::CompanyPagesTest < ActiveSupport::TestCase
     found = { "roles" => [ { "key" => "reactor_vendor", "quote" => "designs small modular reactors" } ] }
     roles = DataQuality::Plugins::CompanyPages.new(llm: FakeLLM.new(found)).extract(Source.find_by!(url: ABOUT), nil).select { |c| c[:kind] == "organization_role" }
     assert_equal [ "reactor_vendor" ], roles.map { |c| c[:payload]["role"] }, "its category, proposed the same night"
+  end
+  RECORD = "https://api.usaspending.gov/api/v2/recipient/0abc-12-R/?enrich=1".freeze
+
+  def usaspending_record(name: "ACME FISSION, INC.", parent: "ACME FISSION, INC.", city: "AUSTIN", state: "TX", country: "USA")
+    stub_request(:post, DataQuality::Plugins::CompanyPages::USASPENDING_SEARCH).to_return(body: { results: [ { id: "0abc-12-R", name: } ] }.to_json)
+    stub_request(:get, RECORD).to_return(body: { name:, parent_name: parent, location: { city_name: city, state_code: state, country_code: country } }.to_json,
+      headers: { "Content-Type" => "application/json" })
+  end
+
+  def click_crawl(asked: [])
+    @company.update_columns(enrich_requested_at: Time.current, enrich_deep: true)
+    DataQuality::Plugins::CompanyPages.new(gap_fill: 0, site_finder: field_finder(:ok, [], asked:), fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })).crawl(nil)
+  end
+
+  test "a click on a company with no headquarters reads its registered address at USAspending.gov, and the web search leaves headquarters to it (#1030 part 3)" do
+    usaspending_record
+    asked = []
+    stats = click_crawl(asked:)
+
+    source = Source.find_by!(url: RECORD)
+    assert_equal "company_pages", source.source_kind
+    assert_equal @company.id, source.enrich_organization_id
+    assert_includes source.content_text, "City: AUSTIN"
+    assert_equal [ [ @company.id, "description" ] ], asked
+    assert_nil stats["usaspending_not_found"]
+
+    claims = DataQuality::Plugins::CompanyPages.new(gap_fill: 0).extract(source, nil)
+    assert_equal [ { "name" => "Acme Fission", "hq_city" => "Austin", "hq_state" => "TX" } ], claims.map { |claim| claim[:payload] }
+    assert_equal "Recipient: ACME FISSION, INC.\nAddress: registered address (SAM registration)\nCity: AUSTIN\nState: TX", claims.first[:quote]
+    assert DataQuality::Plugins::CompanyPages.new(gap_fill: 0).quote_in_source?(source, claims.first[:quote])
+    assert_equal "Official record", SourceType.label(SourceType.for(source.url, @company.domain))
+  end
+
+  test "USAspending: a different name, a subsidiary's address, a foreign address or an existing headquarters proposes nothing (#1030 part 3)" do
+    usaspending_record(name: "ACME FISSION SERVICES LLC")
+    stats = click_crawl
+    assert_nil Source.find_by(url: RECORD)
+    assert_equal 1, stats["usaspending_not_found"]
+
+    plugin = DataQuality::Plugins::CompanyPages.new(gap_fill: 0)
+    { "a parent's" => { parent: "BIG PARENT CORP" }, "a foreign" => { country: "CAN" }, "a PO-less non-state" => { state: "ON" } }.each do |what, options|
+      usaspending_record(**options)
+      source = Source.find_or_create_by!(url: RECORD) { |row| row.source_kind = "company_pages" }
+      source.update!(enrich_organization_id: @company.id)
+      DataQuality::Snapshot.take(source, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })) { |body| plugin.send(:usaspending_lines, body) }
+      assert_empty plugin.extract(source, nil), "#{what} address is not proposed"
+      source.update_columns(fetched_at: 2.days.ago)
+    end
+
+    usaspending_record
+    source = Source.find_by!(url: RECORD)
+    DataQuality::Snapshot.take(source, fetcher: DataQuality::Fetcher.new(sleeper: ->(_) { })) { |body| plugin.send(:usaspending_lines, body) }
+    assert_equal 1, plugin.extract(source, nil).size
+    @company.update_columns(hq_city: "Dallas")
+    assert_empty plugin.extract(source, nil), "a headquarters already on file is never replaced"
+  end
+
+  test "USAspending is asked only for a company with no headquarters, and a refusal or network error doesn't stop the click (#1030 part 3)" do
+    @company.update_columns(hq_city: "Austin", hq_state: "TX")
+    click_crawl
+    assert_not_requested :post, DataQuality::Plugins::CompanyPages::USASPENDING_SEARCH
+
+    @company.update_columns(hq_city: nil, hq_state: nil)
+    stub_request(:post, DataQuality::Plugins::CompanyPages::USASPENDING_SEARCH).to_timeout
+    stats = click_crawl
+    assert_equal 1, stats["usaspending_error"], "the fetcher reports a timeout as a failed answer"
+    assert_equal 1, stats["site_clicks"].to_i + stats["companies"].to_i
   end
 end

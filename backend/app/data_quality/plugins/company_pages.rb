@@ -23,6 +23,15 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   # two never share one snapshot (the query is ignored by the SEC).
   EDGAR = "https://data.sec.gov/submissions/CIK%010d.json?enrich=1".freeze
   EDGAR_URL = %r{\Ahttps://data\.sec\.gov/submissions/CIK(\d{10})\.json\?enrich=1\z}
+  # A company's record at USAspending.gov (#1030 part 3): the address it registered with the government (its SAM
+  # registration), an official record for a missing headquarters. Looked up by exact name on a click.
+  USASPENDING_SEARCH = "https://api.usaspending.gov/api/v2/recipient/".freeze
+  USASPENDING_RECORD = "https://api.usaspending.gov/api/v2/recipient/%s/?enrich=1".freeze
+  USASPENDING_URL = %r{\Ahttps://api\.usaspending\.gov/api/v2/recipient/([0-9a-f-]+-[A-Z])/\?enrich=1\z}i
+  USASPENDING_ADDRESS = "Address: registered address (SAM registration)".freeze
+  USASPENDING_FACTS = "This is a recipient's record at USAspending.gov, the U.S. government's federal spending site: the " \
+    "recipient's name and the city, state and country of its registered address (its SAM registration). For a large firm " \
+    "that address may be a branch rather than its headquarters.".freeze
   # EDGAR's exchange names, as the listing column has them.
   EDGAR_EXCHANGES = { "Nasdaq" => "NASDAQ", "NYSE" => "NYSE", "NYSE American" => "NYSE American", "OTC" => "OTC" }.freeze
   # US states: code => code, and name => code.
@@ -259,8 +268,10 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
       return waiting
     end
 
+    # An official record first (#1030 part 3): its registered address at USAspending.gov, for a missing headquarters.
+    covered = gaps ? official_records(id, stats) : []
     # (not held back with the site search: that is for the nightly pass's own search, this has its own limit)
-    waiting = search_fields(id, stats, read_for:) if gaps
+    waiting = search_fields(id, stats, read_for:, skip: covered) if gaps
     return waiting if waiting
 
     stats["deep"] = stats.fetch("deep", 0) + 1
@@ -285,6 +296,7 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
 
   def extract(source, run)
     return edgar_claims(source) if source.url.match?(EDGAR_URL)
+    return usaspending_claims(source) if source.url.match?(USASPENDING_URL)
     # A sitemap is only read for its links, never for claims.
     return [] if source.url.match?(%r{/sitemap\.xml\z})
 
@@ -309,10 +321,16 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
   LINK_QUOTE = /\Ahref\s*=/i
 
   def quote_in_source?(source, quote)
+    if source.url.match?(USASPENDING_URL)
+      lines = source.content_text.to_s.lines(chomp: true)
+      return quote.to_s.lines(chomp: true).then { |wanted| wanted.any? && (wanted - lines).empty? }
+    end
     return source.content_text.to_s.include?(quote.to_s) if quote.to_s.match?(LINK_QUOTE)
 
     super
   end
+
+  def source_facts(source) = source.url.match?(USASPENDING_URL) ? USASPENDING_FACTS : super
 
   def verification_context(source, quote)
     return super unless quote.to_s.match?(LINK_QUOTE)
@@ -401,6 +419,67 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     end
 
     def llm = @llm ||= DataQuality::OpenRouter::Client.new
+
+    # The company's registered address at USAspending.gov, when it is on a click's way (#1030 part 3): looked up by
+    # exact name (one search, free), its record stored as a page read for the company, and claimed as a headquarters
+    # for the owner's yes or no. Returns the fields it covers, so the web search isn't asked for them too.
+    def official_records(id, stats)
+      return [] if @directory.organization_hq_city(id)
+
+      company = @directory.organization(id:) or return []
+      recipient = usaspending_recipient(company.name, stats) or return []
+      source = page(format(USASPENDING_RECORD, recipient), for_id: id) or return []
+      source.update!(title: "USAspending.gov recipient record (registered address, SAM registration)") if source.title.blank?
+      outcome = DataQuality::Snapshot.take(source, fetcher: @fetcher) { |body| usaspending_lines(body) }
+      stats["usaspending_#{outcome}"] = stats.fetch("usaspending_#{outcome}", 0) + 1 unless %i[changed unchanged skipped_recent].include?(outcome)
+      stats["pages"] += 1
+      usaspending_address(source) ? [ "hq_city" ] : []
+    rescue *DataQuality::Fetcher::NETWORK_ERRORS
+      stats["usaspending_failed"] = stats.fetch("usaspending_failed", 0) + 1
+      []
+    end
+
+    # The id of the recipient whose name is the company's, exactly (case, punctuation and Inc./LLC aside), or nil.
+    def usaspending_recipient(name, stats)
+      response = @fetcher.post_json(USASPENDING_SEARCH, { keyword: name, limit: 10, page: 1, sort: "amount", order: "desc" })
+      unless response.kind == :ok
+        stats["usaspending_#{response.kind}"] = stats.fetch("usaspending_#{response.kind}", 0) + 1
+        return
+      end
+      wanted = @directory.normalize_organization_name(name)
+      rows = Array(JSON.parse(response.body)["results"]) rescue (return)
+      row = rows.find { |result| result["id"].to_s.match?(/\A[0-9a-f-]+-[A-Z]\z/i) && @directory.normalize_organization_name(result["name"].to_s) == wanted }
+      stats["usaspending_not_found"] = stats.fetch("usaspending_not_found", 0) + 1 unless row
+      row && row["id"]
+    end
+
+    def usaspending_lines(body)
+      json = JSON.parse(body)
+      location = json["location"] || {}
+      [ "Recipient: #{json['name'].to_s.squish}", "Parent: #{json['parent_name'].to_s.squish}", USASPENDING_ADDRESS, "City: #{location['city_name'].to_s.squish}",
+        "State: #{location['state_code']}", "Country: #{location['country_code']}" ].join("\n")
+    end
+
+    # The stored record's address when it is a US city and state of the recipient itself (not a parent's branch).
+    def usaspending_address(source)
+      lines = source.content_text.to_s.lines(chomp: true)
+      facts = lines.to_h { |line| line.split(": ", 2) }
+      return unless facts["Country"] == "USA" && facts["City"].present? && STATES.key?(facts["State"].to_s) && facts["Recipient"].present?
+      return if facts["Parent"].present? && !facts["Parent"].squish.casecmp?(facts["Recipient"].squish)
+
+      facts
+    end
+
+    def usaspending_claims(source)
+      company = @directory.organization(id: source.enrich_organization_id) if source.enrich_organization_id
+      return [] unless company && !@directory.organization_hq_city(company.id)
+      return [] unless @directory.normalize_organization_name(usaspending_address(source)&.fetch("Recipient").to_s) == @directory.normalize_organization_name(company.name)
+
+      facts = usaspending_address(source)
+      quote = source.content_text.lines(chomp: true).select { |line| line.start_with?("Recipient: ", "Address: ", "City: ", "State: ") }.join("\n")
+      [ { kind: "organization", quote:, payload: { "name" => company.name, "hq_city" => facts["City"].titleize, "hq_state" => facts["State"] },
+        notes: "From the company's registered address at USAspending.gov (its SAM registration); for a large firm it may be a branch, not the headquarters." } ]
+    end
 
     # What a company's EDGAR record states, read as data (no model): its
     # single listing and its business address's city and
@@ -628,10 +707,10 @@ class DataQuality::Plugins::CompanyPages < DataQuality::Plugin
     # read as pages for the company. Best effort: a search that can't be asked (the day's limit, Brave) never holds the
     # click. Returns :defer when a result is held by another request tonight (#534): it waits, and its search's results are
     # kept for the retry.
-    def search_fields(id, stats, read_for: {})
+    def search_fields(id, stats, read_for: {}, skip: [])
       name = @directory.organization(id:)&.name or return
       done = 0
-      @directory.profile_gaps(id).each do |field|
+      (@directory.profile_gaps(id) - skip).each do |field|
         template = FIELD_QUERIES[field] or next
         break if done >= FIELD_SEARCHES_PER_CLICK
 
