@@ -67,6 +67,7 @@ class SeedsTest < ActiveSupport::TestCase
   # every later seed must load on top of them, as a re-seed does.
   test "the current seed loads on top of the seed production started with" do
     load_seeds
+    LicensingStage.destroy_all # a stage holds its plant
     Organization.destroy_all
     Facility.destroy_all
     Seed::OrganizationLoader.new(file_fixture("seed_at_launch/organizations").to_s, facilities: nil).load!
