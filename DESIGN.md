@@ -184,7 +184,7 @@ What each page type is for, in order of importance. Build and review pages again
 
 **Sitemap:**
 - **Browse:** Home → category pages (9 categories + Plants and sites) → company and plant profiles. A unit is a row on its plant page.
-- **Find:** the search box on every page; the company list (`/companies`); tag pages (`/companies?tag=…`: fission, fusion, smr, then htgr and fhr).
+- **Find:** the search box on every page; the company list (`/companies`); tag pages (`/companies?tag=…`: fission, fusion, smr, microreactor, then htgr and fhr).
 - **Use and fix:** the footer's pages (About, Our data, What's new, Add a company, Privacy, Contact; Our crawler and Disclaimer are in the About menu); The data (`/data`, coming); Report a correction (from every profile).
 - **Admin (signed in):** Today (#373), Sources, Live, Removed, Where it appears, record pages, correction requests.
 
@@ -352,7 +352,7 @@ Find a company, plant or site by name, alias or topic. **For:** Everyone; it's t
 
 ### Tag page (technology) (`/companies?tag=smr`)
 
-Everyone working on one technology tag: fission, fusion, smr, and next htgr and fhr. HALEU is a fuel (Fuel and materials), not a tag. **For:** Someone who searched a technology or tapped a technology tag.
+Everyone working on one technology tag: fission, fusion, smr, microreactor, and next htgr and fhr. HALEU is a fuel (Fuel and materials), not a tag. **For:** Someone who searched a technology or tapped a technology tag.
 
 - **Questions, in order:** 1. Who's working on it? 2. What is it, in one line? 3. Which plants or sites use it?
 - **Sections, top to bottom:** the category page's layout (#560): the index with no entry selected; Title: technology name + count (no square); One-line definition from the Tag `about`; Companies, in the same rows; Plants and sites using it (left out while unit technology is empty: 0 of 173 today); Footer.

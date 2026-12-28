@@ -58,6 +58,10 @@ class Tag
     new(key: "smr", name: "Small modular reactors", technology_key: "smr",
       title: "SMR companies in the US",
       about: "small modular reactor (SMR) companies in the US"),
+    # One reactor of 20 MW electric or less (docs/DATA.md, Technology). Under fission, not smr, so neither list holds the other's.
+    new(key: "microreactor", name: "Microreactors", technology_key: "microreactor",
+      title: "Microreactor companies in the US",
+      about: "microreactor companies in the US"),
     new(key: "fission", name: "Fission", technology_key: "fission",
       title: "Fission energy companies in the US",
       about: "fission energy companies in the US"),
