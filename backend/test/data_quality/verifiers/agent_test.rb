@@ -42,7 +42,7 @@ class DataQuality::Verifiers::AgentTest < ActiveSupport::TestCase
     verdict = verdicts(model, [ acme ]).fetch(acme.id)
 
     assert_equal [ :publish, 0.95 ], [ verdict.outcome, verdict.confidence ]
-    assert_equal "verify-v3", @run.reload.prompt_version
+    assert_equal "verify-v4", @run.reload.prompt_version
     call = model.calls.sole
     assert_equal [ :verify, "low" ], [ call[:role], call[:reasoning_effort] ]
     assert_equal "There is a company named “Acme Nuclear”.", call[:claims].sole["claim"]

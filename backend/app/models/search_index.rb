@@ -71,7 +71,8 @@ class SearchIndex
 
   # Words people type for a topic besides its name (Tosin, 31 Oct: "HALEU", "SMR").
   TOPIC_WORDS = {
-    "smr" => [ "smr", "smrs", "small modular" ], "uranium" => [ "mining", "milling", "uranium mining" ],
+    "smr" => [ "smr", "smrs", "small modular" ],
+    "microreactor" => [ "micro reactor", "micro reactors", "micro modular" ], "uranium" => [ "mining", "milling", "uranium mining" ],
     "enrichment" => [ "haleu", "leu", "enriched uranium" ], "fuel-fabrication" => [ "fuel", "triso", "fabrication" ],
     "isotopes" => [ "medical isotopes", "radioisotopes" ], "national-labs" => [ "national lab", "doe lab" ],
     "venture-capital" => [ "vc", "investors" ], "data-center-buyers" => [ "data centers", "hyperscalers" ]

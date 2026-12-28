@@ -159,7 +159,7 @@ module DirectoryHelper
   # The tags under a company's summary, each with an icon (Tosin, 27 Oct): a role carries its
   # category's icon and colour ("Fuel supplier" the fuel can), a technology the closest site icon.
   # [{ text:, icon:, bucket: }, ...]
-  TECHNOLOGY_ICONS = { "fusion" => "site-fusion", "smr" => "site-advanced" }.freeze
+  TECHNOLOGY_ICONS = { "fusion" => "site-fusion", "smr" => "site-advanced", "microreactor" => "site-advanced" }.freeze
   def company_tags(profile)
     roles = profile.shown_roles.map do |link|
       keys = [ link.role.key, link.role.parent&.key ].compact

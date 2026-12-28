@@ -1,4 +1,4 @@
-# fission, fusion, and sub-types such as smr (under fission).
+# fission, fusion, and sub-types such as smr and microreactor (under fission).
 class Technology < ApplicationRecord
   include LookupTable
 

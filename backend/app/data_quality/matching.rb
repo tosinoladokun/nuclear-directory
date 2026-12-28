@@ -251,6 +251,8 @@ module DataQuality::Matching
   # other and decided by Tosin. Nothing publishes here.
   #   { action: "propose_role", target: company id or slug, role: "reactor_vendor",
   #     quote: "…", source_url: "https://…", reason: "…" }
+  # propose_technology: the same for a technology it works on ("microreactor"; the size rule is in DATA.md, Technology):
+  #   { action: "propose_technology", target:, technology: "microreactor", quote:, source_url:, reason: }
   # propose_fields (PM, 30 Oct): sourced values for a published company's
   # website, description, short description, HQ or SEC CIK (from an sec.gov
   # page only), as one company claim:
@@ -263,6 +265,7 @@ module DataQuality::Matching
   def self.propose_role(row, directory, requeue)
     action = row["action"].to_s
     reason, quote, role = row["reason"].to_s.squish, row["quote"].to_s.squish, row["role"].to_s
+    technology = row["technology"].to_s
     # Only an object of fields; a list or a string is refused below, never raised.
     fields = row["fields"].is_a?(Hash) ? row["fields"].transform_keys(&:to_s).transform_values { |value| value.to_s.squish } : {}
     fail_with = ->(why) { Row.new(id: nil, ok: false, error: why, created_ids: []) }
@@ -271,6 +274,8 @@ module DataQuality::Matching
     return fail_with.call("give the quote that states it") if quote.blank?
     if action == "propose_role"
       return fail_with.call("#{role.inspect} isn't a role") unless directory.role_key?(role)
+    elsif action == "propose_technology"
+      return fail_with.call("#{technology.inspect} isn't a technology") unless directory.company_fact_key?("technology", technology)
     elsif action == "propose_link"
       verbs = DataQuality::Review::COMPANY_LINK_VERBS.keys
       return fail_with.call("relationship_type must be one of #{verbs.join(', ')}") unless verbs.include?(row["relationship_type"].to_s)
@@ -352,6 +357,8 @@ module DataQuality::Matching
 
       kind, payload = if action == "propose_role"
         [ "organization_role", { "organization" => { "name" => record.name }, "role" => role } ]
+      elsif action == "propose_technology"
+        [ "organization_technology", { "organization" => { "name" => record.name }, "technology" => technology } ]
       elsif action == "propose_link"
         other, error = target({ "target" => row["other"] }, directory)
         raise Abort, "other: #{error}" if error
@@ -381,7 +388,7 @@ module DataQuality::Matching
     Row.new(id: won.candidate_id, ok: true, error: nil, created_ids: [ won.candidate_id ])
   end
 
-  PROPOSALS = %w[propose_role propose_fields propose_link propose_site_fields].freeze
+  PROPOSALS = %w[propose_role propose_technology propose_fields propose_link propose_site_fields].freeze
   # Another open name proposal (#1019) for this company, with a different name, or nil: one name is open at a time.
   # except: the claim being proposed or restored. Read it under the company's row lock.
   def self.open_name_proposal(company_id, name, except: nil)
@@ -606,7 +613,7 @@ module DataQuality::Matching
     Row.new(id: won.candidate_id, ok: true, error: nil, created_ids: [ won.candidate_id ])
   end
 
-  # Undoing a proposed role: the claim closes, and a pending role it
+  # Undoing a proposed role or technology: the claim closes, and a pending one it
   # proposed is taken off, while no person has decided either.
   def self.undo_role(action, claim, directory)
     # Never decided or reopened by a person since (reopenings only grow).
@@ -616,9 +623,9 @@ module DataQuality::Matching
 
     if claim.proposed_subject && claim.subject_id
       directory.lock_fact(type: claim.subject_type, id: claim.subject_id)
-      raise Abort, "the role was decided since" unless directory.fact(type: claim.subject_type, id: claim.subject_id)&.verification_status == "pending"
+      raise Abort, "the #{claim.kind.delete_prefix('organization_')} was decided since" unless directory.fact(type: claim.subject_type, id: claim.subject_id)&.verification_status == "pending"
       others = Candidate.where(subject_type: claim.subject_type, subject_id: claim.subject_id).where.not(id: claim.id).where(status: %w[new matched needs_review merged]).exists?
-      raise Abort, "another source supports this role now, so it stays; close this claim instead" if others
+      raise Abort, "another source supports this now, so it stays; close this claim instead" if others
 
       errors = directory.decide_fact(claim.kind, id: claim.subject_id, status: "rejected", by: BY, reason: "Data Quality undid #{action.action}").errors
       raise Abort, errors.to_sentence if errors.any?

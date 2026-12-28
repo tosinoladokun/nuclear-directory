@@ -27,6 +27,11 @@ module DataQuality::Claim
     "venture_capital" => "a venture capital investor", "government_agency" => "a government agency",
     "national_lab" => "a national lab", "waste_decommissioning" => "a waste and decommissioning company"
   }.freeze
+  # Microreactor or SMR (Tosin, 27 Dec: the EIA's line; docs/DATA.md, Technology): said to every model that picks or checks one.
+  REACTOR_SIZES = "microreactor and smr go by the electric output of ONE reactor, never of a plant with several: 20 MW or less is " \
+    "microreactor; above 20 and up to about 300 MW is smr, whatever the source calls it (a \"20 MWe SMR\" is microreactor, not smr). " \
+    "When no electric output of one reactor is given, go by the source's own word: microreactor, or small modular reactor (SMR). " \
+    "Heat output (MWt, MWth) isn't electric output. A company with reactors of both sizes has both.".freeze
   LABELS = { "exchange" => "stock exchange", "ticker" => "ticker", "nrc_docket" => "NRC docket", "facility_type" => "plant type", "ownership_pct" => "ownership",
     "hq_city" => "headquarters city", "hq_state" => "headquarters state", "capacity_mw" => "capacity", "thermal_power_kw" => "thermal power",
     "amount_usd" => "amount", "amount_offered_usd" => "amount offered", "external_id" => "external ID", "link_name" => "belongs to",

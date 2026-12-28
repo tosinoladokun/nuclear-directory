@@ -16,7 +16,7 @@ class DataQuality::Verifiers::Agent
   # How a real conflict reads (a different value named): Data Quality's
   # approve never stands in for it (#608).
   CONTRADICTS = "The verifier says the source contradicts this".freeze
-  PROMPT_VERSION = "verify-v3"
+  PROMPT_VERSION = "verify-v4"
   BATCH_SIZE = 15
   PUBLISH_AT = 0.8
   NUMBER = /-?\d+(?:\.\d+)?/
@@ -59,6 +59,7 @@ class DataQuality::Verifiers::Agent
     - not_enough_info: the excerpt doesn't say enough to tell
     Some sources come with what the source states as a whole (for example, what every
     row of a list is). Treat those statements as part of every excerpt from that source.
+    The directory's own definition, which isn't outside knowledge: #{DataQuality::Claim::REACTOR_SIZES}
     Don't use outside knowledge, even if you know the answer. Give your confidence from
     0 to 1 and one short reason that points to the excerpt. Answer every claim, by its id.
   TEXT
