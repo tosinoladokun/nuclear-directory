@@ -102,7 +102,8 @@ class PlantPageTest < ActionDispatch::IntegrationTest
   test "owners and operator: one row per company, the units it covers, the stated share as a bar, sources" do
     get plant_path(slug: "plant-vogtle")
 
-    assert_select "#parties-heading .nd-sechead__count", "3"
+    assert_select ".nd-sechead__count, .nd-company__index .nd-num", 0, "no counts beside headings or in the index (Tosin, 28 Dec)"
+    assert_select ".nd-partygroup .nd-label", text: /\d/, count: 0
     assert_select ".nd-partygroup .nd-label", text: /Owners/
     assert_select ".nd-crow", text: /Georgia Power/ do
       assert_select ".nd-crow__what", "unit 3"
@@ -278,7 +279,6 @@ class PlantPageTest < ActionDispatch::IntegrationTest
   test "units are listed with their details: the status as a mark and words, the sources as a mark" do
     get plant_path(slug: "plant-vogtle")
 
-    assert_select "#units-heading .nd-sechead__count", "2"
     assert_select "tr#unit-unit-4" do
       assert_select "th[scope=row]", "Unit 4"
       assert_select "td[data-col=reactor]", "AP1000"
@@ -506,7 +506,7 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     cite!(link(cite!(company("Blank Owner")), "owns", site))
     get plant_path(slug: "blank-site")
 
-    assert_select "nav.nd-idx a[href='#sources']", /Sources\s*1/
+    assert_select "nav.nd-idx a[href='#sources']", "Sources"
     assert_select ".nd-crow a.nd-mark[href='#source-1']"
   end
 

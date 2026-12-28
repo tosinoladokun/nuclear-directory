@@ -1480,7 +1480,6 @@
   .nd-secs { display: flex; flex-direction: column; gap: var(--nd-space-16); }
   .nd-secs > section { display: flex; flex-direction: column; gap: var(--nd-space-4); }
   .nd-sechead { display: flex; align-items: baseline; gap: var(--nd-space-3); margin: 0; }
-  .nd-sechead__count { font: 400 14px/20px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--nd-ink-muted); }
   @media (max-width: 639px) { .nd-secs { gap: var(--nd-space-10); } }
 
   /* Toolbar (nd-toolbar): sort and filters. */

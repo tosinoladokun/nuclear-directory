@@ -1,7 +1,7 @@
 <%# "Latest" on a company or plant page (#137): up to three approved news items, newest first; the date in mono, the
-    headline, and the source's domain as the link out. No news page. Locals: items (NewsItems), count (optional). %>
+    headline, and the source's domain as the link out. No news page. Locals: items (NewsItems). %>
 <section aria-labelledby="latest-heading" id="latest" class="nd-latest">
-  <%= render "shared/section_head", title: "Latest", count: local_assigns[:count], id: "latest-heading" %>
+  <%= render "shared/section_head", title: "Latest", id: "latest-heading" %>
   <ul class="nd-lines nd-lines--news">
     <% items.each do |item| %>
       <% headline = news_headline(item) %>
