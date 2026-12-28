@@ -1424,6 +1424,7 @@
   /* A resting cue that doesn't need hover (phones have none): the ink label, a 12px chevron, the control border; the
      tap area is 44px tall without changing the box. */
   .nd-tag__go { display: inline-flex; flex: none; margin-left: -1px; transform: rotate(-90deg); color: var(--nd-ink-muted); }
+  .nd-tag__go .nd-ic { color: inherit; } /* the arrow stays gray: only the category icon has colour */
   /* The 44px area grows downward only: a tag in the row below paints over it, so it never covers a neighbour above. */
   .nd-tag--link::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 44px; }
 
