@@ -74,6 +74,7 @@ class SearchIndex
     "smr" => [ "smr", "smrs", "small modular" ],
     "microreactor" => [ "micro reactor", "micro reactors", "micro modular" ], "uranium" => [ "mining", "milling", "uranium mining" ],
     "enrichment" => [ "haleu", "leu", "enriched uranium" ], "fuel-fabrication" => [ "fuel", "triso", "fabrication" ],
+    "fuel-recycling" => [ "recycling", "reprocessing", "used fuel", "spent fuel" ],
     "isotopes" => [ "medical isotopes", "radioisotopes" ], "national-labs" => [ "national lab", "doe lab" ],
     "venture-capital" => [ "vc", "investors" ], "data-center-buyers" => [ "data centers", "hyperscalers" ]
   }.freeze

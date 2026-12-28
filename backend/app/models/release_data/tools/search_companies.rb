@@ -6,7 +6,7 @@ class ReleaseData::Tools::SearchCompanies < ReleaseData::Tools::Base
   DEFAULT_LIMIT = 20
   MAX_LIMIT = 50
   BUCKETS = %w[reactor-developers fuel components waste-decommissioning utilities power-buyers services investors government-research].freeze
-  ROLES = %w[components conversion coolant data_center_offtaker enrichment fabrication fuel government_agency heavy_water helium isotopes lead mining
+  ROLES = %w[components conversion coolant data_center_offtaker enrichment fabrication fuel fuel_recycling government_agency heavy_water helium isotopes lead mining
     molten_salt national_lab operator project_developer reactor_services reactor_vendor regulatory_consultant research_organization sodium university
     utility venture_capital waste_decommissioning water].freeze
   TECHNOLOGIES = %w[fission fusion microreactor smr].freeze

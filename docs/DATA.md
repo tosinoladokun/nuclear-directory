@@ -168,7 +168,7 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 | Group | Tags |
 |---|---|
 | Investor type | Venture capital, private equity, bank, project finance, corporate fund, each from a quote |
-| Fuel-cycle stage | Uranium (mining and milling), conversion, enrichment, fabrication |
+| Fuel-cycle stage | Uranium (mining and milling), conversion, enrichment, fabrication, recycling (`fuel_recycling`: separates reusable material from used nuclear fuel so it can go into new fuel, or develops a plant that does; storing, moving or disposing of used fuel is waste and decommissioning) |
 | Activity | Isotopes, fresh-fuel transport, spent-fuel transport (each from a quote that says which fuel it carries), construction (EPC), licensing and consulting, legal, insurance, software |
 | Sector | University, national lab, agency |
 | Technology | Fission, fusion, SMR, microreactor (design types are on the roadmap, #263). Fusion is a tag under Reactor developers, never its own bucket |
@@ -280,6 +280,7 @@ The admin's Live screen and the nightly `data_quality:audit` are planned (Admin 
 | A state comes from EIA, not NRC's nearest city | Tosin | #197 |
 | "Not re-checked" windows: 14 days (NRC, EIA), 365 days (others) | PM | #238 |
 | Reactor design types: planned values, roadmap only | Tosin | #238, #263 |
+| Fuel recycling is its own fuel tag, the sixth; Exodys Energy is the first company | Tosin | 27 Dec |
 | Microreactor is its own technology, separate from SMR (the EIA counts it as a kind of SMR). The size line, one reactor of 20 MW electric or less, is the EIA's | Tosin | 27 Dec |
 | Display names are ours; a source's spelling never renames | PM, Backend | #241 |
 | Data Quality may propose a pending company's display name, with a quote; Create uses it and the crawler's spelling stays an alias; never a published company's | Tosin | #1000 |
