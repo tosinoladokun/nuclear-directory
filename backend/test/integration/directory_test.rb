@@ -28,6 +28,8 @@ class DirectoryTest < ActionDispatch::IntegrationTest
     get companies_path(category: "fuel")
     assert_equal %w[Mining Conversion Enrichment Fabrication Isotopes], css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag.text.strip }
     assert_equal %w[uranium conversion enrichment fuel-fabrication isotopes].map { |key| companies_path(tag: key) }, css_select(".nd-pagehead__tags a.nd-tag").map { |tag| tag["href"] }
+    assert_select ".nd-pagehead__tags a.nd-tag > .nd-ic", 0, "the category's icon is beside the name, not repeated on every tag"
+    assert_select ".nd-pagehead__tags .nd-tag__go", 5
 
     get companies_path(tag: "enrichment")
     assert_select ".nd-line__name", text: "Enrichment Company"

@@ -4,7 +4,7 @@
     about:    a one-line description (optional)
     crumbs:   [[label, href], ...] (optional)
     square:   HTML for a 40px category square icon (optional); bucket: the Category that colours it
-    tags:     [text, ...], or [{ text:, icon:, bucket: }, ...] for tags with an icon in their category's colour (optional)
+    tags:     [text, ...], or [{ text:, icon:, bucket:, href: }, ...] for tags that link or carry an icon in their category's colour (optional)
     status:   HTML on the tags' line, after them: a plant's "● Operating · 1 unit" (optional; #923). It drops under the
               tags only when the line can't hold both, and never wraps itself. %>
 <header class="nd-pagehead <%= bucket_class(bucket) if local_assigns[:bucket] %>">
@@ -20,7 +20,7 @@
   <% if local_assigns[:about].present? %><p class="nd-pagehead__about"><%= about %></p><% end %>
   <% if local_assigns[:tags].present? %><% tags_html = capture do %><div class="nd-pagehead__tags"><% tags.each do |item| %>
     <% if item.is_a?(Hash) %>
-      <% tag_class = "nd-tag nd-tag--icon #{bucket_class(item[:bucket]) if item[:bucket]}" %>
+      <% tag_class = "nd-tag #{"nd-tag--icon" if item[:icon]} #{bucket_class(item[:bucket]) if item[:bucket]}".squish %>
       <% if item[:href] %><%= link_to item[:href], class: "#{tag_class} nd-tag--link" do %><%= item[:icon] %><%= item[:text] %><span class="nd-tag__go" aria-hidden="true"><%= icon("caret-down", size: 12) %></span><% end %>
       <% else %><span class="<%= tag_class %>"><%= item[:icon] %><%= item[:text] %></span><% end %>
     <% else %><span class="nd-tag"><%= item %></span><% end %>
