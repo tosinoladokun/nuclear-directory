@@ -94,9 +94,16 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
   SITES_PER_NIGHT = 50
   SITE_FOR = "site_for".freeze
 
-  def find_sites(limit: SITES_PER_NIGHT)
-    tried = CrawlRun.where(source_kind:, stage: "crawl", started_at: 7.days.ago..).where("stats ? '#{SITE_FOR}'")
+  # Whether a completed search for this company's site was made in the last week (its rest).
+  def searched_recently?(id) = tried_sites.include?(id)
+
+  def tried_sites
+    CrawlRun.where(source_kind:, stage: "crawl", started_at: 7.days.ago..).where("stats ? '#{SITE_FOR}'")
       .pluck(Arel.sql("(stats->>'#{SITE_FOR}')::bigint")).to_set
+  end
+
+  def find_sites(limit: SITES_PER_NIGHT)
+    tried = tried_sites
     # A pending company whose proposing claim DQ rejected is junk: never searched for (DQ, 19 Nov).
     rejected = Candidate.where(kind: "organization", subject_type: "Organization", dq_recommendation: "reject").pluck(:subject_id).to_set
     # Left out in the query, before the limit: hundreds of tried or rejected
