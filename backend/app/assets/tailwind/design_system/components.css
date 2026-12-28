@@ -1412,7 +1412,7 @@
   /* Page head (nd-pagehead): profiles and lists. */
   .nd-pagehead { display: flex; flex-direction: column; gap: var(--nd-space-2); container-type: inline-size; }
   .nd-pagehead__crumbs { font: 400 13px/18px var(--font-text); color: var(--nd-ink-muted); display: flex; gap: var(--nd-space-2); }
-  .nd-pagehead__row { display: flex; align-items: center; gap: var(--nd-space-3); flex-wrap: wrap; }
+  .nd-pagehead__row { display: flex; align-items: center; gap: var(--nd-space-3); } /* the square and count stay beside a name that wraps */
   .nd-pagehead__square { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--nd-radius-md); background: var(--nd-cat-tint, var(--nd-paper-sunken)); color: var(--nd-cat, var(--nd-ink)); }
   /* A page's own name wraps and is never cut (type-page-name sizes it). */
   .nd-pagehead__name { margin: 0; min-width: 0; max-width: 100%; }
