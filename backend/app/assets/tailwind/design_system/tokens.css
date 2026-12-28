@@ -29,17 +29,17 @@
   --nd-band-field: var(--nd-paper-raised);
   --nd-band-edge: transparent;
 
-  /* Categories have no colour (v2 look, 28 Dec): every accent is ink and every tint is sunken paper, in light and dark.
-     An icon and a name, always together, tell a category. The names stay so a page can still say which it is. */
-  --nd-cat-utilities: var(--nd-ink); --nd-cat-utilities-tint: var(--nd-paper-sunken);
-  --nd-cat-reactor-developers: var(--nd-ink); --nd-cat-reactor-developers-tint: var(--nd-paper-sunken);
-  --nd-cat-fuel: var(--nd-ink); --nd-cat-fuel-tint: var(--nd-paper-sunken);
-  --nd-cat-components: var(--nd-ink); --nd-cat-components-tint: var(--nd-paper-sunken);
-  --nd-cat-waste-decommissioning: var(--nd-ink); --nd-cat-waste-decommissioning-tint: var(--nd-paper-sunken);
-  --nd-cat-services: var(--nd-ink); --nd-cat-services-tint: var(--nd-paper-sunken);
-  --nd-cat-power-buyers: var(--nd-ink); --nd-cat-power-buyers-tint: var(--nd-paper-sunken);
-  --nd-cat-investors: var(--nd-ink); --nd-cat-investors-tint: var(--nd-paper-sunken);
-  --nd-cat-government-research: var(--nd-ink); --nd-cat-government-research-tint: var(--nd-paper-sunken);
+  /* Category colours, on the icon only (Tosin, 28 Dec): never on text, a fill or an edge. Every tint is sunken paper,
+     so the square behind an icon stays gray. The dark blocks set lighter colours. */
+  --nd-cat-utilities: #07618f; --nd-cat-utilities-tint: var(--nd-paper-sunken);
+  --nd-cat-reactor-developers: #71448b; --nd-cat-reactor-developers-tint: var(--nd-paper-sunken);
+  --nd-cat-fuel: #7b5100; --nd-cat-fuel-tint: var(--nd-paper-sunken);
+  --nd-cat-components: #4c5d6e; --nd-cat-components-tint: var(--nd-paper-sunken);
+  --nd-cat-waste-decommissioning: #5d600a; --nd-cat-waste-decommissioning-tint: var(--nd-paper-sunken);
+  --nd-cat-services: #036966; --nd-cat-services-tint: var(--nd-paper-sunken);
+  --nd-cat-power-buyers: #8c395e; --nd-cat-power-buyers-tint: var(--nd-paper-sunken);
+  --nd-cat-investors: #2c6a31; --nd-cat-investors-tint: var(--nd-paper-sunken);
+  --nd-cat-government-research: #4e5492; --nd-cat-government-research-tint: var(--nd-paper-sunken);
 
   /* Spacing (4px base) */
   --nd-space-1: 4px;
@@ -87,6 +87,15 @@
     --nd-on-band: #f2f2f0;
     --nd-band-field: var(--nd-paper-sunken);
     --nd-band-edge: var(--nd-control);
+    --nd-cat-utilities: #85c6f4;
+    --nd-cat-reactor-developers: #d4abee;
+    --nd-cat-fuel: #deb67f;
+    --nd-cat-components: #b0c0d1;
+    --nd-cat-waste-decommissioning: #bfc483;
+    --nd-cat-services: #85cdca;
+    --nd-cat-power-buyers: #f2a2c1;
+    --nd-cat-investors: #98ce99;
+    --nd-cat-government-research: #b0b9f5;
     color-scheme: dark;
   }
 }
@@ -105,6 +114,15 @@
   --nd-on-band: #f2f2f0;
   --nd-band-field: var(--nd-paper-sunken);
   --nd-band-edge: var(--nd-control);
+  --nd-cat-utilities: #85c6f4;
+  --nd-cat-reactor-developers: #d4abee;
+  --nd-cat-fuel: #deb67f;
+  --nd-cat-components: #b0c0d1;
+  --nd-cat-waste-decommissioning: #bfc483;
+  --nd-cat-services: #85cdca;
+  --nd-cat-power-buyers: #f2a2c1;
+  --nd-cat-investors: #98ce99;
+  --nd-cat-government-research: #b0b9f5;
   color-scheme: dark;
 }
 

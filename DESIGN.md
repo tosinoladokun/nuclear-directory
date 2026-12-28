@@ -44,7 +44,7 @@ Build order: #558, #559, #560, then #556, #557, #561. Homepage: no change (kept 
 - **Desktop shows what phones show, nothing more** (Tosin, 25 Oct). The layout may differ; the content may not. No desktop-only panels.
 - **Sections are told apart by space and type, never a line.** Section titles 29px (25px on phones), 64px between sections on desktop, 40px on phones. Rows inside a list panel are the one place with a 1px `rule` line between them.
 - **One surface:** `paper-raised` with 10px corners and no border, for the key facts panel and for list panels. Everything else sits on `paper`.
-- **Categories have no colour.** Every `--nd-cat-<slug>` is `ink` and every tint is `paper-sunken`. An icon and a name, always together, tell a category; never show the icon alone.
+- **Category colour is on the icon only** (Tosin, 28 Dec). `--nd-cat-<slug>` colours the category's icon, never text, a fill or an edge, and every tint is `paper-sunken`. An icon and a name, always together, tell a category; never show the icon alone.
 - **One row for every list:**
   - Companies: **name · description · location**, in three columns on desktop (name 240px, description the rest, location 170px right-aligned), three lines on phones.
   - No mark, no tags, no connection count on the row. Most connected stays as the sort.
@@ -83,7 +83,7 @@ Build order: #558, #559, #560, then #556, #557, #561. Homepage: no change (kept 
 
 Nuclear Directory is a free, public reference to the US nuclear industry: who makes fuel, who builds and services reactors, who runs the plants, who buys the power and who funds it. Every fact links to its source. The design has one job: make that data feel as trustworthy as it is. It should read like a serious reference work, not a startup landing page.
 
-The system is **black on white under a black band** (Tosin, 28 Dec). Ink, a gray scale and two typefaces: Libertinus Serif for titles and Public Sans for everything else. The only colour is `critical`, which marks errors and nothing else: form errors, and in the admin a rejected fact or a failed pipeline run.
+The system is **black on white under a black band** (Tosin, 28 Dec). Ink, a gray scale and two typefaces: Libertinus Serif for titles and Public Sans for everything else. The only colours are the category icons (the icon alone, always beside its name) and `critical`, which marks errors and nothing else: form errors, and in the admin a rejected fact or a failed pipeline run.
 
 ## Principles
 
@@ -419,7 +419,7 @@ Home and the directory show the nine buckets of companies (docs/DATA.md section 
 
 Where one label fits (the breadcrumb, a company's link card), a company shows its first bucket in this order. Its page lists them all under "Type".
 
-Each bucket has a line icon (`icon("bucket-<slug>", set: :nd)`; Design's handoff on #322), in ink, always beside its name. Categories have no colour (28 Dec): a selected pill or chip is `paper-sunken` with an ink border. Kinds of site have their own line icons (`site-*`, chosen by `site_icon_name`) in the ring on plant rows, search results and the plant page.
+Each bucket has a line icon (`icon("bucket-<slug>", set: :nd)`; Design's handoff on #322) in its own colour, always beside its name. Only the icon has colour (28 Dec): a selected pill or chip is `paper-sunken` with an ink border and ink text. Plants and sites stays ink. Kinds of site have their own line icons (`site-*`, chosen by `site_icon_name`) in the ring on plant rows, search results and the plant page.
 
 Tags have their own list pages but aren't navigation (`Tag`): `/companies?tag=fusion` (technology `fusion`), `?tag=uranium` (role `mining`) and `?tag=isotopes`. The old Fusion category address redirects to the fusion tag page. Each box shows two or three real example names, picked from the most connected verified organizations in that bucket.
 

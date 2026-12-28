@@ -186,7 +186,7 @@
   .nd-pill .nd-num { font-size: 11px; line-height: 1; opacity: .7; }
 
   /* Bucket colours (#281): a bucket's accent and tint, set by nd-bucket--<slug>.
-     Colour only marks a category, always beside its icon and name. */
+     The accent colours the icon only, always beside the name; text and edges stay ink. */
   .nd-bucket--utilities { --nd-cat: var(--nd-cat-utilities); --nd-cat-tint: var(--nd-cat-utilities-tint); }
   .nd-bucket--reactor-developers { --nd-cat: var(--nd-cat-reactor-developers); --nd-cat-tint: var(--nd-cat-reactor-developers-tint); }
   .nd-bucket--fuel { --nd-cat: var(--nd-cat-fuel); --nd-cat-tint: var(--nd-cat-fuel-tint); }
@@ -197,8 +197,8 @@
   .nd-bucket--investors { --nd-cat: var(--nd-cat-investors); --nd-cat-tint: var(--nd-cat-investors-tint); }
   .nd-bucket--government-research { --nd-cat: var(--nd-cat-government-research); --nd-cat-tint: var(--nd-cat-government-research-tint); }
   .nd-pill .nd-ic { align-self: center; color: var(--nd-cat, currentColor); }
-  .nd-pill[class*="nd-bucket--"][aria-current="page"] { background: var(--nd-cat-tint); border-color: var(--nd-cat); color: var(--nd-cat); }
-  .nd-pill[class*="nd-bucket--"][aria-current="page"] .nd-num { opacity: 1; } /* 4.5:1 on the tint needs the full accent */
+  .nd-pill[class*="nd-bucket--"][aria-current="page"] { background: var(--nd-cat-tint); border-color: var(--nd-ink); color: var(--nd-ink); }
+  .nd-pill[class*="nd-bucket--"][aria-current="page"] .nd-num { opacity: 1; }
   .nd-bucketchips { width: 100%; container-type: inline-size; display: flex; flex-wrap: wrap; gap: var(--nd-space-1) var(--nd-space-2); margin: 0; padding: 0; list-style: none; }
   .nd-bucketchips li { max-width: 100%; }
   /* A chip is one line (Tosin): where the full name can't fit, the approved
@@ -210,7 +210,8 @@
     .nd-bucketchip:has(.nd-bucketchip__short) .nd-bucketchip__full { display: none; }
     .nd-bucketchip__short { display: inline; }
   }
-  .nd-bucketchip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 999px; background: var(--nd-cat-tint); color: var(--nd-cat); font: 500 13px/20px var(--font-text); text-decoration: none; }
+  .nd-bucketchip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 999px; background: var(--nd-cat-tint); color: var(--nd-ink); font: 500 13px/20px var(--font-text); text-decoration: none; }
+  .nd-bucketchip .nd-ic { color: var(--nd-cat, var(--nd-ink)); }
   .nd-bucketchip:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 
@@ -1307,7 +1308,7 @@
   .nd-map__node--plant { --nd-cat: var(--nd-ink); --nd-cat-tint: var(--nd-paper-sunken); }
   .nd-map__ring { fill: var(--nd-cat-tint, var(--nd-paper-sunken)); stroke: none; }
   .nd-map__node--fold { cursor: pointer; }
-  .nd-map__node--fold .nd-map__ring { stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .nd-map__node--fold .nd-map__ring { stroke: var(--nd-ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
   .nd-map__node:focus-visible .nd-map__ring { stroke: var(--nd-focus); stroke-width: 2; stroke-dasharray: none; }
   /* A group's heading over its rows (#682): italic, muted; never on a line. */
   .nd-map__group { font: var(--nd-type-verb); fill: var(--nd-ink-muted); }
@@ -1399,7 +1400,7 @@
   .nd-chip .nd-ic { color: var(--nd-cat, currentColor); align-self: center; }
   .nd-chip__count { font-size: 12px; color: var(--nd-ink-muted); }
   .nd-chip[aria-current] .nd-chip__count { color: inherit; }
-  .nd-chip[aria-current] { background: var(--nd-cat-tint, var(--nd-paper-sunken)); border-color: var(--nd-cat, var(--nd-ink)); color: var(--nd-cat, var(--nd-ink)); }
+  .nd-chip[aria-current] { background: var(--nd-cat-tint, var(--nd-paper-sunken)); border-color: var(--nd-ink); color: var(--nd-ink); }
   .nd-chips { display: flex; gap: var(--nd-space-2); flex-wrap: wrap; align-items: center; }
   @media (max-width: 639px) {
     .nd-chips { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 0; margin: -4px 0; scrollbar-width: none;
@@ -1439,7 +1440,7 @@
   .nd-idx { position: sticky; top: var(--nd-space-6); width: var(--nd-index-width); display: flex; flex-direction: column; gap: 2px; align-self: flex-start; }
   .nd-idx a { display: flex; align-items: baseline; justify-content: space-between; gap: var(--nd-space-2); padding: 6px 0 6px 12px; border-left: 2px solid var(--nd-rule); color: var(--nd-ink-muted); text-decoration: none; font: 400 14px/20px var(--font-text); white-space: nowrap; }
   .nd-idx a:hover { color: var(--nd-ink); }
-  .nd-idx a[aria-current] { border-left-color: var(--nd-cat, var(--nd-ink)); color: var(--nd-ink); font-weight: 600; }
+  .nd-idx a[aria-current] { border-left-color: var(--nd-ink); color: var(--nd-ink); font-weight: 600; }
   .nd-idx .nd-num { font-size: 12px; color: var(--nd-ink-muted); }
   .nd-idx--list { width: var(--nd-list-index-width); }
   .nd-idx--icons a { font-size: 13px; justify-content: flex-start; gap: var(--nd-space-2); }
