@@ -210,6 +210,77 @@ Disallow: /</pre>
     </div>
   </section>
 
+  <section class="flex flex-col gap-6" id="sheets">
+    <div class="flex flex-col gap-1">
+      <h2 class="type-title-md">Filters and sheets (#161)</h2>
+      <p class="type-small text-ink-muted m-0">The live ones are in <code class="type-data-sm">directory/index</code> and <code class="type-data-sm">shared/_sources_list</code>. Here they stand still: no script, and nothing opens or closes.</p>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <span class="type-label">Filter row: wide screens</span>
+      <div class="nd-filters" role="group" aria-label="Filter row example" data-live>
+        <% { "Type" => "Power plant", "Reactor" => DirectoryHelper::REACTOR_TYPE_LABELS["PWR"], "State" => "Any", "Sort" => "Largest first" }.each do |label, value| %>
+          <label class="nd-select"><b><%= label %></b><select class="type-input"><option><%= value %></option></select></label>
+        <% end %>
+      </div>
+    </div>
+
+    <%# These two show only on phones; "block" and "inline-flex" keep them visible here at every width. %>
+    <div class="flex flex-col gap-2">
+      <span class="type-label">Sort and the Filters button: phones, with two filters on, then none</span>
+      <% [ 2, 0 ].each do |active| %>
+        <div class="nd-row">
+          <div class="nd-sortbar block"><label class="nd-select"><b>Sort</b><select class="type-input"><option>Largest first</option></select></label></div>
+          <button type="button" class="nd-btn nd-btn--sm nd-filterwrap__open inline-flex"><%= icon("sliders-horizontal") %>Filters<% if active.positive? %> <span class="type-data">(<%= active %>)</span><% end %></button>
+        </div>
+      <% end %>
+    </div>
+
+    <div class="flex flex-wrap items-start gap-8">
+      <%# The open sheet is position: fixed. "contain-layout" makes this frame the screen it fills. No Sort: on phones it's outside the sheet. %>
+      <div class="flex flex-col gap-2 w-full max-w-[360px]">
+        <span class="type-label">Filter sheet, open: phones, full screen</span>
+        <div class="contain-layout relative h-[560px] border border-rule" data-example="filter-sheet">
+          <dialog class="nd-filtersheet nd-filtersheet--modal" aria-labelledby="design-filters-title" open>
+            <div class="nd-filtersheet__head">
+              <h3 id="design-filters-title" class="type-body-strong m-0">Filters</h3>
+              <button type="button" class="nd-btn nd-btn--ghost nd-btn--sm">Close filters</button>
+            </div>
+            <div class="nd-filters" data-live>
+              <% { "Type" => "Power plant", "Reactor" => DirectoryHelper::REACTOR_TYPE_LABELS["PWR"], "State" => "Any" }.each do |label, value| %>
+                <label class="nd-select"><b><%= label %></b><select class="type-input"><option><%= value %></option></select></label>
+              <% end %>
+              <button type="submit" class="nd-btn nd-btn--sm">Show 12 results</button>
+            </div>
+          </dialog>
+        </div>
+      </div>
+
+      <%# What source_sheet_controller.js puts in the sheet for a row's source mark. The quote is in the opened row, not here. %>
+      <div class="flex flex-col gap-2 w-full max-w-[480px]">
+        <span class="type-label">Source sheet, open: a row with two sources (the second has no title)</span>
+        <div class="nd-sheet" role="group" aria-labelledby="design-source-sheet-title">
+          <div class="nd-sheet__panel">
+            <div class="nd-sheet__head">
+              <h3 id="design-source-sheet-title" class="type-body-strong m-0">Source <span class="type-data">1, 2</span></h3>
+              <button type="button" class="nd-btn nd-btn--ghost nd-btn--sm">Close source details</button>
+            </div>
+            <div class="nd-sheet__body">
+              <% @mock[:sources].each.with_index(1) do |source, number| %>
+                <p class="type-data-sm text-ink-muted">Source <%= number %></p>
+                <span class="nd-sheet__source">
+                  <%= link_to source.title.presence || source.url, "#", class: "nd-link" %>
+                  <small class="type-data-sm"><%= source.domain %> · published <%= data_date(source.published_on) %></small>
+                </span>
+              <% end %>
+              <p class="type-data-sm text-ink-muted">Checked <%= data_date(@mock[:verified_at]) %></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="flex flex-col gap-4" id="connections">
     <h2 class="type-title-md">Connections map and Notes (#363)</h2>
     <p class="type-body text-ink-muted">nd-map: arrows from giver to receiver, a dot flowing along each, the verb on the line (nd-map__label, with its nd-map__halo). Arrows that share a verb merge into a bundle with one label. nd-notes holds early-stage deals with their stage. Hover or tap a line.</p>
