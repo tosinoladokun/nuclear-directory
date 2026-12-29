@@ -12,6 +12,11 @@ module AdminVisitor
 
   INTERNAL_COOKIE = :nd_internal
 
+  included do
+    # For the "View in admin" link (#1024).
+    helper_method :live_admin_session?
+  end
+
   # Set on every admin sign-in (Authentication#start_new_session_for).
   def self.mark!(cookies, secure:)
     cookies.signed[INTERNAL_COOKIE] = { value: "1", httponly: true, secure:, same_site: :lax, expires: 1.year }
@@ -25,6 +30,9 @@ module AdminVisitor
     end
 
     def live_admin_session?
+      # No cookie, nothing to read (and a page PageWarmJob draws has no signing key to read one with).
+      return false if cookies[:session_id].blank?
+
       id = cookies.signed[:session_id]
       id.present? && Session.where(created_at: 30.days.ago..).exists?(id:)
     end

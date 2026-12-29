@@ -1,0 +1,8 @@
+<%# "View in admin" (#1024): a company or plant page's link to its record, above the site header, only for a signed-in admin.
+    It asks for a live session, not the year-long analytics cookie, so signing out removes it.
+    Never render this inside page_cache: the cached page is shared by every visitor. Locals: record. %>
+<% if live_admin_session? %>
+  <nav class="nd-adminstrip" aria-label="Admin">
+    <%= link_to "View in admin", admin_record_path(type: record.class.name, id: record.id), class: "nd-link" %>
+  </nav>
+<% end %>
