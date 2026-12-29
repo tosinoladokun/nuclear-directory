@@ -12,11 +12,6 @@ module AdminVisitor
 
   INTERNAL_COOKIE = :nd_internal
 
-  included do
-    # For the "View in admin" link (#1024).
-    helper_method :live_admin_session?
-  end
-
   # Set on every admin sign-in (Authentication#start_new_session_for).
   def self.mark!(cookies, secure:)
     cookies.signed[INTERNAL_COOKIE] = { value: "1", httponly: true, secure:, same_site: :lax, expires: 1.year }
