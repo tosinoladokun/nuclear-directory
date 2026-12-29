@@ -85,7 +85,7 @@ class PipelineHealth
       "search-limit" => search_limit,
       "sources-silent" => sources_silent,
       "sources-failing" => sources_failing,
-      "plant-restarted" => restart_watch.restarted,
+      RestartWatch::KEY => restart_watch.restarted,
       "restart-unseen" => restart_watch.blind,
       DqPass::STALLED => DqPass.stalled(now: @now)
     }

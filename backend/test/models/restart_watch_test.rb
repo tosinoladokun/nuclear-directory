@@ -38,6 +38,21 @@ class RestartWatchTest < ActiveSupport::TestCase
     stored "12/20/2026 12:00:00 AM|Palisades|0"
     assert_equal "NRC's power file can't show whether Palisades restarted: its newest day is 20 Dec 2026", watch.blind
     stored "1/4/2027 12:00:00 AM|Perry 1|100"
-    assert_equal "NRC's power file can't show whether Palisades restarted: it doesn't name Palisades", watch.blind
+    assert_equal "NRC's power file can't show whether Palisades restarted: its newest day doesn't name Palisades", watch.blind
+    stored "1/4/2027 12:00:00 AM|Perry 1|100", "1/3/2027 12:00:00 AM|Palisades|0"
+    assert_equal "NRC's power file can't show whether Palisades restarted: its newest day doesn't name Palisades", watch.blind
+  end
+
+  test "an open alert outlives a file that lost those days, and clears once the status is changed" do
+    stored "1/3/2027 12:00:00 AM|Palisades|12"
+    Autopilot::Alert.raise!(RestartWatch::KEY, title: watch.restarted.truncate(120), body: "")
+    stored "1/4/2027 12:00:00 AM|Palisades|0"
+    assert_match(/\ANRC reports Palisades at some power on an earlier day, but we show it as not operating/, watch.restarted)
+    Source.where(source_kind: "nrc_power_status").delete_all
+    Autopilot::Alert.raise!(RestartWatch::KEY, title: watch.restarted.truncate(120), body: "")
+    assert watch.restarted, "still said the day after that"
+
+    @unit.update!(status: "operating")
+    assert_nil watch.restarted
   end
 end
