@@ -32,6 +32,18 @@ class NoWrapTest < ApplicationSystemTestCase
   PAGES = ->(test) { [ "/", "/companies", "/companies?category=reactor-developers", "/companies?category=reactor-developers&role=project_developer", "/companies?category=services", "/companies?category=plants",
     "/companies/#{test.instance_variable_get(:@allied).slug}", "/plants/#{test.instance_variable_get(:@plant).slug}" ] }
 
+  test "the crawler page's one-word heading fits narrow phones (#271)" do
+    [ 320, 360, 390, 1440 ].each do |width|
+      resize_viewport(width, 800)
+      visit bot_path
+      assert page.evaluate_script("document.fonts.ready.then(() => document.documentElement.scrollWidth <= window.innerWidth)"), "no sideways scroll at #{width}"
+      # Against the window, not the text column: this browser's 15px scrollbar takes room a phone's doesn't.
+      right = page.evaluate_script("(() => { const text = document.createRange(); text.selectNodeContents(document.querySelector('h1')); return text.getBoundingClientRect().right })()")
+      assert_operator right, :<=, width - 16, "the heading ends inside the page's margin at #{width}"
+    end
+    assert_equal "54px", page.evaluate_script("getComputedStyle(document.querySelector('h1')).fontSize"), "full size on desktop"
+  end
+
   test "the footer's one-line text and the crawler page's Glance stay one line each from 760px up and on a phone (Design, #660)" do
     [ [ 760, 900 ], [ 1024, 800 ], [ 1440, 800 ], [ 390, 844 ] ].each do |width, height|
       resize_viewport(width, height)
