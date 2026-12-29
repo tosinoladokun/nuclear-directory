@@ -72,6 +72,9 @@ class Admin::CandidatesController < Admin::BaseController
 
   def edit
     @item = DataQuality::Review.candidate(params[:id].to_i) or raise ActiveRecord::RecordNotFound
+    # Already decided: nothing to edit, so it's shown to read, with how it was decided (#538).
+    return render :closed if (@decided = DataQuality::Review.decision_of(@item.candidate_id))
+
     @fields = editable_fields(@item)
     @read_only = read_only_fields(@item)
     @list = list_position(@item.candidate_id) unless from_fact

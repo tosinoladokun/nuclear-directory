@@ -215,6 +215,26 @@ module AdminHelper
     by
   end
 
+  DECIDED_WORDS = { "merged" => "Approved", "rejected" => "Rejected", "confirmed" => "Closed: already on the site" }.freeze
+
+  # How a claim was decided (Review.decision_of): "Approved by tosin · 21 Oct 14:05".
+  def decision_line(decided)
+    word = DECIDED_WORDS.fetch(decided[:status])
+    word = "Closed" if decided[:status] == "confirmed" && !decided[:by]
+    line = decided[:by] ? "#{word}#{',' if word.include?(':')} by #{who(decided[:by])}" : "#{word} automatically"
+    return line unless decided[:at]
+
+    safe_join([ line, " · ", tag.span(decided[:at].strftime("%-d %b %H:%M"), class: "type-data") ])
+  end
+
+  # The note kept with a rejected or closed claim, as the screen words it.
+  # An approved one's is what the claim said before, so it isn't shown.
+  def decision_note(decided)
+    return if decided[:status] == "merged"
+
+    decided[:note].to_s.gsub(/\bhuman:/, "").gsub(/\bcandidate #/i, "#").presence
+  end
+
   # Reply to a visitor's correction: their address, a subject, and the page.
   def correction_reply_mailto(report)
     # Encoded, so a crafted address ("a@b.c?bcc=…") can't add recipients or headers.

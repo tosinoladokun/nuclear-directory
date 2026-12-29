@@ -23,6 +23,9 @@ class Admin::FactsController < Admin::BaseController
     @list = waiting_position(waiting) if params[:claims].present? && params[:from] == "record"
     if asked && @claim.nil?
       @decided = DataQuality::Review.decision_of(asked)
+      # The decided claim itself, to read (#538).
+      item = DataQuality::Review.candidate(asked) if @decided
+      @closed = item if item && [ item.subject_type, item.subject_id ] == [ @fact.type, @fact.id ]
       @following = @list&.dig(:next)
       return
     end

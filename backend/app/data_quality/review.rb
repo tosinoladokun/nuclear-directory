@@ -353,10 +353,12 @@ module DataQuality::Review
       candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at }
     end
 
-    # How one claim was decided, for its page's result line: { status:, by:, at: }, or nil.
+    # How one claim was decided, for its page (#538): { status:, by:, at:, note: },
+    # or nil while it's open. status "confirmed" is a claim closed because the
+    # site already said it; by and at are nil when no one person decided it.
     def decision_of(candidate_id)
-      candidate = Candidate.where(id: candidate_id, status: %w[merged rejected]).where.not(reviewed_at: nil).first
-      candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at }
+      candidate = Candidate.find_by(id: candidate_id, status: %w[merged rejected confirmed])
+      candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at, note: candidate.notes }
     end
 
     # Whether a fact has any source, so it can be approved.

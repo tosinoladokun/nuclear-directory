@@ -1,13 +1,19 @@
 <%# What the claim being decided proposes (#269), beside the fact as stored.
     A changed value: only the fields it changes, old → new (old and arrow
     muted, new in strong). A new link or fact: all its values. Then the
-    quote and source behind it. Locals: item (DataQuality::Review::Item). %>
+    quote and source behind it. decided: for a claim already decided (#538), how,
+    from Review.decision_of. Locals: item (DataQuality::Review::Item), decided. %>
+<% decided = local_assigns[:decided] %>
 <% source_url = safe_url(item.source.url) %>
 <%# A changed value's rows come from its differences, which can name a field
     worked out from the claim (a website's domain) rather than one it carries. %>
 <% shown = item.differences.any? ? item.differences : item.payload.except(*DataQuality::Review::LINK_ENDS, "identify").compact_blank %>
 <section class="nd-panel" id="proposed" aria-label="Proposed by this claim">
   <div class="nd-kick"><span class="type-kicker text-ink-muted"><%= claim_number(item.candidate_id) %></span><p class="type-kicker text-ink-muted m-0"><%= check_kicker(item) %></p></div>
+  <% if decided %>
+    <p class="type-body-strong m-0"><%= decision_line(decided) %></p>
+    <% if (note = decision_note(decided)) %><p class="type-small text-ink-muted m-0">Note: <%= note %></p><% end %>
+  <% end %>
   <p class="type-body"><%= claim_text(item) %></p>
   <% if shown.any? %>
     <dl class="nd-kv type-body">

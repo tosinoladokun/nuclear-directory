@@ -1,0 +1,10 @@
+<%# A claim already decided, opened by its number or an old Edit link (#538):
+    what it said and how it was decided, nothing to press. %>
+<% content_for :title, "Item ##{@item.candidate_id}" %>
+<div class="nd-stack max-w-prose">
+  <div class="nd-shell__head">
+    <%= render "admin/crumbs", parent_label: from_fact ? "Back" : "Checks", parent_path: from_fact || back_path(admin_checks_path(filters.slice("category", "source"))), current: "Item ##{@item.candidate_id}" %>
+  </div>
+  <h1 class="type-admin-h1 m-0">Item <span class="type-count text-ink-muted"><%= claim_number(@item.candidate_id) %></span></h1>
+  <%= render "admin/facts/proposed", item: @item, decided: @decided %>
+</div>
