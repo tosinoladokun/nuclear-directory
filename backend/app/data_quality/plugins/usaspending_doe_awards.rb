@@ -27,7 +27,8 @@ require "csv"
 #
 # An award on the site stays in its recipient's rows, as last read, when the
 # answer no longer lists it: the search only goes back five years, and an
-# award that is no longer listed was still made (kept_awards).
+# award that is no longer listed was still made (kept_awards). One that isn't
+# over yet may have been cut or cancelled, so a person is asked (ask_about).
 #
 # Extract reads those rows; no model is asked. Match, verify and a human's
 # approval are shared, as for every source.
@@ -76,6 +77,9 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   # The awarding office (NE, NNSA, EM, Science…) shows in each row, so a reader sees who funded what (DQ, 10 Nov).
   FIELDS = [ "Award ID", "Recipient Name", "Award Amount", "Start Date", "End Date", "Description", "generated_internal_id", "recipient_id",
     "Awarding Sub Agency" ].freeze
+  # Awards that left the answer before they were over: more than this in a night is a search that's missing awards, not
+  # that many cuts, so nobody is asked about them one by one (the stats still count them).
+  MAX_ASKED = 10
   # USAspending's recipient hash and level, e.g. "1f4e2b…-C".
   RECIPIENT_ID = /\A[0-9a-f-]+-[A-Z]\z/i
   # Legal suffixes a display name leaves out (DATA.md D1), and words kept as written.
@@ -96,7 +100,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     @directory = directory
   end
 
-  def crawl(_run)
+  def crawl(run)
     # The repair runs before the refresh, so a name the refresh gives a pending record can't collide with one the repair sets.
     repaired = repair_approve_all
     index = Source.find_or_create_by!(url: API_URL) do |source|
@@ -116,7 +120,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
       # One time for the search and every page it stored, so a page is known to be from its latest answer (read_in_latest_crawl?).
       at = Time.current
       Source.transaction(requires_new: true) do
-        stats = { "awards" => rows.size }.merge(store_by_recipient(rows, at:)) unless failure
+        stats = { "awards" => rows.size }.merge(store_by_recipient(rows, at:, run:)) unless failure
         record(index, failure, at:)
       end
     end
@@ -564,44 +568,96 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     # Rows are sorted, so the same awards give the same content (and hash).
     # An award without a usable recipient ID has no recipient page to cite,
     # so it's counted and left out rather than stopping the others.
-    def store_by_recipient(rows, at:)
+    def store_by_recipient(rows, at:, run:)
       usable, unusable = rows.partition { |row| row["recipient_id"].match?(RECIPIENT_ID) }
       stats = { "recipients" => 0, "changed" => 0, "no_recipient_id" => unusable.size }
-      listed = rows.to_set { |row| row["generated_award_id"] }
+      kept, unreadable = kept_awards(usable.map { |row| row["generated_award_id"] })
       usable.group_by { |row| row["recipient_id"] }.each do |recipient_id, awards|
         source = Source.find_or_create_by!(url: "https://www.usaspending.gov/recipient/#{recipient_id}/latest") do |new_source|
           new_source.source_kind = source_kind
           new_source.title = "USAspending.gov: Department of Energy awards to #{awards.first['recipient_name']}"
         end
-        kept = kept_awards(source, listed)
-        stats["kept"] = stats.fetch("kept", 0) + kept.size if kept.any?
-        # Not over yet, so the five-year window alone doesn't explain it: the search may be missing something.
-        running = kept.count { |row| row["end_date"].to_s >= Date.current.iso8601 }
-        stats["kept_still_running"] = stats.fetch("kept_still_running", 0) + running if running.positive?
-        awards = (awards + kept).sort_by { |row| [ row["start_date"].to_s, row["award_id"].to_s ] }
-        text = CSV.generate { |csv| csv << COLUMNS; awards.each { |row| csv << row.values_at(*COLUMNS) } }
-        sha = Digest::SHA256.hexdigest(text)
-        changed = source.content_sha256 != sha
-        source.update!({ fetched_at: at, crawl_status: "ok", status_reason: nil, http_status: 200 }
-          .merge(changed ? { content_text: text, content_sha256: sha } : {}))
         stats["recipients"] += 1
-        stats["changed"] += 1 if changed
+        stats["changed"] += 1 if store_awards(source, awards + kept.fetch(source.id, {}).values, at:)
       end
-      stats
+      # A recipient with no award left in the answer: its page holds the ones kept.
+      Source.where(id: kept.keys).where("fetched_at IS DISTINCT FROM ?", at).order(:id).each do |source|
+        stats["changed"] += 1 if store_awards(source, kept[source.id].values, at:)
+      end
+
+      # Not over yet, so the five-year window alone doesn't explain it (nor is it one still listed, without a recipient ID).
+      unassigned = unusable.to_set { |row| row["generated_award_id"] }
+      running = kept.values.flat_map(&:to_a).select { |_, row| row["end_date"].to_s >= Date.current.iso8601 && unassigned.exclude?(row["generated_award_id"]) }
+        .map(&:first)
+      stats.merge({ "kept" => kept.values.sum(&:size), "kept_still_running" => running.size, "kept_unreadable" => unreadable,
+        "asked" => running.size > MAX_ASKED ? 0 : running.count { |claim| ask_about(claim, run) } }.reject { |_, count| count.zero? })
     end
 
-    # This recipient's awards that are on the site but nowhere in the search's
-    # answer (one listed under another recipient has moved there), as last
-    # read: from the stored rows, else from the award's own claim. Once a
-    # person takes an award off the site, it's no longer kept.
-    def kept_awards(source, listed)
-      stored = award_rows(source).map(&:to_h).index_by { |row| row["generated_award_id"] }
-      claims = source.candidates.where(kind: "deal_term").where.not(subject_id: nil).where.not(status: "rejected").order(:id)
-      claims.index_by { |claim| claim.payload["external_id"] }.filter_map do |id, claim|
-        next if id.blank? || listed.include?(id) || !@directory.published?(type: claim.subject_type, id: claim.subject_id)
+    # Whether the page's rows changed.
+    def store_awards(source, awards, at:)
+      awards = awards.sort_by { |row| [ row["start_date"].to_s, row["award_id"].to_s ] }
+      text = CSV.generate { |csv| csv << COLUMNS; awards.each { |row| csv << row.values_at(*COLUMNS) } }
+      sha = Digest::SHA256.hexdigest(text)
+      changed = source.content_sha256 != sha
+      source.update!({ fetched_at: at, crawl_status: "ok", status_reason: nil, http_status: 200 }
+        .merge(changed ? { content_text: text, content_sha256: sha } : {}))
+      changed
+    end
 
-        stored[id] || COLUMNS.zip(CSV.parse_line(claim.quote)).to_h.then { |row| row if row["generated_award_id"] == id }
+    # Awards on the site but nowhere in the search's answer, as last read:
+    # [{ source id => { claim => row } }, how many had no row that can be read].
+    # Each is kept on one page only, the one with its newest claim, even one
+    # still undecided: an award that moved to another recipient stays where it
+    # moved. Once a person takes an award off the site, it's no longer kept.
+    def kept_awards(listed)
+      unreadable = 0
+      claims = Candidate.joins(:source).where(sources: { source_kind: }, kind: "deal_term").where.not(status: "rejected")
+        .where("candidates.review_origin IS DISTINCT FROM 'dropped'").where("candidates.payload->>'external_id' <> ''")
+        .where.not("candidates.payload->>'external_id' IN (?)", listed.presence || [ "" ]).order(:id)
+      kept = claims.group_by { |claim| claim.payload["external_id"] }.each_with_object({}) do |(id, history), pages|
+        newest = history.last
+        next if newest.subject_id && @directory.fact(type: newest.subject_type, id: newest.subject_id)&.closed?
+        next unless history.filter_map { |claim| [ claim.subject_type, claim.subject_id ] if claim.subject_id }.uniq
+          .any? { |type, subject_id| @directory.published?(type:, id: subject_id) }
+
+        row = last_read_row(id, history.select { |claim| claim.source_id == newest.source_id }.reverse)
+        row ? (pages[newest.source_id] ||= {})[newest] = row : unreadable += 1
       end
+      [ kept, unreadable ]
+    end
+
+    # The award's stored row, else the newest claim's quote that is its row: a
+    # quote may also be the award's description alone (quote_in_source?).
+    def last_read_row(id, claims)
+      stored = award_rows(claims.first.source).find { |row| row["generated_award_id"] == id }
+      return stored.to_h if stored
+
+      claims.each do |claim|
+        row = COLUMNS.zip(CSV.parse_line(claim.quote.to_s) || []).to_h
+        return row if row["generated_award_id"] == id
+      rescue CSV::MalformedCSVError
+        next
+      end
+      nil
+    end
+
+    # One review item for a published award that left the answer before it was
+    # over: it may have been cut below the search's smallest amount, or
+    # cancelled. Its kept row means match never finds it dropped. Asked once
+    # for each amount and dates. Returns whether it asked.
+    def ask_about(claim, run)
+      return false unless claim.subject_id && @directory.published?(type: claim.subject_type, id: claim.subject_id)
+
+      values = claim.payload.slice("amount_usd", "starts_on", "ends_on")
+      asked = Candidate.where(subject_type: claim.subject_type, subject_id: claim.subject_id, review_origin: "dropped")
+        .reject { |flag| flag.status_rejected? && flag.notes.to_s.start_with?(DataQuality::Stages::Match::FLAGGED_BY_MISTAKE) }
+      return false if asked.any? { |flag| flag.payload.slice(*values.keys) == values }
+
+      claim.source.candidates.create!(kind: "deal_term", payload: claim.payload, quote: claim.quote, status: "needs_review", review_origin: "dropped",
+        subject_type: claim.subject_type, subject_id: claim.subject_id, crawl_run: run,
+        notes: "No longer in USAspending's award search as read on #{Date.current}, though it isn't over yet: it may have been cut or cancelled. " \
+          "The company's total still counts it. #{DataQuality::UnlistedPages::KEEP_OR_UNPUBLISH}")
+      true
     end
 
     # "3 awards from the U.S. Department of Energy totaling $2.62 billion

@@ -526,9 +526,14 @@ same company, and passes only while it matches all of those pages as the latest 
 claim per company goes to a person; the others wait, then close themselves and add their pages as evidence.
 
 USAspending's search only goes back five years, so an old award leaves its answer. An award that's on the site
-stays in its recipient's stored rows, as last read, so the total doesn't fall (`kept_awards`). The crawl's stats
-count these as `kept`, and as `kept_still_running` when the award isn't over yet: that means the search is probably
-missing something, as when USAspending added the award type codes F001 and F002 in late 2026.
+stays in its recipient's stored rows, as last read, so the total doesn't fall (`kept_awards`). It stays on one page
+only, the one with its newest claim, so an award that moved to another recipient isn't counted twice. The crawl's
+stats count these as `kept`, and as `kept_unreadable` when neither the stored rows nor a claim's quote has its row.
+
+One that isn't over yet is also counted as `kept_still_running`. It may have been cut below the search's smallest
+amount, or cancelled, so each gets one "no longer listed" item for a person (`asked`). If more than `MAX_ASKED` leave
+like that, nobody is asked: the search is probably missing something, as when USAspending added the award type codes
+F001 and F002 in late 2026.
 
 "Similar" means the same leading distinctive word, ignoring unit numbers and
 generic words ("Vogtle 3" vs "Plant Vogtle Units 3 & 4", "Southern Nuclear

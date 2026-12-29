@@ -451,8 +451,65 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     running = CENTRUS.first.merge("End Date" => 2.years.from_now.to_date.iso8601)
     @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => [ running, CENTRUS.last ], "page_metadata" => { "hasNext" => false } }
     source = publish_centrus!
-    assert_equal [ 1, 1 ], next_day_answer([ CENTRUS.last ]).values_at("kept", "kept_still_running")
+    assert_equal [ 1, 1, 1 ], next_day_answer([ CENTRUS.last ]).values_at("kept", "kept_still_running", "asked")
     assert_includes award_ids(source), running["Award ID"]
+
+    # A person is asked once whether it was cut or cancelled, about the published award.
+    flag = source.candidates.find_by!(review_origin: "dropped")
+    term = DealTerm.find_by!(external_id: running["generated_internal_id"])
+    assert_equal [ "needs_review", "DealTerm", term.id ], [ flag.status, flag.subject_type, flag.subject_id ]
+    assert_match "may have been cut or cancelled", flag.notes
+    assert_equal [ 1, nil ], next_day_answer([ CENTRUS.last ]).values_at("kept", "asked")
+    flag.update!(status: "merged")
+    assert_nil next_day_answer([ CENTRUS.last ])["asked"], "nor again once a person decided"
+  end
+
+  test "nobody is asked when many awards leave at once: the search is missing them" do
+    running = CENTRUS.map { |award| award.merge("End Date" => 2.years.from_now.to_date.iso8601) }
+    @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => running, "page_metadata" => { "hasNext" => false } }
+    source = publish_centrus!
+    stub_const(Plugin, :MAX_ASKED, 1) { assert_equal [ 2, 2, nil ], next_day_answer([]).values_at("kept", "kept_still_running", "asked") }
+    assert_not source.candidates.exists?(review_origin: "dropped")
+  end
+
+  test "an award listed without a usable recipient ID stays on its page, and nobody is asked about it" do
+    running = CENTRUS.first.merge("End Date" => 2.years.from_now.to_date.iso8601)
+    @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => [ running, CENTRUS.last ], "page_metadata" => { "hasNext" => false } }
+    source = publish_centrus!
+    stats = next_day_answer([ running.merge("recipient_id" => nil), CENTRUS.last ])
+    assert_equal [ 1, 1, nil, nil ], stats.values_at("no_recipient_id", "kept", "kept_still_running", "asked")
+    assert_includes award_ids(source), running["Award ID"]
+  end
+
+  test "a recipient whose every award left the answer keeps its page, counted and read in the latest crawl" do
+    source = publish_centrus!
+    before = source.content_text
+    assert_equal 2, next_day_answer([])["kept"]
+    assert_equal before, source.reload.content_text
+    assert_equal Source.find_by!(url: Plugin::API_URL).fetched_at, source.fetched_at
+  end
+
+  test "an award that moved to another recipient, then left the answer, is kept only where it moved" do
+    source = publish_centrus!
+    moved = CENTRUS.last.merge("Recipient Name" => "CENTRUS ENERGY CORP", "recipient_id" => "00000000-0000-0000-0000-000000000009-C")
+    next_day_answer([ CENTRUS.first, moved ])
+    # Its new claim isn't decided, and the old page's award is still published.
+    DataQuality::Pipeline.run("usaspending_doe_awards", plugin:, only: %w[extract match])
+
+    assert_equal 1, next_day_answer([ CENTRUS.first ])["kept"]
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+    assert_equal [ CENTRUS.last["Award ID"] ], award_ids(recipient(moved["recipient_id"]))
+  end
+
+  test "an award whose stored row is gone and whose claim doesn't quote it is counted, and the crawl goes on" do
+    source = publish_centrus!
+    claims = source.candidates.where(kind: "deal_term").select { |claim| claim.payload["external_id"] == CENTRUS.last["generated_internal_id"] }
+    page = source.content_text.lines.values_at(0, 2).join # without its row
+    [ 'HALEU "demo" cascade', "HALEU cascade", "" ].each do |quote|
+      claims.each { |claim| claim.update_columns(quote:) }
+      source.update!(content_text: page, content_sha256: "x")
+      assert_equal [ nil, 1 ], next_day_answer([ CENTRUS.first ]).values_at("kept", "kept_unreadable"), quote.inspect
+    end
   end
 
   test "an award listed under another recipient has moved there, and one a person took off isn't kept" do
