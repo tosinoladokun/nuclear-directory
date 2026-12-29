@@ -52,6 +52,36 @@ class AppendOnlyEventsTest < ActiveSupport::TestCase
     assert_refused { VerificationEvent.where(id: @event.id).delete_all }
   end
 
+  test "leaving the block early closes the way past too" do
+    leave = lambda { VerificationEvent.correct_history { return @event.update_columns(reason: "corrected") } }
+    leave.call
+    assert_refused { @event.delete }
+
+    VerificationEvent.correct_history { break }
+    assert_refused { @event.delete }
+
+    catch(:done) { VerificationEvent.correct_history { throw :done } }
+    assert_refused { @event.delete }
+  end
+
+  test "a correction inside another leaves the outer one open until it ends" do
+    VerificationEvent.correct_history do
+      VerificationEvent.correct_history { @event.update_columns(reason: "inner") }
+      @event.update_columns(reason: "outer")
+    end
+
+    assert_equal "outer", VerificationEvent.find(@event.id).reason
+    assert_refused { @event.delete }
+  end
+
+  test "the database's own error comes through, not one from closing the way past" do
+    assert_raises(ActiveRecord::NotNullViolation) do
+      VerificationEvent.correct_history { @event.update_columns(by: nil) }
+    end
+
+    assert_refused { @event.delete }
+  end
+
   test "it can be taken off and put back, and putting it back twice is fine" do
     AppendOnlyEvents.remove!
     assert_not AppendOnlyEvents.installed?
