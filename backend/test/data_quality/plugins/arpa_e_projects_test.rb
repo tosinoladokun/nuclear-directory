@@ -44,6 +44,16 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     assert_empty projects
   end
 
+  test "an index that doesn't answer fails the run, with the connection's own error (23 nights from 6 Dec said succeeded)" do
+    stub_request(:get, "https://arpa-e.energy.gov/robots.txt").to_raise(OpenSSL::SSL::SSLError.new("certificate verify failed (unable to get local issuer certificate)"))
+    run = crawl
+
+    assert_equal [ "failed", { "index" => "error" } ], [ run.status, run.stats ]
+    assert_equal "Couldn't read the source: robots.txt unreachable (OpenSSL::SSL::SSLError: certificate verify failed (unable to get local issuer " \
+      "certificate)); not crawling arpa-e.energy.gov", run.error
+    assert_equal "succeeded", crawl.status, "a rerun that day only skips it"
+  end
+
   test "each project: the organization and ARPA-E's funds link, described as ARPA-E states the award" do
     crawl
     funder, company, link, term = plugin.extract(projects.find_by!(url: SHINE), nil)

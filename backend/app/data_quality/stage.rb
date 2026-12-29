@@ -15,7 +15,8 @@ class DataQuality::Stage
 
   def call
     run = CrawlRun.create!(stage: self.class.stage_name, source_kind: plugin.source_kind)
-    run.finish!(stats: perform(run))
+    stats = perform(run)
+    run.finish!(stats:, error: failure(stats, run))
     run
   rescue DataQuality::Pipeline::AlreadyRunning
     # Not a run: another one held the lock, and the job tries again later (no failed row in the history).
@@ -30,6 +31,9 @@ class DataQuality::Stage
     def perform(run)
       raise NotImplementedError, "#{self.class} must implement #perform"
     end
+
+    # Why a stage that finished still counts as failed, or nil.
+    def failure(_stats, _run) = nil
 
     def sources
       Source.where(source_kind: plugin.source_kind)

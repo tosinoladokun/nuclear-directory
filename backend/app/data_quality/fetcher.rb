@@ -221,7 +221,7 @@ class DataQuality::Fetcher
       else response(robots_uri.to_s, :error, status:, reason: "robots.txt returned #{status}; not crawling #{uri.host}")
       end
     rescue *NETWORK_ERRORS => error
-      response(robots_uri.to_s, :error, reason: "robots.txt unreachable (#{error.class}); not crawling #{uri.host}")
+      response(robots_uri.to_s, :error, reason: "robots.txt unreachable (#{error.class}: #{error.message}); not crawling #{uri.host}")
     end
 
     # Reads the body in chunks and hangs up once it has more than max_bytes.

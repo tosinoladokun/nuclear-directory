@@ -378,6 +378,16 @@ role: a licensee row doesn't say the company runs the site or what it does. A ro
 read is held for a person at verify; a row missing any value holds the whole read. The page's table of Agreement-State sites isn't read: NRC says it was last updated in
 2018 and makes no claim about it. Those sites come from each state's own list (#384).
 
+## NRC vendor inspections
+
+`plugins/nrc_vendor_inspections.rb` reads the NRC's yearly lists of the suppliers it has inspected, from 2018
+on: the two newest pages once a day, older ones every 30 days, found through an index page that's never
+extracted. Each finished "limited scope inspection" of a company at a US place gives the company, quoting the
+row's sentence, and the `components` category only when that sentence says it fabricates or manufactures
+equipment. The place is the one inspected, so it's never proposed as a headquarters. A division goes by its
+company's name, and a company the directory has, or a person turned down, isn't proposed. One year's page is
+read for the first time each night (`new_sources_per_run`), newest first. No model is asked.
+
 ## Company newsrooms (#128)
 
 `plugins/company_newsrooms.rb` reads each company's own news feed (RSS or Atom) in its `FEEDS` list once a
