@@ -509,6 +509,11 @@ module Directory
       FacilityRelationship.published.where(facility_id:, relationship_type: "owns").distinct.pluck(:organization_id)
     end
 
+    # The check of the whole directory (#277), looked at now and not kept.
+    def audit = DataAudit.look
+    # The last nightly one, as lines of text.
+    def last_audit_report = DataAudit.report
+
     # Any fact's current decision (Directory::FactStateRef), or nil.
     # The ids of these sites' units.
     def unit_ids(site_ids:) = Facility.where(parent_id: site_ids).ids

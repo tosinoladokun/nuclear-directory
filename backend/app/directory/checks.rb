@@ -107,7 +107,29 @@ module Directory::Checks
               model.where("#{model.table_name}.verified_by IS NULL OR #{model.table_name}.verified_by NOT LIKE 'human:%'")
                 .where("#{model.table_name}.confidence < 0.7")
             end),
-          *unquoted_tags
+          *unquoted_tags,
+          *conflict_tags
+        ]
+      end
+
+      # Records that can't all be right (#277).
+      def conflict_tags
+        conflicts = Directory::Checks::Conflicts
+        [
+          Tag.new("ineligible-source", "No source we can cite", "flags", 1, "Live, and every quote is from a source we never cite for it",
+            each_model { |model| conflicts.ineligible_source(model) }),
+          Tag.new("idle-all-year", "Idle all year", "flags", 3, "Marked operating, but at 0% power every day for a year in NRC's report",
+            { "Facility" => -> { conflicts.idle_all_year } }),
+          Tag.new("ownership-over-100", "Owners over 100%", "flags", 3, "Its current owners' shares add up to more than 100%",
+            { "Facility" => -> { conflicts.over_owned } }),
+          Tag.new("duplicate-site", "Same place twice", "flags", 3, "Another live plant has its EIA plant ID or is within 50 meters",
+            { "Facility" => -> { conflicts.duplicate_sites } }),
+          Tag.new("duplicate-company", "Same company twice", "flags", 3, "Another live company has the same name or website",
+            { "Organization" => -> { conflicts.duplicate_companies } }),
+          Tag.new("state-mismatch", "State differs", "flags", 3, "A reactor in another state than its site",
+            { "Facility" => -> { conflicts.state_mismatch } }),
+          Tag.new("possible-duplicate", "Possible duplicate", "flags", 4, "Its name starts with another live company's, and no link says how they relate",
+            { "Organization" => -> { conflicts.possible_duplicate_companies } })
         ]
       end
 

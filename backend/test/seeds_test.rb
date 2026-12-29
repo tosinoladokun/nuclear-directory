@@ -94,6 +94,16 @@ class SeedsTest < ActiveSupport::TestCase
     assert_empty rows.grep(/…|\.\.(?!\.)|Under construction \w+ plant/)
   end
 
+  # The nightly data check's most serious checks (#277), so a seed change can't add a duplicate, owners over 100% or an
+  # unquoted link. A company may still rest on its roles' quotes, with none of its own.
+  test "the seed data has nothing the nightly check calls serious" do
+    load_seeds
+
+    found = DataAudit.look.found.transform_values { |refs| refs.map { |type, id| type.constantize.find(id) } }
+    found["no-quote"] = found.fetch("no-quote", []).grep_v(Organization)
+    assert_empty found.compact_blank.transform_values { |records| records.map { |record| "#{record.class} #{record.try(:name) || record.id}" } }
+  end
+
   test "seeds roles and technologies" do
     load_seeds
 

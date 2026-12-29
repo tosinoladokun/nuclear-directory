@@ -3,6 +3,8 @@ class Admin::HealthController < Admin::BaseController
   def show
     @health = PipelineHealth.new
     @history = PipelineHealthSnapshot.where(on: 14.days.ago.to_date..).order(on: :desc)
+    @audit = DataAudit.latest
+    @audit_before = @audit&.previous
     @dq_pass = Switch.find_by(key: DqPass::KEY)
     @dq_pass_runs = CrawlRun.where(source_kind: DqPass::SOURCE_KIND).order(started_at: :desc).limit(7)
   end

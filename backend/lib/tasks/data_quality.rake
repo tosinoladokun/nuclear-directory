@@ -186,6 +186,14 @@ namespace :data_quality do
     puts DataQuality::StatusReport.call
   end
 
+  # Looks now and stores nothing: the nightly job (DataAuditJob) keeps each night's counts.
+  desc "Check every live record against docs/DATA.md section 6; exits 1 if anything serious is found"
+  task audit: :environment do
+    audit = DataQuality::DirectoryClient.new.audit
+    puts audit.lines
+    exit 1 if audit.serious?
+  end
+
   desc "One-off: fetch a title for every source that has none (#64), politely"
   task backfill_titles: :environment do
     stats = DataQuality::TitleBackfill.run(log: ->(line) { puts line })

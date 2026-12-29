@@ -55,6 +55,10 @@ class DataQuality::DirectoryClient
   def normalize_cik(value) = lookup.cik(value)
   def normalize_eia_utility_id(value) = lookup.eia_utility_id(value)
 
+  # The check of the whole directory (#277, DataAudit): looked at now, and the last night's as text.
+  def audit = lookup.audit
+  def last_audit_report = lookup.last_audit_report
+
   # Exact lookups. Pass one keyword; returns a Record or nil.
   # Enrich (#479): companies waiting for their pages to be read, and marking one read.
   def enrich_queue(limit: 5) = lookup.enrich_queue(limit:)
