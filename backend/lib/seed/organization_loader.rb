@@ -10,6 +10,9 @@ module Seed
   # A fact marked `pending: true` (with a `pending_reason`, kept in the YAML)
   # is created pending instead, for Tosin to approve in the admin, and the
   # seed never changes a decision already made on it.
+  # A fact a person rejected, took off or merged away since stays that way,
+  # whatever the file says: it's left alone and listed in left_alone. The same
+  # goes for everything in the file of a company they decided against.
   # Safe to re-run: FactWriter updates existing facts, never duplicates them.
   # All or nothing: if any fact fails, nothing is written and Error lists why.
   #
@@ -39,6 +42,12 @@ module Seed
       @errors = []
       # Values a person approved that the file disagrees with (#947), one line each.
       @kept = []
+      # Facts a person rejected, took off or merged away that the files still
+      # state, one line each: nothing was written for them.
+      @left_alone = []
+      # Companies left alone: their files' slugs, and their names there, normalized.
+      @left_slugs = Set.new
+      @left_names = Set.new
       # Sites whose person-given name stood over the file's (#967), by the
       # file's name normalized: the rest of the load finds them by id.
       @kept_sites = {}
@@ -49,6 +58,8 @@ module Seed
     # shows what moved (#301). Each row counts once, however many writes it
     # took: created over changed over unchanged.
     attr_reader :kept
+
+    def left_alone = @left_alone.uniq
 
     def results
       @rows.each_with_object(Hash.new { |h, kind| h[kind] = { created: 0, changed: 0, unchanged: 0 } }) do |((kind, _id), state), counts|
@@ -65,6 +76,10 @@ module Seed
       # A website several files share gives no domain when loaded, so it can't collide.
       shared = shared_domains(docs)
       docs.flat_map do |slug, doc|
+        # The load leaves this company alone, so nothing of its can collide
+        # (its names went to the company it was merged into, say).
+        next [] if decided_against?(Organization.find_by(slug:))
+
         merging = Array(doc["merges"]).map { |name| OrganizationAlias.normalize(name) }
         names = [ doc["name"], *doc["aliases"] ].compact_blank
         target = Organization.find_by(slug:) ||
@@ -116,11 +131,12 @@ module Seed
     # a site (undocketed before docketed), so a same-name NRC unit never
     # takes the site's details.
     # A site by name: undocketed, with no parent (as write_unit finds one).
-    def site_named(name) = Facility.where(parent_id: nil, nrc_docket: nil).where("LOWER(name) = LOWER(?)", name.to_s).order(:id).first
+    # One a person merged away is the site they kept.
+    def site_named(name) = standing(Facility.where(parent_id: nil, nrc_docket: nil).where("LOWER(name) = LOWER(?)", name.to_s))
 
     def plant_named(name)
-      kept_site(name) ||
-        Facility.where(parent_id: nil).where("LOWER(name) = LOWER(?)", name.to_s).order(Arel.sql("nrc_docket IS NOT NULL"), :id).first ||
+      kept_site(name) || site_named(name) ||
+        standing(Facility.where(parent_id: nil).where("LOWER(name) = LOWER(?)", name.to_s)) ||
         Directory::Lookup.facility(name:)
     end
 
@@ -128,7 +144,8 @@ module Seed
     # ("Acme-Station" for "Acme Station"): no alias keeps such a spelling.
     def site_spelled(name)
       normalized = FacilityAlias.normalize(name)
-      Facility.where(parent_id: nil, nrc_docket: nil).order(:id).find { |site| FacilityAlias.normalize(site.name) == normalized }
+      sites = Facility.where(parent_id: nil, nrc_docket: nil)
+      standing(sites.where(id: sites.select { |site| FacilityAlias.normalize(site.name) == normalized }))
     end
 
     # A site whose person-given name was kept, found by the file's name.
@@ -185,6 +202,86 @@ module Seed
     end
 
     private
+      # Of the plants a name finds: a live one first, else the one a closed one
+      # was merged into, else the closed one itself (then left alone).
+      def standing(facilities)
+        found = facilities.order(:id).to_a
+        found.find { |facility| !facility.closed? } || (survivor(found.first) if found.any?)
+      end
+
+      def survivor(facility)
+        return facility unless facility.closed?
+
+        Facility.find_by(id: Directory::Lookup.kept_after_merges(type: "Facility", id: facility.id)) || facility
+      end
+
+      # Whether a person rejected, took off or merged away this record. Only a
+      # person takes one off; the pipeline can reject its own proposals, and
+      # a file Tosin approved still outranks that.
+      def decided_against?(record)
+        record.present? && record.closed? && (record.unpublished? || record.human_reviewed?)
+      end
+
+      # True when a person decided against the record: nothing is written, and it's listed.
+      def leave_alone?(slug, record)
+        return false unless decided_against?(record)
+
+        event = record.verification_events.order(:id).last
+        how =
+          if (into = event&.context.to_h["merged_into"])
+            "merged into #{into["type"].to_s.underscore.humanize(capitalize: false)} #{into["id"]}"
+          else
+            record.rejected? ? "rejected" : "taken off"
+          end
+        @left_alone << "#{slug}: left #{record.class.name.underscore.humanize(capitalize: false)} #{record.id} (#{described(record)}) as it is: " \
+          "#{how} by #{record.verified_by || "a person"}#{" on #{record.verified_at.to_date}" if record.verified_at}"
+        true
+      end
+
+      # What a left-alone line calls the record.
+      def described(record)
+        case record
+        when Relationship then "#{record.from_organization.name}, #{record.relationship_type}, #{record.to_organization.name}"
+        when FacilityRelationship then "#{record.organization.name}, #{record.relationship_type}, #{record.facility.name}"
+        when OrganizationRole then "#{record.organization.name}, #{record.role.key}"
+        when OrganizationTechnology then "#{record.organization.name}, #{record.technology.key}"
+        when DealTerm then record.external_id
+        when LicensingStage then "#{record.stage}, docket #{record.nrc_docket}"
+        else record.name
+        end
+      end
+
+      # Locked, so a decision made while the load runs is seen; a stage's owner
+      # first, the order FactWriter and merges lock them in.
+      def existing_record(kind, attributes)
+        id = Directory::FactWriter.existing(kind, attributes) or return
+        if kind == :licensing_stage
+          Facility.lock.find_by(id: attributes[:facility_id]) if attributes[:facility_id]
+          Organization.lock.find_by(id: attributes[:organization_id]) if attributes[:organization_id]
+        end
+        Directory::FactWriter::KINDS.fetch(kind)[:model].lock.find_by(id:)
+      end
+
+      # The records merged into this one, however many merges ago, by type and
+      # id. A merge leaves a link or stage a person had already rejected on the
+      # record merged away, so it's looked for there too.
+      def merged_into(type, id)
+        @merges ||= VerificationEvent.where("context ? 'merged_into'").where(to_status: "unpublished")
+          .pluck(:subject_type, :subject_id, Arel.sql("context->'merged_into'->>'id'")).group_by { |kind, _, into| [ kind, into.to_i ] }
+        found, waiting = Set.new, [ id ]
+        while (next_id = waiting.shift)
+          @merges.fetch([ type, next_id ], []).each { |_, from, _| waiting << from if found.add?(from) }
+        end
+        type.constantize.where(id: found.to_a, verification_status: "unpublished")
+      end
+
+      # Of those, the ones that went by the file's name: a link the file states
+      # to the kept record by its own name is another fact.
+      def merged_as(type, id, name)
+        same = "#{type}Alias".constantize
+        merged_into(type, id).select { |record| same.normalize(record.name) == same.normalize(name.to_s) }.map(&:id)
+      end
+
       # One sources row per URL. Sources belong to the data quality module,
       # so they're created through its entry point, not FactWriter.
       def write_sources(items)
@@ -296,6 +393,9 @@ module Seed
         # write with no verification changes no status). Its roles and links
         # are added all the same; none is public while the company isn't.
         pending = doc["pending"].present?
+        # A person decided against this company, or merged it into another: the
+        # file writes nothing (write_facts and write_licensing_stages skip it too).
+        return leave_company(slug, doc) if leave_alone?(slug, Organization.lock.find_by(slug:))
         if pending
           # A person said no to it since (rejected or took it off): that stands,
           # and the file writes nothing (write_facts skips it too).
@@ -313,6 +413,8 @@ module Seed
         # kept field is dropped (a website, say), the write names it by id so it
         # can't miss it and make another (Copilot, #948).
         existing = Organization.find_by(id: Directory::FactWriter.existing(:organization, attributes))
+        # Stored under another slug, and decided against.
+        return leave_company(slug, doc) if leave_alone?(slug, existing)
         attributes[:id] = existing.id if keep_approved(slug, existing, attributes).any?
         write(slug, :organization, attributes, quotes, pending:,
           remove_aliases: legal || pending ? [] : Array(doc["legal_name"]))
@@ -320,7 +422,15 @@ module Seed
 
       def closed_company?(slug) = Directory::Lookup.organization(slug:)&.verification_status.in?(Verifiable::CLOSED_STATUSES)
 
+      def leave_company(slug, doc)
+        @left_slugs << slug
+        [ doc["name"], *doc["aliases"] ].compact_blank.each { |name| @left_names << OrganizationAlias.normalize(name) }
+        nil
+      end
+
       def write_facts(slug, doc, sources)
+        return if @left_slugs.include?(slug)
+
         organization = Directory::Lookup.organization(slug:) or return
         return if doc["pending"].present? && closed_company?(slug)
 
@@ -337,6 +447,10 @@ module Seed
 
         Array(doc["relationships"]).each do |item|
           other = Directory::Lookup.organization(name: item["to"])
+          # Left alone, and not stored under the name this file uses.
+          next if other.nil? && @left_names.include?(OrganizationAlias.normalize(item["to"].to_s))
+          # A person merged the other into this one: the link would point at itself.
+          next if other&.id == organization.id && merged_as("Organization", organization.id, item["to"]).any?
           unless other
             @errors << "#{slug}: relationship to unknown organization #{item["to"].inspect}"
             next
@@ -350,12 +464,16 @@ module Seed
           existing = Relationship.find_by(from_organization_id: organization.id, to_organization_id: other.id, relationship_type: item["type"])
           next if item["pending"] && existing&.closed?
 
+          former = Relationship.where(from_organization_id: organization.id, to_organization_id: merged_as("Organization", other.id, item["to"]),
+            relationship_type: item["type"]).to_a
+          next if existing.nil? && former.any? { |link| leave_alone?(slug, link) }
+
           values = { from_organization_id: organization.id, to_organization_id: other.id,
             relationship_type: item["type"], description: item["description"].presence }.compact
           keep_approved(slug, existing, values)
           link = write(slug, :relationship, values,
             evidence(item, sources), pending: item["pending"], hold: held_link_reason(existing, item))
-          write_terms(slug, "Relationship", link, item, sources)
+          write_terms(slug, "Relationship", link, item, sources, former:)
         end
 
         Array(doc["facilities"]).each do |item|
@@ -364,16 +482,21 @@ module Seed
           # A pending link a human has since rejected or unpublished stays decided.
           next if item["pending"] && closed_link?(organization.id, facility.id, item["type"])
 
+          existing = FacilityRelationship.find_by(organization_id: organization.id, facility_id: facility.id, relationship_type: item["type"])
+          former = FacilityRelationship.where(organization_id: organization.id, facility_id: merged_as("Facility", facility.id, item["name"]),
+            relationship_type: item["type"]).to_a
+          next if existing.nil? && former.any? { |link| leave_alone?(slug, link) }
+
           # #251: nil-safe for ownership_pct (and the note), so a second
           # entry about the same owns-link that omits a share doesn't
           # clear the share another entry set, which was rewriting the
           # value and logging four verification events on every re-seed.
           values = { organization_id: organization.id, facility_id: facility.id,
             relationship_type: item["type"], description: item["note"].presence, ownership_pct: item["ownership_pct"] }.compact
-          keep_approved(slug, FacilityRelationship.find_by(organization_id: organization.id, facility_id: facility.id, relationship_type: item["type"]), values)
+          keep_approved(slug, existing, values)
           link = write(slug, :facility_relationship, values,
             evidence(item, sources), pending: item["pending"], hold: hold_reason(organization.id, facility.id, item))
-          write_terms(slug, "FacilityRelationship", link, item, sources)
+          write_terms(slug, "FacilityRelationship", link, item, sources, former:)
         end
       end
 
@@ -393,7 +516,9 @@ module Seed
       #     conditions: Illinois Commerce Commission approval   # optional: then not counted yet
       TERM_FIELDS = %w[agreement status conditions capacity_mw firm_mw amount_usd signed_on starts_on ends_on term_years].freeze
 
-      def write_terms(slug, link_type, link, item, sources)
+      # former: the same link on a record merged away, where a merge leaves a
+      # term a person had already decided against.
+      def write_terms(slug, link_type, link, item, sources, former: [])
         terms = Array(item["terms"])
         return if terms.empty? || !link&.ok?
 
@@ -406,7 +531,10 @@ module Seed
 
           # A term a person rejected or unpublished stays as decided, as a
           # closed link does: a re-seed never brings it back.
-          next if DealTerm.find_by(link_type:, link_id: link.id, term_type: term["type"] || "offtake", external_id: term["key"].to_s.strip)&.closed?
+          same = DealTerm.where(link_type:, term_type: term["type"] || "offtake", external_id: term["key"].to_s.strip)
+          existing = same.find_by(link_id: link.id)
+          next if leave_alone?(slug, existing) || existing&.closed?
+          next if existing.nil? && same.where(link_id: former.map(&:id)).any? { |row| leave_alone?(slug, row) }
 
           # A field the entry leaves out is "nothing to say" (#251); one it
           # gives as null clears it (a condition met since, say).
@@ -419,6 +547,8 @@ module Seed
       end
 
       def write_licensing_stages(slug, doc, sources)
+        return if @left_slugs.include?(slug)
+
         organization = Directory::Lookup.organization(slug:) or return
 
         Array(doc["licensing"]).each { |item| write_licensing_stage(slug, organization, item, sources) }
@@ -454,6 +584,8 @@ module Seed
             @errors << "#{slug}: licensing: unknown facility #{item["facility"].inspect}"
             return
           end
+          facility = survivor(Facility.find(facility.id))
+          return if leave_alone?(slug, facility)
           # Found by name with another docket: a typo or a missing unit, never
           # a stage on the wrong reactor.
           if docket && facility.nrc_docket.present? && facility.nrc_docket != docket
@@ -462,6 +594,8 @@ module Seed
           end
 
           attributes[:facility_id] = facility.id
+          former = LicensingStage.where(facility_id: merged_into("Facility", facility.id).select(:id), nrc_docket: docket, stage: item["stage"])
+          return if Directory::FactWriter.existing(:licensing_stage, attributes).nil? && former.any? { |stage| leave_alone?(slug, stage) }
         end
 
         write(slug, :licensing_stage, attributes, evidence(item, sources))
@@ -502,7 +636,8 @@ module Seed
           former = Directory::Lookup.organization(name:) or next
           target = Directory::Lookup.organization(slug:)
           next if target && former.id == target.id
-          next if former.verification_status == "unpublished" # merged on an earlier load
+          next if former.verification_status.in?(Verifiable::CLOSED_STATUSES) # merged on an earlier load, or decided against
+          next if target && decided_against?(Organization.find(target.id))
           next @errors << "#{slug}: can't merge #{name.inspect}: #{doc["name"].inspect} isn't loaded yet" unless target
 
           result = count_merge(former.id, target.id) do
@@ -530,6 +665,12 @@ module Seed
           return if Directory::Lookup.facility(name: entry["name"])
 
           former = Array(entry["other_names"]).lazy.filter_map { |name| Directory::Lookup.facility(name:) }.first or return
+        end
+        # Decided against under its former name: found by id for the rest of the
+        # load, so it's left alone, never made again under the new name.
+        if leave_alone?("facilities.yml", Facility.find(former.id))
+          @kept_sites[FacilityAlias.normalize(entry["name"])] = former.id
+          return
         end
         attributes = { id: former.id, name: entry["name"] }
         # A name a person gave the site after the seed wrote it stands (#967),
@@ -560,6 +701,12 @@ module Seed
         # The record, not a lookup's reference (a plant found only by an alias):
         # its audit trail is read below (#963).
         facility = Facility.find_by(id: plant_named(name)&.id) or return
+        return if leave_alone?("facilities.yml", facility)
+        # The entry's plant was merged into another, which keeps its own details.
+        if FacilityAlias.normalize(facility.name) != FacilityAlias.normalize(name)
+          away = merged_as("Facility", facility.id, name).first
+          return if away && leave_alone?("facilities.yml", Facility.find(away))
+        end
         approved = approved_fields(facility)
 
         FACILITY_FIELDS.each do |field|
@@ -630,8 +777,10 @@ module Seed
         sites = Facility.where(parent_id: nil, nrc_docket: nil)
         # By name, else by another name it goes by: a site a person renamed
         # keeps the file's name as an alias (#967, Copilot), so its units stay under it.
-        site = kept_site(site_name) || sites.where("LOWER(name) = LOWER(?)", site_name).first ||
-          sites.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(site_name)).select(:facility_id)).order(:id).first
+        site = kept_site(site_name) || site_named(site_name) ||
+          standing(sites.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(site_name)).select(:facility_id)))
+        # No unit is written under a site a person decided against.
+        return if leave_alone?(slug, site)
         unless site
           # A new site, sourced and decided like any written by this load.
           site = Facility.create!(name: site_name)
@@ -641,8 +790,8 @@ module Seed
         end
 
         under = Facility.where(parent_id: site.id)
-        unit = under.where("LOWER(name) = LOWER(?)", name).first ||
-          under.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(name)).select(:facility_id)).first
+        unit = standing(under.where("LOWER(name) = LOWER(?)", name)) ||
+          standing(under.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(name)).select(:facility_id)))
         unless unit
           # The same name (or another name) under another site is that site's: never moved.
           elsewhere = Facility.where.not(parent_id: [ nil, site.id ]).where("LOWER(name) = LOWER(?)", name).first ||
@@ -654,13 +803,14 @@ module Seed
           # A plant of its own by that name (an older fresh load) is taken in;
           # never the site itself, or a docketed unit of another plant.
           loose = Facility.where(parent_id: nil).where.not(id: site.id)
-          unit = loose.where("LOWER(name) = LOWER(?)", name).first ||
-            loose.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(name)).select(:facility_id)).first
+          unit = standing(loose.where("LOWER(name) = LOWER(?)", name)) ||
+            standing(loose.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(name)).select(:facility_id)))
           unless unit
             unit = Facility.create!(name:, parent_id: site.id)
             count(:facility, unit.id, :created)
           end
         end
+        return if leave_alone?(slug, unit)
         attributes = facility_attributes(item).except(:name).merge(id: unit.id, parent_id: site.id)
         keep_approved(slug, unit, attributes) # a person's later decision on the unit stands (#960)
         write(slug, :facility, attributes, evidence(item, sources))
@@ -672,6 +822,7 @@ module Seed
         attributes = facility_attributes(item)
         # A site whose person-given name was kept is found by id (#967).
         existing = kept_site(item["name"]) || Facility.find_by(id: Directory::FactWriter.existing(:facility, attributes))
+        return if leave_alone?(slug, existing)
         if keep_approved(slug, existing, attributes).any?
           # Named by id so the write can't miss it; without the file's name, so a
           # plant found by an alias keeps its own, as a write by name does (Copilot, #963).
@@ -820,7 +971,10 @@ module Seed
         false
       end
 
+      # Every write passes here, so none changes a fact a person decided against (nil then).
       def write(slug, kind, attributes, evidence, pending: false, hold: nil, remove_aliases: [])
+        return if leave_alone?(slug, existing_record(kind, attributes))
+
         verification = hold ? { status: "pending", by: VERIFICATION[:by], reason: hold } : (VERIFICATION unless pending)
         result = Directory::FactWriter.write(kind, attributes, evidence: Array.wrap(evidence), verification:, remove_aliases:)
         if result.ok?
