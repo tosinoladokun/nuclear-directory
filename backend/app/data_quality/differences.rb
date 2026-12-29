@@ -48,7 +48,7 @@ module DataQuality::Differences
       incoming = comparable(name, incoming_value(candidate, name), directory:)
       values[name] = [ stored, incoming ] unless stored.blank? || incoming.blank?
     end
-    differing = both.reject { |name, (stored, incoming)| stored == incoming || rounds_to?(name, stored, incoming) }.keys
+    differing = both.reject { |name, (stored, incoming)| stored == incoming || rounds_to?(name, stored, incoming_value(candidate, name)) }.keys
     # A place is its two coordinates: when one differs, both are shown.
     differing |= COORDINATES if differing.intersect?(COORDINATES)
     both.slice(*(both.keys & differing))
@@ -59,18 +59,25 @@ module DataQuality::Differences
   def self.worth_review(differences, candidate)
     return differences unless candidate.kind == "facility"
 
-    small = WORTH_REVIEW.select { |name, least| differences[name] && (BigDecimal(differences[name].first) - BigDecimal(differences[name].last)).abs < least }.keys
+    small = WORTH_REVIEW.keys.select { |name| differences[name] && small?(name, *differences[name]) }
     small -= COORDINATES unless (COORDINATES & differences.keys - small).empty?
     differences.except(*small)
   end
 
   # A source that gives fewer decimals than are stored (EIA's 33.142 for 33.142011) agrees when ours rounds to
-  # its precision, as FactWriter#confirm has it.
+  # its precision, as FactWriter#confirm has it. Never for a difference worth a review ("33" for 33.142011).
+  # incoming: as the claim gives it, since "33.000" is more precise than "33".
   def self.rounds_to?(name, stored, incoming)
-    return false unless SCALES.key?(name)
+    return false unless SCALES.key?(name) && small?(name, stored, incoming)
 
-    places = incoming[/\.(\d+)\z/, 1].to_s.length
-    BigDecimal(stored).round(places) == BigDecimal(incoming)
+    places = incoming.to_s.strip[/\.(\d+)\z/, 1].to_s.length
+    BigDecimal(stored).round(places) == BigDecimal(incoming.to_s)
+  end
+
+  # Whether two values are numbers closer than WORTH_REVIEW. A value that isn't a number ("N/A") never is, so a person sees it.
+  def self.small?(name, stored, incoming)
+    numbers = [ stored, incoming ].map { |value| BigDecimal(value.to_s, exception: false) }
+    numbers.all? && (numbers.first - numbers.last).abs < WORTH_REVIEW.fetch(name)
   end
 
   # The differences, unless every value the candidate would change is one
@@ -96,7 +103,9 @@ module DataQuality::Differences
 
     # A difference may be in a field the payload names another way (a
     # domain from a website), so the differences count too.
-    pipeline_written?(candidate, record, directory:, also: differences.transform_values(&:first)) ? {} : differences
+    # A coordinate shown only beside the other one that changed isn't a change (#243).
+    changed = differences.reject { |_, (stored, incoming)| stored == incoming }
+    pipeline_written?(candidate, record, directory:, also: changed.transform_values(&:first)) ? {} : differences
   end
 
   # Whether every field approving the candidate would change was last
@@ -186,6 +195,7 @@ module DataQuality::Differences
   # to 10 zero-padded digits ("320193" is "0000320193", #402).
   def self.comparable(name, value, directory:)
     if %w[ownership_pct amount_usd amount_offered_usd capacity_mw thermal_power_kw firm_mw term_years].include?(name) && (number = BigDecimal(value.to_s, exception: false))
+      number = number.round(SCALES[name]) if SCALES.key?(name)
       return number.to_s("F").delete_suffix(".0")
     end
     if COORDINATES.include?(name) && (number = BigDecimal(value.to_s, exception: false))
@@ -202,5 +212,5 @@ module DataQuality::Differences
   rescue URI::InvalidURIError
     text.downcase.delete_prefix("www.")
   end
-  private_class_method :changing, :same?, :pipeline_write?, :incoming_value, :comparable, :rounds_to?
+  private_class_method :changing, :same?, :pipeline_write?, :incoming_value, :comparable, :rounds_to?, :small?
 end

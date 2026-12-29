@@ -39,6 +39,36 @@ class DataQuality::ReactorValuesTest < ActiveSupport::TestCase
     assert_empty differences(claim(capacity_mw: "1200", latitude: "33.5", longitude: "-81.7", reactor_type: "BWR"))
   end
 
+  test "precision is the claim's own: 33.000000 isn't 33.142011 rounded, nor is a bare 33 close enough; capacity compares as stored" do
+    [ "33.000000", "33" ].each do |latitude|
+      assert_equal [ "33.142011", "33" ], differences(claim(latitude:, longitude: "-81.762"))["latitude"], latitude
+    end
+    @unit.update!(capacity_mw: BigDecimal("1150.25"))
+    assert_empty differences(claim(capacity_mw: "1150.254"))
+  end
+
+  test "a value that isn't a number goes to review instead of stopping the run" do
+    odd = verify!(claim(capacity_mw: "N/A", latitude: "north", longitude: "-81.762"))
+    assert odd.status_needs_review?
+    assert_match "capacity is 1150; this source says N/A", odd.notes
+  end
+
+  test "a source moving a coordinate it wrote itself stays a recommendation, though a person set the other one" do
+    directory = DataQuality::DirectoryClient.new
+    first = claim(latitude: "33.2")
+    first.update!(status: "needs_review")
+    assert DataQuality::Review.approve([ first.id ], by: "human:tosin").sole.ok?
+    moved = claim(latitude: "33.3", longitude: "-81.762")
+    record = directory.attached_record(moved)
+    pair = DataQuality::Differences.with_human_verified(moved, record, directory:)
+    assert_equal %w[latitude longitude], pair.keys
+    assert_empty DataQuality::Differences.written_by_person(pair, moved, record, directory:)
+
+    both = claim(latitude: "33.3", longitude: "-81.7")
+    pair = DataQuality::Differences.with_human_verified(both, record, directory:)
+    assert_equal pair, DataQuality::Differences.written_by_person(pair, both, record, directory:), "the longitude is a person's"
+  end
+
   test "a small change is recommended, with both values still shown" do
     small = verify!(claim(capacity_mw: "1150.9", latitude: "33.151", longitude: "-81.7535"))
     assert_equal "recommend_publish", small.ai_recommendation, small.notes
