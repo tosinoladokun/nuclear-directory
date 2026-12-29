@@ -117,7 +117,7 @@ module Directory::Checks
         conflicts = Directory::Checks::Conflicts
         [
           Tag.new("ineligible-source", "No source we can cite", "flags", 1, "Live, and every quote is from a source we never cite for it",
-            each_model { |model| conflicts.ineligible_source(model) }),
+            each_model { |model| Directory::Checks::Quotes.ineligible(model) }),
           Tag.new("idle-all-year", "Idle all year", "flags", 3, "Marked operating, but at 0% power every day for a year in NRC's report",
             { "Facility" => -> { conflicts.idle_all_year } }),
           Tag.new("ownership-over-100", "Owners over 100%", "flags", 3, "Its current owners' shares add up to more than 100%",

@@ -15,6 +15,70 @@ class Directory::QuotesTest < ActiveSupport::TestCase
     OrganizationRole.create!(organization: company, role: kind, **VERIFIED, **values).tap { |fact| quote(fact) if quoted }
   end
 
+  def cite(subject, url)
+    source = Source.find_or_create_by!(url:) { |new| new.source_kind = "web_page" }
+    Evidence.create!(subject:, source:, quote: "It says so", found_by: "human")
+  end
+
+  test "ineligible-source: a fact quoted only from sources we never cite" do
+    led = company("Led Co")
+    cite(led, "https://www.linkedin.com/company/led")
+    cite(led, "https://www.ans.org/pubs/buyersguide/led")
+    cited = company("Cited Co")
+    cite(cited, "https://www.linkedin.com/company/cited")
+    cite(cited, "https://www.ans.org/news/article-1/cited")
+    bare = company("Bare Co")
+    guide = company("Guide Co")
+    cite(guide, "https://supplier.example.com/buyersguide")
+    lookalike = company("Lookalike Co")
+    cite(lookalike, "https://notlinkedin.com/x")
+
+    assert_equal [ led.id ], ids("ineligible-source", Organization) & [ led, cited, bare, guide, lookalike ].map(&:id), "no quote at all is no-quote's"
+  end
+
+  test "ineligible-source: a deal needs more than news; a supply link doesn't" do
+    buyer, seller, funder = company("Buyer Co"), company("Seller Co"), company("Funder Co")
+    news = "https://www.world-nuclear-news.org/articles/deal"
+    deal = Relationship.create!(from_organization: buyer, to_organization: seller, relationship_type: "offtake_with", **VERIFIED)
+    cite(deal, news)
+    cite(deal, "https://www.linkedin.com/posts/deal")
+    backed = Relationship.create!(from_organization: funder, to_organization: seller, relationship_type: "invests_in", **VERIFIED)
+    cite(backed, news)
+    cite(backed, "https://funder.example.com/press")
+    supply = Relationship.create!(from_organization: seller, to_organization: buyer, relationship_type: "supplies", **VERIFIED)
+    cite(supply, news)
+
+    assert_equal [ deal.id ], ids("ineligible-source", Relationship) & [ deal, backed, supply ].map(&:id)
+  end
+
+  test "a role, a funding round and a deal term count on the company or link they belong to" do
+    seller, buyer = company("Seller Co"), company("Buyer Co")
+    [ seller, buyer ].each { |each| quote(each) }
+    round = DealTerm.create!(link: seller, term_type: "funding_round", amount_usd: 5, **VERIFIED)
+    deal = Relationship.create!(from_organization: buyer, to_organization: seller, relationship_type: "offtake_with", **VERIFIED)
+    quote(deal)
+    term = DealTerm.create!(link: deal, term_type: "offtake", capacity_mw: 5, **VERIFIED)
+
+    assert_equal [ seller.id ], ids("no-quote") & [ seller.id, buyer.id ]
+    assert_includes ids("no-quote", Relationship), deal.id
+
+    [ round, term ].each { |each| cite(each, "https://www.world-nuclear-news.org/articles/round") }
+    cite(role(buyer, quoted: false), "https://www.linkedin.com/company/buyer")
+    assert_empty ids("no-quote") & [ seller.id, buyer.id ]
+    assert_not_includes ids("no-quote", Relationship), deal.id
+    assert_equal [ buyer.id, seller.id ].sort, (ids("ineligible-source") & [ seller.id, buyer.id ]).sort
+    assert_includes ids("ineligible-source", Relationship), deal.id
+  end
+
+  test "a company with a quoted link and an unquoted role is only in the serious check" do
+    mixed, other = company("Mixed Co"), company("Other Co")
+    quote(Relationship.create!(from_organization: mixed, to_organization: other, relationship_type: "supplies", **VERIFIED))
+    role(mixed, quoted: false)
+
+    assert_includes ids("no-quote"), mixed.id
+    assert_not_includes ids("quote-on-role-only"), mixed.id
+  end
+
   test "a quoted role, technology or link and no description is the lower check" do
     by_role, by_technology, by_link, by_plant = %w[Role Technology Link Plant].map { |name| company("By #{name}") }
     role(by_role)

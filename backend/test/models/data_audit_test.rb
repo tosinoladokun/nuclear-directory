@@ -4,6 +4,9 @@ require "test_helper"
 class DataAuditTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
+  setup { DataQuality::CatchUpJob::CACHE.clear }
+  teardown { DataQuality::CatchUpJob::CACHE.clear }
+
   VERIFIED = { verification_status: "verified", verified_by: "human:tosin" }.freeze
 
   def twins = [ "Twin Fuel Inc", "Twin Fuel Holdings" ].map { |name| Organization.create!(name:, **VERIFIED) }
@@ -48,7 +51,19 @@ class DataAuditTest < ActiveSupport::TestCase
     assert_match(/Nightly data check: hasn't run yet/, DataQuality::StatusReport.call)
   end
 
+  test "the job waits until every source is done, then runs" do
+    kinds = DataQuality::DailyCrawlJob::SOURCE_KINDS
+    kinds.drop(1).each { |kind| DataQuality::CatchUpJob.daily_finished!(kind) }
+    assert_enqueued_with(job: DataAuditJob, args: [ { attempt: 2 } ]) { DataAuditJob.perform_now }
+    assert_equal 0, DataAudit.count, "one source was put off for later"
+
+    DataQuality::CatchUpJob.daily_finished!(kinds.first)
+    DataAuditJob.perform_now
+    assert_equal 1, DataAudit.count
+  end
+
   test "the job waits for a crawl still going, then runs anyway" do
+    DataQuality::DailyCrawlJob::SOURCE_KINDS.each { |kind| DataQuality::CatchUpJob.daily_finished!(kind) }
     CrawlRun.create!(stage: "crawl", source_kind: "nrc_reactor_list", status: "running", started_at: Time.current)
     assert_enqueued_with(job: DataAuditJob, args: [ { attempt: 2 } ]) { DataAuditJob.perform_now }
     assert_equal 0, DataAudit.count

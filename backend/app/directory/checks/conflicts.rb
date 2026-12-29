@@ -1,17 +1,9 @@
 # Records that can't all be right (#277), for Directory::Checks' tags: a
 # reactor marked operating that made no power all year, owners adding up to
-# more than 100%, one plant or company listed twice, a unit in another state
-# than its site, and a fact resting only on sources we never cite. Each
-# method returns a relation (or ids) of live records, by DATA.md section 6.
+# more than 100%, one plant or company listed twice, and a unit in another
+# state than its site. Each method returns a relation of live records, by
+# DATA.md section 6.
 module Directory::Checks::Conflicts
-  # Leads only (DATA.md section 5): they name a company, and never count as a source. The ANS Buyers Guide shares
-  # ans.org with ANS's news, so it's told apart by its address.
-  LEADS_ONLY = %w[linkedin.com smrintel.com globalenergymonitor.org gem.wiki world-nuclear.org gain.inl.gov].freeze
-  BUYERS_GUIDE = "buyers-?guide".freeze
-  # News, on top of the publishers SourceCatalog names: fine for most facts, never enough for a deal, investment or award.
-  NEWS = %w[nucnet.org neimagazine.com utilitydive.com reuters.com bloomberg.com].freeze
-  DEAL_TYPES = { "Relationship" => %w[offtake_with invests_in funds], "FacilityRelationship" => %w[offtakes_from] }.freeze
-
   # Two sites this close are one place.
   SAME_PLACE_METERS = 50
   METERS_PER_DEGREE = 111_320
@@ -29,15 +21,6 @@ module Directory::Checks::Conflicts
   NOT_A_BRAND = %w[american atlantic central eastern first general global international national northern pacific southern united western].freeze
 
   class << self
-    # Live, quoted, and no quote is from a source we may cite for it.
-    def ineligible_source(model)
-      quoted = Evidence.where(subject_type: model.name).where("evidence.quote ~ '[^[:space:]]'").joins(:source)
-      flagged = without(model, quoted, quoted.where.not(leads_only))
-      types = DEAL_TYPES[model.name] or return flagged
-
-      flagged.or(without(model, quoted, quoted.where.not(leads_only).where.not(on_hosts(news_hosts))).where(relationship_type: types))
-    end
-
     # A plant whose current owners' shares add up to more than 100%.
     def over_owned
       today = Date.current
@@ -103,23 +86,6 @@ module Directory::Checks::Conflicts
     end
 
     private
-      # Live facts with a quote but none in `eligible`.
-      def without(model, quoted, eligible)
-        model.published.where(id: quoted.select(:subject_id)).where.not(id: eligible.select(:subject_id))
-      end
-
-      def leads_only
-        "(#{on_hosts(LEADS_ONLY)} OR sources.url ~* '#{BUYERS_GUIDE}')"
-      end
-
-      def news_hosts = SourceCatalog::DOMAIN_GROUPS.select { |_, group| group == "news" }.keys | NEWS
-
-      # The source's domain is one of these or under it.
-      def on_hosts(hosts)
-        pattern = "(^|\\.)(#{hosts.map { |host| Regexp.escape(host) }.join('|')})$"
-        ActiveRecord::Base.sanitize_sql([ "COALESCE(sources.domain, '') ~* ?", pattern ])
-      end
-
       # Sorted by latitude, so each site is compared only with those just north of it.
       def near_each_other(placed)
         placed.each_with_index.flat_map do |(id, lat, long), index|
@@ -147,8 +113,10 @@ module Directory::Checks::Conflicts
       # somebody's site, not a site of its own, so it doesn't count.
       def company_hosts
         Organization.published.pluck(:id, :domain, :website).to_h do |id, domain, website|
-          homepage = website if website.to_s.match?(%r{\A(?:https?://)?[^/?#]+/?\z}i)
-          [ id, [ domain, homepage ].compact_blank.filter_map { |address| SourceType.host_of(address) }.uniq ]
+          hosts = [ domain, website ].compact_blank.filter_map { |address| SourceType.host_of(address) }.uniq
+          # The domain is filled in from the website, so a deep page's host is taken out wherever it came from.
+          hosts -= [ SourceType.host_of(website) ] if website.present? && !website.match?(%r{\A(?:https?://)?[^/?#]+/?\z}i)
+          [ id, hosts ]
         end
       end
 
@@ -162,9 +130,12 @@ module Directory::Checks::Conflicts
         Relationship.published.where(relationship_type: %w[subsidiary_of co_owns]).pluck(:from_organization_id, :to_organization_id).to_set(&:sort)
       end
 
-      # Units at 0% on every day of a file that covers the year. Read again only when the file changes.
+      # Units at 0% on every day of a file that covers the year. Read again only when the file changes. When the last
+      # fetch failed, the kept copy is old and a reactor may have restarted since, so it says nothing.
       def idle_units
-        source = Source.where(source_kind: "nrc_power_status").without_content.order(fetched_at: :desc).first or return Set.new
+        source = Source.where(source_kind: "nrc_power_status").without_content.order(fetched_at: :desc).first
+        return Set.new unless source&.crawl_ok? && source.status_reason.blank?
+
         Rails.cache.fetch([ "nrc-idle-units", source.id, source.content_sha256 ]) { read_idle_units(source.content_text) }
       end
 

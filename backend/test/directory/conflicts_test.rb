@@ -8,40 +8,6 @@ class Directory::ConflictsTest < ActiveSupport::TestCase
   def company(name, **values) = Organization.create!(name:, **VERIFIED, **values)
   def site(name, **values) = Facility.create!(name:, **VERIFIED, **values)
 
-  def quote(subject, url, text: "It says so")
-    source = Source.find_or_create_by!(url:) { |new| new.source_kind = "web_page" }
-    Evidence.create!(subject:, source:, quote: text, found_by: "human")
-  end
-
-  test "ineligible-source: a fact quoted only from sources we never cite" do
-    led = company("Led Co")
-    quote(led, "https://www.linkedin.com/company/led")
-    quote(led, "https://www.ans.org/pubs/buyersguide/led")
-    cited = company("Cited Co")
-    quote(cited, "https://www.linkedin.com/company/cited")
-    quote(cited, "https://www.ans.org/news/article-1/cited")
-    bare = company("Bare Co")
-    lookalike = company("Lookalike Co")
-    quote(lookalike, "https://notlinkedin.com/x")
-
-    assert_equal [ led.id ], ids("ineligible-source", Organization) & [ led, cited, bare, lookalike ].map(&:id), "no quote at all is no-quote's"
-  end
-
-  test "ineligible-source: a deal needs more than news; a supply link doesn't" do
-    buyer, seller, funder = company("Buyer Co"), company("Seller Co"), company("Funder Co")
-    news = "https://www.world-nuclear-news.org/articles/deal"
-    deal = Relationship.create!(from_organization: buyer, to_organization: seller, relationship_type: "offtake_with", **VERIFIED)
-    quote(deal, news)
-    quote(deal, "https://www.linkedin.com/posts/deal")
-    backed = Relationship.create!(from_organization: funder, to_organization: seller, relationship_type: "invests_in", **VERIFIED)
-    quote(backed, news)
-    quote(backed, "https://funder.example.com/press")
-    supply = Relationship.create!(from_organization: seller, to_organization: buyer, relationship_type: "supplies", **VERIFIED)
-    quote(supply, news)
-
-    assert_equal [ deal.id ], ids("ineligible-source", Relationship) & [ deal, backed, supply ].map(&:id)
-  end
-
   test "ownership-over-100: current owners only" do
     old, new, half = company("Old Owner"), company("New Owner"), company("Half Owner")
     sold, over = site("Sold Plant"), site("Over Plant")
@@ -69,7 +35,7 @@ class Directory::ConflictsTest < ActiveSupport::TestCase
       [ "Wolf Creek Nuclear Operating Corp.", "Wolf Creek Nuclear Optg Corp" ],
       [ "Seminole Electric Cooperative", "Seminole Elec Co-op - (FL)" ] ].map { |names| names.map { |name| company(name) } }
     web = [ company("Alpha Fuel", website: "https://www.alphafuel.com", domain: "alphafuel.com"), company("Beta Isotopes", website: "https://alphafuel.com/") ]
-    paged = company("Alpha Division", website: "https://alphafuel.com/division")
+    paged = company("Alpha Division", website: "https://alphafuel.com/division", domain: "www.alphafuel.com")
     child = company("Alpha Child", website: "https://parent.example.com")
     parent = company("Epsilon Parent", website: "https://parent.example.com")
     Relationship.create!(from_organization: child, to_organization: parent, relationship_type: "subsidiary_of", **VERIFIED)
@@ -110,6 +76,9 @@ class Directory::ConflictsTest < ActiveSupport::TestCase
     stopped = site("Stopped 1", status: "not_operating", nrc_docket: "05000909")
 
     assert_equal reactors.first(2).map(&:id), (ids("idle-all-year", Facility) & [ *reactors, stopped ].map(&:id)).sort
+
+    Source.find_by!(source_kind: "nrc_power_status").update!(status_reason: "HTTP 503")
+    assert_empty ids("idle-all-year", Facility), "the copy kept from before a failed fetch may be old"
   end
 
   test "idle-all-year: nothing when NRC's report was never read" do
