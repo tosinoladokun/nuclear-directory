@@ -9,6 +9,8 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
   setup do
     stub_request(:get, "#{HOME}/robots.txt").to_return(status: 404)
     stub_request(:get, HOME).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
+    # A lead whose home page links no nuclear page: its sitemap is asked for.
+    stub_request(:get, %r{/sitemap\.xml\z}).to_return(status: 404)
     @searched = []
     @pipeline_runs = 0
   end
@@ -421,7 +423,8 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     home = "https://www.capped.example"
     stub_request(:get, "#{home}/robots.txt").to_return(status: 404)
     stub_request(:get, "#{home}/").to_return(body: %(<html><body><p>Capped builds plants.</p><a href="/nuclear">Nuclear</a></body></html>), headers: { "Content-Type" => "text/html" })
-    assert_equal :unconfirmed, Plugin.call(lead("Capped", url: home).id, finder: finder).outcome
+    result = Plugin.call(lead("Capped", url: home).id, finder: finder)
+    assert_equal [ :retry, Plugin::PAGES_CAPPED ], [ result.outcome, result.reason ], "waits for tomorrow, not one of its tries"
     assert_not_requested :get, "#{home}/nuclear"
   end
 
@@ -816,5 +819,63 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_includes found.keys, listed.id
     assert_empty found.keys & Organization.where("name LIKE 'Shelved Fission%'").ids
     assert_empty searched.grep(/Shelved Fission/)
+  end
+
+  def listed(host) = Lead.sighted!(name: "https://#{host}", kind: "company", key: "gain-2026-08:#{host}", label: "Lead list", url: "https://#{host}")
+  def site(host, pages)
+    stub_request(:get, "https://#{host}/robots.txt").to_return(status: 404)
+    pages.each { |path, html| stub_request(:get, "https://#{host}#{path}").to_return(body: html, headers: { "Content-Type" => path.end_with?(".xml") ? "application/xml" : "text/html" }) }
+  end
+  FOOTER = "<footer><p>© 2026 Acme Valve Works, Inc. All rights reserved.</p><p>1 Main St, Akron, OH 44301</p></footer>".freeze
+
+  test "an industry list's lead: named by its footer, its nuclear work in 'we' words on an inner page (Nutherm, 28 Dec 2026)" do
+    site("acmevalve.example", "/" => %(<html><head><title>acmevalve.example</title></head><body><p>Valves since 1950.</p><a href="/mission">Mission</a>#{FOOTER}</body></html>),
+      "/mission" => "<html><body><blockquote><p>We love their nuclear valves.</p></blockquote><p>We are dedicated to providing valves to the nuclear power industry.</p></body></html>")
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal [ :proposed, "Acme Valve Works, Inc" ], [ result.outcome, result.name ], result.reason
+    claim = Candidate.find(result.candidate_id)
+    assert_equal "We are dedicated to providing valves to the nuclear power industry.", claim.quote
+    assert_equal({ "name" => "Acme Valve Works, Inc", "website" => "https://acmevalve.example" }, claim.payload)
+    assert_match(/"we" and "our" on it mean Acme Valve Works, Inc\./, finder.source_facts(claim.source))
+  end
+
+  test "a sentence stating a nuclear certificate is quoted before a general one (Tosin, 28 Dec 2026)" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works serves nuclear plants.</p>
+      <p>Acme Valve Works holds an ASME N-Stamp and an NQA-1 certificate.</p>#{FOOTER}</body></html>))
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal "Acme Valve Works holds an ASME N-Stamp and an NQA-1 certificate.", Candidate.find(result.candidate_id).quote
+  end
+
+  test "no nuclear sentence, no company: chemical reactors, a fusion of ideas, nuclear medicine or a denial never count as 'we'" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>We build reactors for chemical plants.</p>
+      <p>Our fusion of design and technology wins.</p><p>We supply nuclear medicine clinics.</p><p>We do not serve nuclear plants.</p>#{FOOTER}</body></html>))
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal :unconfirmed, result.outcome
+    assert_empty Candidate.where(kind: "organization")
+  end
+
+  test "a nuclear page the home page doesn't link is found in the sitemap, through the one for pages; news is left out (Burns & McDonnell)" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works builds plants.</p>#{FOOTER}</body></html>),
+      "/sitemap.xml" => "<sitemapindex><sitemap><loc>https://acmevalve.example/post-sitemap.xml</loc></sitemap><sitemap><loc>https://acmevalve.example/page-sitemap.xml</loc></sitemap></sitemapindex>",
+      "/page-sitemap.xml" => "<urlset><url><loc>https://acmevalve.example/news/nuclear-day</loc></url><url><loc>https://acmevalve.example/services/nuclear</loc></url></urlset>",
+      "/services/nuclear" => "<html><body><p>We provide support to the operating nuclear fleet.</p></body></html>")
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal "We provide support to the operating nuclear fleet.", Candidate.find(result.candidate_id).quote
+    assert_not_requested :get, "https://acmevalve.example/news/nuclear-day"
+  end
+
+  test "a bare address that only sends you on is read at www.; a block never is (ansys.com, cwnuclear.com)" do
+    stub_request(:get, "https://acmevalve.example/robots.txt").to_return(status: 301, headers: { "Location" => "http://www.acmevalve.example/robots.txt" })
+    site("www.acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works makes nuclear valves.</p>#{FOOTER}</body></html>))
+    assert_equal :proposed, Plugin.call(listed("acmevalve.example").id, finder:).outcome
+
+    stub_request(:get, "https://blockedvalve.example/robots.txt").to_return(status: 404)
+    stub_request(:get, "https://blockedvalve.example/").to_return(status: 403)
+    assert_equal :unconfirmed, Plugin.call(listed("blockedvalve.example").id, finder:).outcome
+    assert_not_requested :get, %r{www\.blockedvalve}
   end
 end
