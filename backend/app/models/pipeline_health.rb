@@ -85,6 +85,8 @@ class PipelineHealth
       "search-limit" => search_limit,
       "sources-silent" => sources_silent,
       "sources-failing" => sources_failing,
+      "plant-restarted" => restart_watch.restarted,
+      "restart-unseen" => restart_watch.blind,
       DqPass::STALLED => DqPass.stalled(now: @now)
     }
   end
@@ -97,6 +99,8 @@ class PipelineHealth
   end
 
   private
+    def restart_watch = @restart_watch ||= RestartWatch.new(now: @now)
+
     # The Creates Today actually shows (its own selection, roles, checks and daily limit; Copilot).
     def creates_shown = OwnerInbox.new.then { |inbox| inbox.sections["new_record"].size + inbox.records.size }
 
