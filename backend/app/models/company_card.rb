@@ -95,10 +95,17 @@ class CompanyCard
       TEXT_FIELDS.flat_map { |field| keys(field).map { |key| company[key] } } ].to_json)
   end
 
-  # Data Quality's no on a claim, or a checker's different value: said on the card, never picked first.
+  # Data Quality's no on a claim, or a checker's different value: said on the card, never picked first. Data Quality's
+  # yes after the checker's answer, with its reason, settles that one (29 Dec): picked, with both said (#overruled).
+  # Only here, where Tosin sees each value and both reasons before Create; never for a bulk yes (OwnerInbox.judged?).
   def doubt(claim)
     return "Data Quality says no: #{claim.dq_reason.presence || 'no reason given'}" if claim.dq_recommendation == "reject"
-    "The checker found a different value: #{claim.ai_reason}" if DataQuality::Review.contradicted?(claim)
+    "The checker found a different value: #{claim.ai_reason}" if DataQuality::Review.contradicted?(claim) && !overruled?(claim)
+  end
+
+  # Both sides of a checker's different value that Data Quality overruled, or nil.
+  def overruled(claim)
+    [ "The checker found a different value: #{claim.ai_reason}", "Data Quality checked it and says yes: #{claim.dq_reason}" ] if overruled?(claim)
   end
 
   # picks: { field => choice key or NONE }; edits: { field => typed text }; dropped: ["role:<key>", …].
@@ -127,6 +134,11 @@ class CompanyCard
   def every_open_id = @all.map(&:id)
 
   private
+    def overruled?(claim)
+      DataQuality::Review.contradicted?(claim) && claim.dq_recommendation == "approve" && claim.dq_reason.present? &&
+        DataQuality::Recommendations.current?(claim) && claim.dq_at.present? && claim.ai_checked_at.present? && claim.dq_at > claim.ai_checked_at
+    end
+
     def keys(field) = KEYS.fetch(field, [ field ])
 
     def stated(payload, field)

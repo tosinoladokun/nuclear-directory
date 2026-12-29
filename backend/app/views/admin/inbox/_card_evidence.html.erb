@@ -12,3 +12,7 @@
   <% if url %><%= link_to url, class: "nd-link nd-facts__src", target: "_blank", rel: "noopener" do %><%= evidence_link_text(source) %> <%= icon("arrow-square-out", size: 12) %><% end %><% end %>
   <% if more.positive? %><span class="text-ink-muted">and <%= more %> more of its pages</span><% end %>
 </p>
+<%# The checker's no and Data Quality's yes after it, so the choice made for him is his to check. %>
+<% card.overruled(claim)&.each do |line| %>
+  <p class="type-small m-0"><%= line %></p>
+<% end %>

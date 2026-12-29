@@ -132,6 +132,57 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_not_includes @company.aliases.to_a, "Wrong Alias"
   end
 
+  def checker_disagrees(claim, at: 2.hours.ago)
+    claim.update_columns(ai_recommendation: "needs_review", ai_reason: "#{DataQuality::Verifiers::Agent::CONTRADICTS}: only tests metals", ai_checked_at: at)
+  end
+
+  def say_yes(claim, reason = "Its page names reactor services", at: 1.hour.ago)
+    claim.update_columns(dq_recommendation: "approve", dq_reason: reason, dq_at: at, dq_payload_sha256: DataQuality::Recommendations.digest(claim.reload))
+  end
+
+  test "Data Quality's yes after the checker's no keeps a role on the card, with both said, and Create publishes it" do
+    checker_disagrees(@role)
+    get admin_inbox_path
+    assert_select "input[name='drop[]'][value='role:card_role'][checked]", 1, "the checker alone still leaves it out"
+
+    say_yes(@role)
+    get admin_inbox_path
+    assert_select "input[name='drop[]'][value='role:card_role']", 1
+    assert_select "input[name='drop[]'][value='role:card_role'][checked]", 0
+    assert_select "li.nd-co", /The checker found a different value: .*only tests metals/
+    assert_select "li.nd-co", /Data Quality checked it and says yes: Its page names reactor services/
+    create
+    assert_nil flash[:alert]
+    assert_equal "merged", @role.reload.status
+    assert @role.subject.reload.verified?
+  end
+
+  test "Data Quality's yes doesn't settle a checker's no it hadn't read, or without a reason, or for a claim changed since" do
+    checker_disagrees(@role, at: 1.minute.ago)
+    say_yes(@role)
+    assert card.doubt(@role.reload), "the checker answered later"
+    checker_disagrees(@role)
+    say_yes(@role, nil)
+    assert card.doubt(@role.reload), "no reason"
+    say_yes(@role)
+    assert_nil card.doubt(@role.reload)
+    @role.update_columns(dq_payload_sha256: "x")
+    assert card.doubt(@role.reload), "not what it looked at"
+    say_no(@role)
+    assert_match "Data Quality says no", card.doubt(@role.reload)
+  end
+
+  test "a text value Data Quality said yes to is picked over the checker's no, with both said" do
+    checker_disagrees(@site)
+    say_yes(@site, "Its own site")
+    row = card.rows.find { |r| r.field == "website" }
+    assert_equal row.choices.first.key, row.picked
+    get admin_inbox_path
+    assert_select "li.nd-co", /Data Quality checked it and says yes: Its own site/
+    create
+    assert_equal "https://spacenukes.test", @company.reload.website
+  end
+
   test "a doubted claim that alone backs a value he picked is written, having been shown with its doubt" do
     say_no(@other, "Looks like a list")
     spelling = card.rows.find { |row| row.field == "legal_name" }.choices.find { |choice| choice.value == "SpaceNukes Inc" }.key
