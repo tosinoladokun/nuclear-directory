@@ -599,8 +599,11 @@ module Directory
     # aliases, compared after FacilityAlias.normalize ("Three Mile Island
     # Unit 1" finds Crane Clean Energy Center).
     # name is matched case-insensitively; names aren't unique, so the oldest
-    # match wins. site_name is the same, among sites only (top-level, no
-    # docket), so an NRC unit of the same name doesn't hide the site.
+    # match wins. A live record wins over a rejected or unpublished one, by
+    # name or alias, and a merged-away plant's name finds the one kept (#239).
+    # A name only a closed record has still finds it, so it isn't proposed again.
+    # site_name is the same, among sites only (top-level, no docket), so an
+    # NRC unit of the same name doesn't hide the site.
     # eia_plant_id finds the site for that EIA plant (#121).
     def facility(id: nil, slug: nil, name: nil, site_name: nil, nrc_docket: nil, eia_plant_id: nil)
       scope =
@@ -608,14 +611,7 @@ module Directory
         in [ :id, value ] then Facility.where(id: value)
         in [ :slug, value ] then Facility.where(slug: value)
         in [ :name | :site_name => key, value ]
-          among = key == :site_name ? Facility.where(parent_id: nil, nrc_docket: [ nil, "" ]) : Facility.all
-          # Its own name first, then the names it also goes by (#65).
-          by_name = among.where("lower(name) = ?", value.to_s.strip.downcase)
-          if by_name.exists?
-            by_name
-          else
-            among.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(value)).select(:facility_id))
-          end
+          Facility.where(id: facility_id_by_name(value, key == :site_name ? Facility.where(parent_id: nil, nrc_docket: [ nil, "" ]) : Facility.all))
         in [ :nrc_docket, value ]
           # A blank docket must match nothing, not every facility without one.
           docket = value.to_s.strip.presence or return
@@ -627,6 +623,27 @@ module Directory
 
       record = scope.order(:id).first
       FacilityRef.from(record) if record
+    end
+
+    # The record a merged-away company or plant now lives in: its latest
+    # unpublishing names where it was merged into, followed to the end of the
+    # chain however long. nil when one along the way was taken off for another
+    # reason, or the chain loops.
+    # FactWriter has its own private copy for now: any edit to fact_writer.rb
+    # runs the full re-seed on deploy (DeployData::Fingerprint), so its copy
+    # goes in the next change that re-seeds anyway.
+    def kept_after_merges(type:, id:)
+      model = type.to_s.constantize
+      visited = Set[id]
+      loop do
+        event = VerificationEvent.where(subject_type: type.to_s, subject_id: id, to_status: "unpublished").order(:id).last
+        into = event&.context.to_h.dig("merged_into", "id") or return
+        record = model.find_by(id: into) or return
+        return record.id unless record.unpublished?
+        return unless visited.add?(record.id)
+
+        id = record.id
+      end
     end
 
     # A plant name as the directory compares names ("Plant Vogtle" and
@@ -839,6 +856,23 @@ module Directory
     end
 
     private
+      # The plant a name finds among these: its own name, then the names it
+      # also goes by (#65), live records before closed ones (#239).
+      def facility_id_by_name(name, among)
+        own = among.where("lower(name) = ?", name.to_s.strip.downcase).order(:id)
+        other = among.where(id: FacilityAlias.where(normalized_alias: FacilityAlias.normalize(name)).select(:facility_id)).order(:id)
+        closed = { verification_status: Verifiable::CLOSED_STATUSES }
+        live = own.where.not(closed).pick(:id) || other.where.not(closed).pick(:id)
+        return live if live
+
+        found = own.ids | other.ids
+        # A merge can't always leave the old name as an alias: not one that differs from the kept
+        # plant's only in punctuation, or that's also a unit's. The merge itself says where it went.
+        # Only one live plant, still among these: with two, or none, the closed record goes to a person.
+        kept = among.where.not(closed).where(id: found.filter_map { |id| kept_after_merges(type: "Facility", id:) }).ids
+        kept.one? ? kept.first : found.first
+      end
+
       # The fact's FactWriter attributes as stored (role and technology as
       # their keys), plus the names of the records it links.
       def pending_attributes(kind, record)

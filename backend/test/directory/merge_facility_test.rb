@@ -89,6 +89,65 @@ class Directory::MergeFacilityTest < ActiveSupport::TestCase
     assert_equal [ "plant vogtle units 3 and 4", "vegp", "vogtle" ], @into.aliases.pluck(:normalized_alias).sort
   end
 
+  test "the merged site's old name finds the kept site, and so does a write under it (#239)" do
+    assert merge.ok?
+
+    [ { name: "Vogtle" }, { name: " vogtle " }, { site_name: "Vogtle" } ].each do |by|
+      assert_equal @into.id, Directory::Lookup.facility(**by).id, by.inspect
+    end
+    written = Directory::FactWriter.write(:facility, { name: "Vogtle", city: "Waynesboro" })
+    assert_equal [ @into.id, false, [] ], [ written.id, written.created, written.errors ]
+    assert_equal [ "Plant Vogtle", "Waynesboro" ], [ @into.reload.name, @into.city ]
+  end
+
+  test "an old name the merge couldn't keep as an alias still finds the kept site (#239)" do
+    @from.update!(name: "Plant-Vogtle") # the kept site's own name but for the hyphen
+    assert merge.ok?
+    assert_not_includes @into.aliases.pluck(:alias), "Plant-Vogtle"
+    assert_equal @into.id, Directory::Lookup.facility(name: "Plant-Vogtle").id
+
+    # An NRC unit has the merged site's name too, so the name is the unit's and the site's.
+    site = Facility.create!(name: "Palisades", **VERIFIED)
+    unit = Facility.create!(name: "Palisades", nrc_docket: "05000255", **VERIFIED)
+    assert Directory::FactWriter.merge_facility(from_id: site.id, into_id: @into.id, by: BY).ok?
+    assert_equal @into.id, Directory::Lookup.facility(site_name: "Palisades").id
+    assert_equal unit.id, Directory::Lookup.facility(name: "Palisades").id
+  end
+
+  # Every site here is named so the merge leaves no alias, and only its own record says where it went.
+  test "a merge is followed only to one live plant of the kind asked for (#239)" do
+    find = ->(**by) { Directory::Lookup.facility(**by).id }
+    rejected = Facility.create!(id: 1, name: "Plant-Vogtle", verification_status: "rejected", verified_by: BY)
+    @from.update!(name: "Plant-Vogtle")
+    assert merge.ok?
+    assert_equal @into.id, find.(name: "Plant-Vogtle"), "an older rejected record doesn't hide the merge"
+
+    # The kept plant becomes a unit: it isn't the site a site's name asks for.
+    @unit.update!(parent: nil)
+    @into.reload.update!(eia_plant_id: nil, parent: Facility.create!(name: "Waynesboro", **VERIFIED))
+    assert_equal rejected.id, find.(site_name: "Plant-Vogtle")
+    assert_equal @into.id, find.(name: "Plant-Vogtle")
+
+    # Two plants of one name, merged into different ones: a person decides.
+    salem = [ "Salem Station", "Salem, Station" ].map do |kept|
+      gone = Facility.create!(name: "Salem-Station", **VERIFIED)
+      into = Facility.create!(name: kept, **VERIFIED)
+      assert Directory::FactWriter.merge_facility(from_id: gone.id, into_id: into.id, by: BY).ok?
+      gone
+    end
+    assert_equal salem.first.id, find.(name: "Salem-Station")
+  end
+
+  test "a merge of a merge is followed, and a merged site that's put back answers to its own name (#239)" do
+    assert merge.ok?
+    last = Facility.create!(name: "Vogtle Electric Generating Plant", **VERIFIED)
+    assert Directory::FactWriter.merge_facility(from_id: @into.id, into_id: last.id, by: BY).ok?
+    [ "Vogtle", "Plant Vogtle" ].each { |name| assert_equal last.id, Directory::Lookup.facility(name:).id, name }
+
+    @from.reload.verify!(by: BY, reason: "Put back")
+    assert_equal @from.id, Directory::Lookup.facility(name: "Vogtle").id
+  end
+
   test "a docketed NRC unit not yet under a site isn't merged as a site" do
     unit = Facility.create!(name: "Columbia Generating Station", nrc_docket: "05000397", **VERIFIED)
 

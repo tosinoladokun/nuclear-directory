@@ -44,7 +44,9 @@ Directory::Lookup.facility(name: "Three Mile Island Unit 1")  # or any alias: Cr
 - `Directory::Lookup.fact_state(type:, id:)`: any fact's current decision, as `FactStateRef(type, id, name, verification_status, verified_by, verified_at)` (a link's name is a short label)
 
 Every verification status is returned, so check `verification_status` before
-treating a match as public.
+treating a match as public. By name, a live plant comes before a rejected or
+unpublished one, and a merged-away plant's name finds the plant it was merged
+into.
 
 ```ruby
 Directory::Lookup.similar_facilities("Vogtle 3")                       # => [FacilityRef, …] (up to 10)
