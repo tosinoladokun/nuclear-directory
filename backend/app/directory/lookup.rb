@@ -629,6 +629,9 @@ module Directory
     # unpublishing names where it was merged into, followed to the end of the
     # chain however long. nil when one along the way was taken off for another
     # reason, or the chain loops.
+    # FactWriter has its own private copy for now: any edit to fact_writer.rb
+    # runs the full re-seed on deploy (DeployData::Fingerprint), so its copy
+    # goes in the next change that re-seeds anyway.
     def kept_after_merges(type:, id:)
       model = type.to_s.constantize
       visited = Set[id]

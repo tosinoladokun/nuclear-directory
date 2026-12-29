@@ -493,7 +493,7 @@ module Directory
       MERGED_KINDS.sum do |type|
         merged = type.constantize.unpublished.select(:id)
         Candidate.where(status: OPEN_CLAIMS, subject_type: type, subject_id: merged).distinct.pluck(:subject_id).sum do |from_id|
-          into_id = Lookup.kept_after_merges(type:, id: from_id) or next 0
+          into_id = kept_after_merges(type, from_id) or next 0
           Candidate.where(status: OPEN_CLAIMS, subject_type: type, subject_id: from_id).update_all(subject_id: into_id, proposed_subject: false)
         end
       end
@@ -1122,6 +1122,24 @@ module Directory
           moved["evidence"] += 1 if seen.add?([ row.source_id, row.quote ])
         end
         moved["candidates"] = Candidate.where(subject_type: from.class.name, subject_id: from.id).count
+      end
+
+      # The record a merged-away one now lives in: its latest unpublishing
+      # names where it was merged into, followed to the end of the chain
+      # however long. nil when one along the way was taken off for another
+      # reason, or the chain loops.
+      def kept_after_merges(type, id)
+        model = type.constantize
+        visited = Set[id]
+        loop do
+          event = VerificationEvent.where(subject_type: type, subject_id: id, to_status: "unpublished").order(:id).last
+          into = event&.context.to_h.dig("merged_into", "id") or return
+          record = model.find_by(id: into) or return
+          return record.id unless record.unpublished?
+          return unless visited.add?(record.id)
+
+          id = record.id
+        end
       end
 
       def failure(kind, errors)
