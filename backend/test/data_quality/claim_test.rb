@@ -27,6 +27,8 @@ class DataQuality::ClaimTest < ActiveSupport::TestCase
       claim("organization_role", { "organization" => { "name" => "Constellation" }, "role" => "operator" })
     assert_equal "Duke Energy is a utility.",
       claim("organization_role", { "organization" => { "name" => "Duke Energy" }, "role" => "utility" }), "not \"an utility\""
+    assert_equal "Henry Pratt is a nuclear equipment manufacturer.",
+      claim("organization_role", { "organization" => { "name" => "Henry Pratt" }, "role" => "components" })
     assert_equal "Acme has the role isotope broker.",
       claim("organization_role", { "organization" => { "name" => "Acme" }, "role" => "isotope_broker" })
     assert_equal "Oklo works on sodium fast reactor.",
