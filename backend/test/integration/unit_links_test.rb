@@ -49,7 +49,8 @@ class UnitLinksTest < ActionDispatch::IntegrationTest
     vogtle.aliases.create!(alias: "Plant Vogtle Units 3 & 4")
     three, _ = %w[3 4].map { |n| cite!(plant("Vogtle #{n}", parent: vogtle, status: "operating")) }
     cases = { "browns ferry unit 2" => row, "Browns Ferry Unit-2" => row, "vogtle 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}",
-      "vogtle unit 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}", "vogtle units 3 & 4" => "/plants/#{vogtle.slug}" }
+      "vogtle unit 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}", "vogtle units 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}",
+      "vogtle units 3 & 4" => "/plants/#{vogtle.slug}" }
     cases.each do |q, href|
       [ search_path(q:), companies_path(q:) ].each do |path|
         get path

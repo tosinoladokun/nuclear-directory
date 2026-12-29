@@ -143,12 +143,16 @@ class DirectoryListing
 
     normalized = FacilityAlias.normalize(query)
     aliased = normalized.present? ? FacilityAlias.where("normalized_alias LIKE ?", like(normalized)).select(:facility_id) : []
-    named = ->(scope) { scope.where(*loose_name("facilities.name")).or(scope.where(id: aliased)) }
     ids = plants.map(&:id)
     sourced = Evidence.where(subject_type: "Facility").select(:subject_id)
-    units = named.(Facility.published.where(parent_id: ids).where(id: sourced)).includes(:aliases)
+    listed = Facility.published.where(parent_id: ids, id: sourced)
+    units = listed.where(*loose_name("facilities.name")).or(listed.where(id: aliased)).includes(:aliases)
       .select { |unit| (query.scan(/\d+/) - [ unit.name, *unit.aliases.map(&:alias) ].join(" ").scan(/\d+/)).empty? }.group_by(&:parent_id)
-    units.except(*named.(Facility.where(id: ids)).pluck(:id)).select { |_, matched| matched.one? }.transform_values(&:first)
+    # "Plant Vogtle Units 3 & 4" covers several units, so it doesn't answer a search for one of them.
+    several = '\m\d{1,3}\M.*\m\d{1,3}\M'
+    plants_named = Facility.where(id: ids).where(*loose_name("facilities.name")).where("facilities.name !~ ?", several).ids +
+      (normalized.present? ? FacilityAlias.where(facility_id: ids).where("normalized_alias LIKE ? AND normalized_alias !~ ?", like(normalized), several).pluck(:facility_id) : [])
+    units.except(*plants_named).select { |_, matched| matched.one? }.transform_values(&:first)
   end
 
   # The same listing, matching close names instead of exact text.
