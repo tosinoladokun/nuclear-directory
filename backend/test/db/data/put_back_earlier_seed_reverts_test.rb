@@ -12,7 +12,7 @@ class PutBackEarlierSeedRevertsTest < ActiveSupport::TestCase
   # The record as the seed left it, and the seed's event, as read in production.
   def as_seed_left(event_id, id, name, **extra)
     _, type, _, fields = write_for(event_id, id)
-    VerificationEvent.find_by(id: event_id)&.delete
+    VerificationEvent.correct_history { VerificationEvent.find_by(id: event_id)&.delete }
     record = type.constantize.find_by(id:)
     record&.destroy! if type == "Organization"
     values = fields.transform_values { |(_, seed_value, _)| seed_value }
@@ -75,7 +75,7 @@ class PutBackEarlierSeedRevertsTest < ActiveSupport::TestCase
   test "a field changed again, a record no longer verified, or an event that isn't the one read is left and said" do
     @container.update_columns(hq_city: "Oneida")
     @ensco.update_columns(verification_status: "unpublished")
-    VerificationEvent.find(2841).update_columns(changed_values: { "description" => [ "other", "text" ] })
+    VerificationEvent.correct_history { VerificationEvent.find(2841).update_columns(changed_values: { "description" => [ "other", "text" ] }) }
 
     output = said(run_it)
 
