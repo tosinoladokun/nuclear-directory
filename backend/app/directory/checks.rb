@@ -1,5 +1,5 @@
 # The tags Data Quality defined for the directory's records (#238): status,
-# quality flags, coverage gaps, source and who decided. One definition for
+# industry group, quality flags, coverage gaps, source and who decided. One definition for
 # two uses: the admin's Live filters and counts (#201), and the coming
 # data_quality:audit report, so the screen and the nightly report never
 # disagree.
@@ -18,7 +18,7 @@ module Directory::Checks
     def ids(model) = applies_to?(model) ? queries.fetch(model.name).call.pluck(:id) : []
   end
 
-  GROUPS = { "status" => "Status", "flags" => "Flags", "gaps" => "Gaps", "source" => "Source", "decided" => "Decided by" }.freeze
+  GROUPS = { "status" => "Status", "group" => "Industry group", "flags" => "Flags", "gaps" => "Gaps", "source" => "Source", "decided" => "Decided by" }.freeze
   # Status is one choice; the other groups are several (OR within a group, AND across).
   SINGLE = %w[status].freeze
 
@@ -36,7 +36,7 @@ module Directory::Checks
 
     private
       def build
-        status_tags + flag_tags + gap_tags + source_tags + decided_tags
+        status_tags + industry_group_tags + flag_tags + gap_tags + source_tags + decided_tags
       end
 
       # The same query for every fact model.
@@ -57,6 +57,14 @@ module Directory::Checks
           Tag.new("merged", "Merged", "status", nil, "Merged into another record",
             each_model { |model| model.where(verification_status: "unpublished", id: merged.call(model)) })
         ]
+      end
+
+      # The groups visitors browse companies by (#281), as Bucket works them out:
+      # a company can be in several, and only one that visitors see is in any.
+      def industry_group_tags
+        Category.buckets.map do |category|
+          Tag.new(category.key, category.short_name, "group", nil, category.name, { "Organization" => -> { Organization.where(id: Bucket.organization_ids(category)) } })
+        end
       end
 
       def flag_tags

@@ -36,7 +36,7 @@
 <details class="nd-live__filters" open data-controller="live-filters">
   <summary class="nd-btn nd-btn--outline type-ui">Filters<%= " (#{chosen_count})" if chosen_count.positive? %></summary>
   <section class="nd-panel nd-live__groups" aria-label="Filters">
-    <% Directory::Checks::GROUPS.each do |group, label| %>
+    <% list.groups.each do |group, label| %>
       <div class="nd-live__group">
         <span class="type-kicker text-ink-muted"><%= label %></span>
         <div class="nd-fchips type-ui">
