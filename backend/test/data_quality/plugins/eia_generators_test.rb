@@ -758,7 +758,7 @@ class DataQuality::Plugins::EiaGeneratorsTest < ActiveSupport::TestCase
     runs = match_and_verify!
     stats = runs.find { |run| run.stage == "match" }.stats
     assert_nil stats["dropped_check_skipped"]
-    assert_equal [ august.id, september.id ], stats["dropped_checked_source_ids"].sort
+    assert_equal [ september.id ], stats["dropped_checked_source_ids"], "only the newest month"
 
     flags = Candidate.where(review_origin: "dropped")
     assert_equal [ "Elm", "Elm 1" ], flags.map { |flag| flag.subject.name }.sort
@@ -768,6 +768,18 @@ class DataQuality::Plugins::EiaGeneratorsTest < ActiveSupport::TestCase
     month!("october", plants.except("9005"))
     match_and_verify!
     assert_equal 2, flags.reload.count, "not flagged again by the next month"
+  end
+
+  test "a plant missing from one month and back in a later one isn't flagged when both are read (#242)" do
+    plants = { "9001" => "Alder", "9002" => "Birch", "9003" => "Cedar", "9004" => "Dogwood", "9005" => "Elm" }
+    plants.each_value.with_index { |name, i| nrc_unit("#{name} 1", "0509900#{i}", "GA") }
+    month!("august", plants)
+    match_and_verify!
+
+    month!("september", plants.except("9005"))
+    month!("october", plants)
+    match_and_verify!
+    assert_empty Candidate.where(review_origin: "dropped")
   end
 
   test "a month that lists far fewer plants is taken for a broken file, and a unit still to be placed stops the check (#242)" do

@@ -91,7 +91,10 @@ class DataQuality::Stages::Match < DataQuality::Stage
         repointed = directory.repoint_merged_claims
         @stats["repointed"] = repointed if repointed.positive?
         # Without their stored bodies (only hashes and status are needed here; Infra, 15 Nov: out of memory).
-        sources.crawl_ok.select(Source.column_names - %w[content_text]).find_each(batch_size: 100) { |source| flag_dropped(source) }
+        # Only the newest edition of a document that was read (#242): an earlier month can't say a plant is gone that a later one lists.
+        read = sources.crawl_ok.select(Source.column_names - %w[content_text])
+        superseded = read.find_each(batch_size: 100).flat_map { |source| read_in_full?(source) ? plugin.earlier_editions(source) : [] }.to_set
+        read.find_each(batch_size: 100) { |source| flag_dropped(source) unless superseded.include?(source.id) }
       end
 
       @stats
@@ -107,7 +110,7 @@ class DataQuality::Stages::Match < DataQuality::Stage
     # plug-in's max_dropped_share) is more likely a broken page than
     # closures, and flags nothing.
     def flag_dropped(source)
-      return unless source.extracted_sha256.present? && source.extracted_sha256 == source.content_sha256 && source.status_reason.blank?
+      return unless read_in_full?(source)
 
       from_source = checked_for_drops(source.candidates)
       latest = from_source.maximum(:crawl_run_id) or return
@@ -128,6 +131,9 @@ class DataQuality::Stages::Match < DataQuality::Stage
       dropped.each { |type, id| flag_one_dropped(source, history, type, id) }
       checked_dropped(source)
     end
+
+    # Its stored snapshot is extracted, and its last fetch had no problem.
+    def read_in_full?(source) = source.extracted_sha256.present? && source.extracted_sha256 == source.content_sha256 && source.status_reason.blank?
 
     # The claims the dropped check reads: never its own flags, and only the kinds the plug-in still proposes.
     def checked_for_drops(claims)
