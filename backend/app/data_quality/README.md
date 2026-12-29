@@ -525,6 +525,11 @@ default); only `usaspending_doe_awards` does. Its link claim gives one total for
 same company, and passes only while it matches all of those pages as the latest crawl read them. One such
 claim per company goes to a person; the others wait, then close themselves and add their pages as evidence.
 
+USAspending's search only goes back five years, so an old award leaves its answer. An award that's on the site
+stays in its recipient's stored rows, as last read, so the total doesn't fall (`kept_awards`). The crawl's stats
+count these as `kept`, and as `kept_still_running` when the award isn't over yet: that means the search is probably
+missing something, as when USAspending added the award type codes F001 and F002 in late 2026.
+
 "Similar" means the same leading distinctive word, ignoring unit numbers and
 generic words ("Vogtle 3" vs "Plant Vogtle Units 3 & 4", "Southern Nuclear
 Operating Co." vs "Southern Company"). Facilities with different NRC dockets

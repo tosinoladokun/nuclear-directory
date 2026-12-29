@@ -25,6 +25,10 @@ require "csv"
 # ENERGY, INC." and "BWXT NOG TECHNOLOGIES, INC."), each with its own page.
 # The link's description sums up all of them (#390, company_pages).
 #
+# An award on the site stays in its recipient's rows, as last read, when the
+# answer no longer lists it: the search only goes back five years, and an
+# award that is no longer listed was still made (kept_awards).
+#
 # Extract reads those rows; no model is asked. Match, verify and a human's
 # approval are shared, as for every source.
 class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
@@ -35,7 +39,9 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   MIN_AMOUNT = 1_000_000
   PAGE_SIZE = 100
   MAX_PAGES = 10 # per search: 1,000 awards, far more than these searches hold
-  ASSISTANCE = %w[02 03 04 05].freeze # grants and cooperative agreements
+  # Grants and cooperative agreements. USAspending moves an award from 02-05 to F001 (grant) or F002 (cooperative
+  # agreement) when it's next updated, so both sets are asked for: with the old ones alone, updated awards vanished.
+  ASSISTANCE = %w[02 03 04 05 F001 F002].freeze
   CONTRACTS = %w[A B C D].freeze
   SEARCHES = {
     "nuclear_energy_rd" => { award_type_codes: ASSISTANCE, program_numbers: [ "81.121" ] },
@@ -561,14 +567,20 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     def store_by_recipient(rows, at:)
       usable, unusable = rows.partition { |row| row["recipient_id"].match?(RECIPIENT_ID) }
       stats = { "recipients" => 0, "changed" => 0, "no_recipient_id" => unusable.size }
+      listed = rows.to_set { |row| row["generated_award_id"] }
       usable.group_by { |row| row["recipient_id"] }.each do |recipient_id, awards|
-        awards = awards.sort_by { |row| [ row["start_date"].to_s, row["award_id"].to_s ] }
-        text = CSV.generate { |csv| csv << COLUMNS; awards.each { |row| csv << row.values_at(*COLUMNS) } }
-        sha = Digest::SHA256.hexdigest(text)
         source = Source.find_or_create_by!(url: "https://www.usaspending.gov/recipient/#{recipient_id}/latest") do |new_source|
           new_source.source_kind = source_kind
           new_source.title = "USAspending.gov: Department of Energy awards to #{awards.first['recipient_name']}"
         end
+        kept = kept_awards(source, listed)
+        stats["kept"] = stats.fetch("kept", 0) + kept.size if kept.any?
+        # Not over yet, so the five-year window alone doesn't explain it: the search may be missing something.
+        running = kept.count { |row| row["end_date"].to_s >= Date.current.iso8601 }
+        stats["kept_still_running"] = stats.fetch("kept_still_running", 0) + running if running.positive?
+        awards = (awards + kept).sort_by { |row| [ row["start_date"].to_s, row["award_id"].to_s ] }
+        text = CSV.generate { |csv| csv << COLUMNS; awards.each { |row| csv << row.values_at(*COLUMNS) } }
+        sha = Digest::SHA256.hexdigest(text)
         changed = source.content_sha256 != sha
         source.update!({ fetched_at: at, crawl_status: "ok", status_reason: nil, http_status: 200 }
           .merge(changed ? { content_text: text, content_sha256: sha } : {}))
@@ -576,6 +588,20 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
         stats["changed"] += 1 if changed
       end
       stats
+    end
+
+    # This recipient's awards that are on the site but nowhere in the search's
+    # answer (one listed under another recipient has moved there), as last
+    # read: from the stored rows, else from the award's own claim. Once a
+    # person takes an award off the site, it's no longer kept.
+    def kept_awards(source, listed)
+      stored = award_rows(source).map(&:to_h).index_by { |row| row["generated_award_id"] }
+      claims = source.candidates.where(kind: "deal_term").where.not(subject_id: nil).where.not(status: "rejected").order(:id)
+      claims.index_by { |claim| claim.payload["external_id"] }.filter_map do |id, claim|
+        next if id.blank? || listed.include?(id) || !@directory.published?(type: claim.subject_type, id: claim.subject_id)
+
+        stored[id] || COLUMNS.zip(CSV.parse_line(claim.quote)).to_h.then { |row| row if row["generated_award_id"] == id }
+      end
     end
 
     # "3 awards from the U.S. Department of Energy totaling $2.62 billion

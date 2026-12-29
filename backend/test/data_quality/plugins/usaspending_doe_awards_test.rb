@@ -405,6 +405,67 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_equal terms.count, terms.distinct.count(:external_id)
   end
 
+  # American Centrifuge's two contracts, published on the site.
+  def publish_centrus!
+    [ "U.S. Department of Energy", "American Centrifuge Operating" ].each do |name|
+      Organization.create!(name:, verification_status: "verified", verified_by: "human:tosin").aliases.create!(alias: name)
+    end
+    crawl!
+    DataQuality::Pipeline.run("usaspending_doe_awards", plugin:, only: %w[extract match])
+    source = recipient(CENTRUS.first["recipient_id"])
+    link = Relationship.find(source.candidates.find_by!(kind: "relationship").subject_id)
+    [ link.from_organization, link.to_organization, link, *link.deal_terms ].each { |record| record.verify!(by: "human:tosin") unless record.verified? }
+    source
+  end
+
+  def next_day_answer(centrus)
+    @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => centrus, "page_metadata" => { "hasNext" => false } }
+    travel 1.day
+    crawl!
+  end
+
+  def award_ids(source) = CSV.parse(source.reload.content_text, headers: true).map { |row| row["award_id"] }
+
+  test "asks for grants and cooperative agreements under both the old and the new award type codes" do
+    crawl!
+    codes = @requests.find { |body| body["filters"]["program_numbers"] == [ "81.121" ] }["filters"]["award_type_codes"]
+    assert_equal %w[02 03 04 05 F001 F002], codes
+  end
+
+  test "an award on the site that leaves the search's answer still counts, so the total doesn't fall" do
+    source = publish_centrus!
+    before = source.content_text
+
+    stats = next_day_answer([ CENTRUS.first ])
+    assert_equal [ 1, nil ], stats.values_at("kept", "kept_still_running"), "it ended in 2023"
+    assert_equal before, source.reload.content_text
+
+    # A page that already lost the award gets it back from the award's own claim.
+    lines = before.lines
+    source.update!(content_text: lines.values_at(0, 2).join, content_sha256: "x")
+    next_day_answer([ CENTRUS.first ])
+    assert_equal before, source.reload.content_text
+  end
+
+  test "an award that isn't over but left the answer is kept and counted, as the search may be missing it" do
+    running = CENTRUS.first.merge("End Date" => 2.years.from_now.to_date.iso8601)
+    @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => [ running, CENTRUS.last ], "page_metadata" => { "hasNext" => false } }
+    source = publish_centrus!
+    assert_equal [ 1, 1 ], next_day_answer([ CENTRUS.last ]).values_at("kept", "kept_still_running")
+    assert_includes award_ids(source), running["Award ID"]
+  end
+
+  test "an award listed under another recipient has moved there, and one a person took off isn't kept" do
+    source = publish_centrus!
+    moved = CENTRUS.last.merge("Recipient Name" => "CENTRUS ENERGY CORP", "recipient_id" => "00000000-0000-0000-0000-000000000009-C")
+    assert_nil next_day_answer([ CENTRUS.first, moved ])["kept"]
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+
+    DealTerm.find_by!(external_id: CENTRUS.last["generated_internal_id"]).reject!(by: "human:tosin")
+    assert_nil next_day_answer([ CENTRUS.first ])["kept"]
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
   test "a repeat crawl leaves each open award its own values" do
     crawl!
     source = recipient("d527144c-7fea-82ff-aff0-e95e5fd6e488-C")
