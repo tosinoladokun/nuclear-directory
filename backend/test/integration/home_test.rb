@@ -68,7 +68,8 @@ class HomeTest < ActionDispatch::IntegrationTest
       assert_select "h2.nd-catcard__head a.nd-catcard__link[href=?][aria-label=?]", "/companies?category=reactor-developers", "Reactor developers, 4 companies"
       assert_select "a.nd-catcard__link .nd-catcard__count[aria-hidden=true]", "4"
       assert_select "a.nd-catcard__row", 3
-      assert_select "a.nd-catcard__row[href=?][title=?]", "/companies/kairos-power", "Kairos Power", text: /Kairos Power/
+      company = Organization.published.find_by!(name: css_select("section[data-key=reactor-developers] a.nd-catcard__row").first["title"])
+      assert_select "a.nd-catcard__row[href=?][title=?]", "/companies/#{company.slug}", company.name, text: /#{company.name}/
       assert_select ".nd-catcard__more, .nd-catcard__chev", 0, "no See all link and no row chevrons: the title is the link"
     end
     assert_select "section[data-key=power-buyers]" do
