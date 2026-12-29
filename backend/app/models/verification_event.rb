@@ -11,4 +11,14 @@ class VerificationEvent < ApplicationRecord
   before_update { raise ActiveRecord::ReadOnlyRecord, "verification events can't be changed" }
   # Kept even when its fact is deleted, so the history outlives the fact.
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "verification events can't be deleted" }
+
+  # Postgres refuses to change or delete events too (AppendOnlyEvents). This lets the block past that, for a one-off
+  # that must correct history and says who ran it; nothing in the app's normal work calls it.
+  def self.correct_history
+    transaction(requires_new: true) do
+      set = ->(value) { connection.execute("SELECT set_config('#{AppendOnlyEvents::SETTING}', '#{value}', true)") }
+      set.("on")
+      yield.tap { set.("off") }
+    end
+  end
 end

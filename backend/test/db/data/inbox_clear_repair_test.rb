@@ -49,7 +49,7 @@ class InboxClearRepairTest < ActiveSupport::TestCase
     @moltex = Organization.create!(id: InboxClearRepair::MOLTEX[:id], name: "Moltex Energy", legal_name: "Moltex Energy Limited", hq_city: "Wilmington",
       hq_state: "DE", verification_status: "verified", verified_by: BY, verified_at: Time.utc(2026, 11, 20, 19, 35))
     # Every decision above was made before the read; the step runs after the cutoff, as it does at deploy.
-    VerificationEvent.update_all(created_at: READ)
+    VerificationEvent.correct_history { VerificationEvent.update_all(created_at: READ) }
     travel_to Time.utc(2026, 11, 21, 12)
   end
 

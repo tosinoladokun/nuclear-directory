@@ -204,7 +204,7 @@ module SocialRehearsal
         quote = text.split(/(?<=[.!?])\s+/).find { |sentence| sentence.include?(first.(from.name)) && sentence.include?(first.(to.name)) } or return
         link = Relationship.create!(from_organization: from, to_organization: to, relationship_type: VERBS.fetch(verb), description: summary,
           verification_status: "verified", verified_by: BY, verified_at: at)
-        VerificationEvent.where(subject: link).update_all(created_at: at)
+        VerificationEvent.correct_history { VerificationEvent.where(subject: link).update_all(created_at: at) }
         page_source = Source.find_or_create_by!(url: source) { |row| row.source_kind = "web_page"; row.crawl_status = "ok" }
         Evidence.create!(subject: link, source: page_source, quote:, found_by: "human")
       end

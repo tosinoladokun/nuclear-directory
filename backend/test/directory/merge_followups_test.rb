@@ -98,7 +98,7 @@ class Directory::MergePreviewLocksTest < ActiveSupport::TestCase
     ids = [ from&.id, into&.id ].compact
     Candidate.where(id: claim&.id).delete_all
     OrganizationAlias.where(organization_id: ids).delete_all
-    VerificationEvent.where(subject_type: "Organization", subject_id: ids).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject_type: "Organization", subject_id: ids).delete_all }
     Organization.where(id: ids).delete_all
   end
 end
