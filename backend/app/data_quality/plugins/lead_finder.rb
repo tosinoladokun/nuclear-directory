@@ -271,7 +271,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       end
 
       # A page left unread for today's limit may have it: tomorrow, not one of its tries.
-      return outcome(:retry, name:, reason: PAGES_CAPPED, found:) if @pages_capped && !nuclear_sentence?(page, name) && !we_sentence(page)
+      return outcome(:retry, name:, reason: PAGES_CAPPED, found:) if @pages_capped && !nuclear_sentence?(page, name) && !we_sentence(page, name)
 
       return propose(name, website, page, found)
     end
@@ -296,7 +296,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     # for a university, national lab or power buyer the sentence need only name it (Tosin, 20 Nov).
     target = (@directory.organization(id: source.enrich_organization_id) if source.enrich_organization_id)
     sentences = self_naming_sentences(source, name)
-    quote = (proof_first(sentences).find { |sentence| nuclear_work?(sentence, brand(name)) } || we_sentence(source) || (sentences.first if target && (institution?(source.url.delete_suffix(LEAD_MARK)) || power_buyer?(target.id, target.name)))) or return []
+    proof = sentences.select { |sentence| nuclear_work?(sentence, brand(name)) } + [ we_sentence(source, name) ].compact
+    quote = (proof_first(proof).first || (sentences.first if target && (institution?(source.url.delete_suffix(LEAD_MARK)) || power_buyer?(target.id, target.name)))) or return []
     claimed = target ? target.name : page_name(quote.strip, name, site_names(source))
     [ { kind: "organization", quote: quote.strip, payload: { "name" => claimed, "website" => "https://#{URI(source.url).host}" } } ]
   end
@@ -386,11 +387,13 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     QUOTED = /["\u201C\u201D]/
     MEDICAL = /\bnuclear[ -](?:medicine|imaging|cardiology|pharmac\w+)/i
     CUSTOMER_WORDS = "ancestor-or-self::blockquote or ancestor-or-self::*[contains(@class, 'testimonial') or contains(@class, 'quote')]".freeze
-    def we_sentence(page)
+    def we_sentence(page, name)
+      # "Our team at Acme Nuclear sells solar panels": its name alone is no nuclear work.
+      own_names = Regexp.union([ name.to_s.squish, brand(name), *short_names(page, name) ].compact_blank.sort_by { |each_name| -each_name.length }.map { |each_name| /#{Regexp.escape(each_name)}/i })
       Nokogiri::HTML(page.content_text).xpath("//p[not(#{CUSTOMER_WORDS})] | //li[not(#{CUSTOMER_WORDS})]")
         .flat_map { |node| node.xpath(".//text()").map(&:text).join(" ").squish.split(SENTENCE_END) }
         .select { |sentence| sentence.length.between?(20, 400) && sentence.match?(WE) && !sentence.match?(QUOTED) && !sentence.match?(NO_WORK) }
-        .select { |sentence| certified?(sentence) || sentence.gsub(MEDICAL, " ").gsub(OTHER_NUCLEAR, " ").match?(WE_NUCLEAR) }
+        .select { |sentence| certified?(sentence) || sentence.gsub(own_names, " ").gsub(MEDICAL, " ").gsub(OTHER_NUCLEAR, " ").match?(WE_NUCLEAR) }
         .then { |sentences| proof_first(sentences).first }
     end
 
@@ -430,7 +433,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         page = snapshot(url) or next
         return page if nuclear_sentence?(page, name)
 
-        ours ||= page if we_sentence(page)
+        ours ||= page if we_sentence(page, name)
       end
       ours
     end
@@ -685,7 +688,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     # Words that say nuclear and aren't nuclear industry work: a road builder's gauge, a chemist's scanner.
     OTHER_NUCLEAR = /\bnon-?\s?nuclear\b|\bnuclear[ -](?:famil\w+|magnetic resonance|(?:moisture[ \/-]*)?densit\w+|gauges?)/i
     # "Not only", "not merely" and "formerly known as" deny nothing.
-    DENIAL = /\bnot\b(?! (?:only|merely|just|simply|limited))|\bcannot\b|n['\u2019]t\b|\b(?:never|no longer|neither|no nuclear|ceased|discontinued)\b|\bsold (?:our|its|their)\b|\bformerly (?!known|called|named|\w+ (?:as|by|at|in)\b)(?:\w+ed|made|built|sold|ran|did)\b/i
+    DENIAL = /\bnot\b(?! (?:only|merely|just|simply|limited))|\bcannot\b|n['\u2019]t\b|\b(?:never|no longer|neither|(?:have|has|had) no|no nuclear|no involvement|ceased|discontinued)\b|\bsold (?:our|its|their)\b|\bformerly (?!known|called|named|\w+ (?:as|by|at|in)\b)(?:\w+ed|made|built|sold|ran|did)\b/i
     HIRING = /\b(?:hiring|recruiting|job openings?|apply now)\b|\b(?:looking for|seeking) [^.;]*\b(?:engineer|operator|technician|welder|manager|inspector)s?\b/i
     NO_WORK = Regexp.union(DENIAL, HIRING)
 

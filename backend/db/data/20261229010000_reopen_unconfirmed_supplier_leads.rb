@@ -14,6 +14,8 @@ class ReopenUnconfirmedSupplierLeads < DeployData::Migration
   LABEL = "Reopened: the check now reads inner pages".freeze
   PER_NIGHT = 20 # of the 30 leads a night, so new ones still get a place
   TRIES_USED = LeadFinding::TRIES - 2
+  # How the finder's own closing ends; a person's reason doesn't, whatever it starts with.
+  GAVE_UP = /\A#{LeadFinding::UNCONFIRMED}.*\(tried \d+ times over a month\)\z/m
   LEAD_IDS = [ 96, 103, 111, 117, 118, 120, 122, 129, 130, 131, 132, 134, 136, 137, 138, 139, 141, 142, 143, 144, 146, 147, 149, 150, 151,
     152, 153, 154, 155, 157, 158, 160, 161, 163, 165, 168, 172, 173, 175, 178, 180, 181, 182, 183, 184, 186, 187, 188, 190, 192, 193, 194,
     195, 196, 197, 198, 203, 204, 205, 206, 208, 209, 210, 211, 215, 233 ].freeze
@@ -26,9 +28,9 @@ class ReopenUnconfirmedSupplierLeads < DeployData::Migration
 
   private
     def reopen?(lead)
-      return true if lead.kind == "company" && lead.status_ignored? && lead.reason.to_s.start_with?(LeadFinding::UNCONFIRMED) && lead.sources.none? { |source| source["key"] == KEY }
+      return true if lead.kind == "company" && lead.status_ignored? && lead.reason.to_s.match?(GAVE_UP) && !lead.decided_by.to_s.start_with?("human:") && lead.sources.none? { |source| source["key"] == KEY }
 
-      say "Lead #{lead.id} (#{lead.name}) is #{lead.status} now; left as it is"
+      say "Lead #{lead.id} (#{lead.name}) is #{lead.status} now, decided by #{lead.decided_by || 'no one'}; left as it is"
       false
     end
 

@@ -898,7 +898,7 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
 
   test "a denial, a plan, a job advert or another kind of nuclear is no proof (Data Quality, 28 Dec 2026)" do
     [ "We don't serve the nuclear industry.", "We don\u2019t serve the nuclear industry.", "We cannot supply nuclear parts.", "We formerly supplied nuclear plants.",
-      "We sold our nuclear business in 2019.", "Acme Valve Works does not serve nuclear plants.", "Acme Valve Works no longer holds an N-stamp.",
+      "We sold our nuclear business in 2019.", "We have no involvement in nuclear power.", "Acme Valve Works does not serve nuclear plants.", "Acme Valve Works no longer holds an N-stamp.",
       "We are working toward NQA-1 certification.", "We plan to become NQA-1 certified.", "Acme Valve Works is pursuing an ASME Section III certificate.",
       "Our NQA-1 certification is in progress.", "We rent nuclear density gauges to road crews.", "We service nuclear imaging equipment.", "We deliver to nuclear pharmacy customers.",
       "We make probes for nuclear magnetic resonance.", "Acme Valve Works serves non-nuclear customers only.", "We are hiring a nuclear engineer in Akron."
@@ -915,5 +915,12 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
 
   test "words that only look like a denial still count" do
     [ "We not only make valves, we serve the nuclear industry.", "Acme Valve Works, formerly known as Acme Iron, makes nuclear valves." ].each { |sentence| assert_equal sentence, quoted(sentence) }
+  end
+
+  test "a 'we' sentence that says nuclear only in the company's name is no proof; a 'we' certificate comes before a general named sentence" do
+    page = Source.new(url: "https://acmenuclear.example#{Plugin::LEAD_MARK}", title: "Acme Nuclear", content_text: "<html><body><p>Our team at Acme Nuclear sells solar panels to homeowners.</p></body></html>")
+    assert_empty finder.extract(page, nil)
+
+    assert_equal "We hold an NQA-1 certificate.", quoted("Acme Valve Works serves nuclear plants.", "We hold an NQA-1 certificate.")
   end
 end
