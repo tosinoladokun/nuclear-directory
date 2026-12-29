@@ -337,7 +337,12 @@ module AdminHelper
   # its group: its notes may predate the value being decided.
   def check_value(item)
     if (difference = item.differences.first)
-      _, (stored, incoming) = difference
+      name, (stored, incoming) = difference
+      if DataQuality::Differences::COORDINATES.include?(name)
+        return item.differences.values_at(*DataQuality::Differences::COORDINATES).compact.transpose.map { |place| place.join(", ") }.join(" → ")
+      end
+      return "#{[ stored, incoming ].map { |mw| number_with_delimiter(mw) }.join(" → ")} MW" if name == "capacity_mw"
+
       return "#{stored.presence || "Not set"} → #{incoming.presence || "Not set"}"
     end
 
