@@ -46,7 +46,7 @@
               </div>
               <% if (doubt = card.doubt(choice.claim)) %><p class="type-small m-0 text-critical"><%= doubt %></p><% end %>
             </dd>
-            <dd><%= render "admin/inbox/card_evidence", card:, claim: choice.claim, value: shown, more: choice.claims.size - 1 %></dd>
+            <dd><%= render "admin/inbox/card_evidence", card:, field: row.field, claims: choice.claims, value: shown %></dd>
           <% end %>
         <% elsif boxed %>
           <% row.choices.each_with_index do |choice, n| %>
@@ -58,7 +58,7 @@
               </label>
               <% if choice.claim && (doubt = card.doubt(choice.claim)) %><p class="type-small m-0 text-critical"><%= doubt %></p><% end %>
             </dd>
-            <dd><% if choice.claim %><%= render "admin/inbox/card_evidence", card:, claim: choice.claim, value: choice.value, more: choice.claims.size - 1 %><% end %></dd>
+            <dd><% if choice.claim %><%= render "admin/inbox/card_evidence", card:, field: row.field, claims: choice.claims, value: choice.value %><% end %></dd>
           <% end %>
           <dt></dt>
           <dd>
@@ -87,7 +87,7 @@
               <button type="button" class="nd-btn nd-btn--sm" data-action="company-card#save">Save</button>
             </div>
           </dd>
-          <dd><% if choice&.claim %><%= render "admin/inbox/card_evidence", card:, claim: choice.claim, value: choice.value, more: choice.claims.size - 1 %><% end %></dd>
+          <dd><% if choice&.claim %><%= render "admin/inbox/card_evidence", card:, field: row.field, claims: choice.claims, value: choice.value %><% end %></dd>
         <% end %>
         <% if ruled && index < card.rows.size - 1 && !rules[index + 1] %><dd class="nd-facts__gap" aria-hidden="true"></dd><% end %>
       <% end %>

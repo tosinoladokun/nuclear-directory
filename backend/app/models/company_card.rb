@@ -91,7 +91,7 @@ class CompanyCard
   def fingerprint
     # Held claims too (No closes them), and the checker's and Data Quality's words, which change what is picked.
     # Which are ready to write: a page read again can hold back a field that was shown.
-    Digest::SHA256.hexdigest([ claims.map(&:id), @all.map { |c| [ c.id, c.status, c.payload, c.quote, c.dq_recommendation, c.dq_reason, c.ai_recommendation, c.ai_reason ] },
+    Digest::SHA256.hexdigest([ claims.map(&:id), @all.map { |c| [ c.id, c.status, c.payload, c.quote, c.dq_recommendation, c.dq_reason, c.ai_recommendation, c.ai_reason, overruled?(c) ] },
       TEXT_FIELDS.flat_map { |field| keys(field).map { |key| company[key] } } ].to_json)
   end
 
@@ -103,9 +103,12 @@ class CompanyCard
     "The checker found a different value: #{claim.ai_reason}" if DataQuality::Review.contradicted?(claim) && !overruled?(claim)
   end
 
-  # Both sides of a checker's different value that Data Quality overruled, or nil.
-  def overruled(claim)
-    [ "The checker found a different value: #{claim.ai_reason}", "Data Quality checked it and says yes: #{claim.dq_reason}" ] if overruled?(claim)
+  # Both sides of each checker's different value among these claims that Data Quality overruled. Asked of every claim
+  # behind a value, not only the one quoted: a Create writes them all (Copilot).
+  def overruled(claims)
+    claims.select { |claim| overruled?(claim) }.flat_map do |claim|
+      [ "The checker found a different value: #{claim.ai_reason}", "Data Quality checked it and says yes: #{claim.dq_reason}" ]
+    end.uniq
   end
 
   # picks: { field => choice key or NONE }; edits: { field => typed text }; dropped: ["role:<key>", …].
@@ -134,8 +137,12 @@ class CompanyCard
   def every_open_id = @all.map(&:id)
 
   private
+    # Whether the claim has a row besides the name's, where its reasons are said. One that only names the company has
+    # none, so Data Quality's yes doesn't settle the checker's no on it unseen.
+    def beside_a_value?(claim) = !claim.kind_organization? || TEXT_FIELDS.without("name").any? { |field| stated(claim.payload, field) }
+
     def overruled?(claim)
-      DataQuality::Review.contradicted?(claim) && claim.dq_recommendation == "approve" && claim.dq_reason.present? &&
+      DataQuality::Review.contradicted?(claim) && beside_a_value?(claim) && claim.dq_recommendation == "approve" && claim.dq_reason.present? &&
         DataQuality::Recommendations.current?(claim) && claim.dq_at.present? && claim.ai_checked_at.present? && claim.dq_at > claim.ai_checked_at
     end
 

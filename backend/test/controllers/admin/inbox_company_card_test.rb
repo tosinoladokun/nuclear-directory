@@ -172,6 +172,34 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_match "Data Quality says no", card.doubt(@role.reload)
   end
 
+  test "a checker's answer newer than the page, in the same words, makes the card stale" do
+    checker_disagrees(@role)
+    say_yes(@role)
+    shown = card.fingerprint
+    @role.update_columns(ai_checked_at: 1.minute.ago)
+    post admin_inbox_decide_company_path(@company.id, "yes"), params: { shown: }
+    assert flash[:alert].present?
+    assert @company.reload.pending?
+    assert_equal "matched", @role.reload.status
+  end
+
+  test "both reasons show for an overruled claim behind another page's quote; one that only names the company stays out" do
+    second = claim("https://spacenukes.test/contact", "company_pages", { "website" => "https://spacenukes.test" })
+    named = claim("https://names.test/page", "news", { "name" => "Space Nukes Group" })
+    { second => "Its contact page", named => "Its trading name" }.each do |each_claim, reason|
+      checker_disagrees(each_claim)
+      say_yes(each_claim, reason)
+    end
+    assert_equal @site, card.rows.find { |r| r.field == "website" }.choices.first.claim, "the other page is quoted"
+    get admin_inbox_path
+    assert_select "li.nd-co p", text: "Data Quality checked it and says yes: Its contact page", count: 1
+    assert card.doubt(named.reload), "it has no row to say why on"
+    create
+    assert_nil flash[:alert]
+    assert_equal %w[merged rejected], [ second.reload.status, named.reload.status ]
+    assert_not_includes @company.reload.aliases.pluck(:alias), "Space Nukes Group"
+  end
+
   test "a text value Data Quality said yes to is picked over the checker's no, with both said" do
     checker_disagrees(@site)
     say_yes(@site, "Its own site")
