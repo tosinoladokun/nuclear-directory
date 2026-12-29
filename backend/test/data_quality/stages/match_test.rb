@@ -26,6 +26,18 @@ class DataQuality::Stages::MatchTest < ActiveSupport::TestCase
     Facility.create!(name: "Plant Vogtle Units 3 & 4")
   end
 
+  test "a claim under a merged-away site's old name is attached to the site kept, not sent to review (#239)" do
+    kept = Facility.create!(name: "Salem Generating Station")
+    gone = Facility.create!(name: "Salem Nuclear")
+    assert Directory::FactWriter.merge_facility(from_id: gone.id, into_id: kept.id, by: "human:tosin").ok?
+    c = candidate("facility", { "name" => "Salem Nuclear", "facility_type" => "power_reactor" })
+
+    match!
+
+    assert c.reload.status_matched?, c.notes
+    assert_equal [ "Facility", kept.id ], [ c.subject_type, c.subject_id ]
+  end
+
   test "a facility matched by NRC docket is attached; its quote is added only on approval" do
     site = Facility.create!(name: "Braidwood Station", nrc_docket: "05000456")
     c = candidate("facility", facility_payload("Braidwood 1", "05000456"), quote: "Braidwood 1 05000456")

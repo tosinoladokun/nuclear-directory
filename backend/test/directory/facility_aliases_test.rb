@@ -23,6 +23,19 @@ class Directory::FacilityAliasesTest < ActiveSupport::TestCase
     assert_equal other.id, Directory::Lookup.facility(name: "TMI-1").id
   end
 
+  test "a rejected or taken-off plant is still found by its name, but a live one of that name wins (#239)" do
+    rejected = Facility.create!(name: "Bellefonte", verification_status: "rejected", verified_by: "human:tosin")
+    rejected.aliases.create!(alias: "BLN")
+    gone = Facility.create!(name: "Zion")
+    gone.unpublish!(by: "human:tosin", reason: "Not a plant we list")
+
+    assert_equal [ rejected.id ] * 2, [ "Bellefonte", "BLN" ].map { |name| Directory::Lookup.facility(name:).id }
+    assert_equal gone.id, Directory::Lookup.facility(name: "Zion").id, "taken off, not merged"
+
+    live = Facility.create!(name: "Bellefonte")
+    assert_equal live.id, Directory::Lookup.facility(name: "Bellefonte").id
+  end
+
   test "writing under an alias updates that plant instead of creating another" do
     result = write(:facility, { name: "Three Mile Island Unit 1", state: "PA" })
 
