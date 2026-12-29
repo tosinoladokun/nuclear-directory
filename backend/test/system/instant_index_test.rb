@@ -18,7 +18,9 @@ class InstantIndexTest < ApplicationSystemTestCase
       { k: "p", s: "davis-besse", n: "Davis-Besse Nuclear Power Station", x: [ "05000346", "EIA 6149" ], m: "Power plant · Oak Harbor, OH", i: "site-plant", c: 1 },
       { k: "p", s: "browns-ferry-nuclear-plant", n: "Browns Ferry Nuclear Plant", a: [ "Wheeler Unit 1", "Browns Ferry 1", "Browns Ferry 2", "BF-2", "Browns Ferry 10" ], x: [ "05000259", "05000260" ],
         o: 1, u: [ [ "browns-ferry-1", "Browns Ferry 1", "Wheeler Unit 1", "05000259" ], [ "browns-ferry-2", "Browns Ferry 2", "BF-2", "05000260" ], [ "browns-ferry-10", "Browns Ferry 10" ] ],
-        m: "Power reactor · Athens, AL", i: "site-plant", c: 1 }
+        m: "Power reactor · Athens, AL", i: "site-plant", c: 1 },
+      { k: "p", s: "plant-vogtle", n: "Plant Vogtle", a: [ "Plant Vogtle Units 3 & 4", "Vogtle 3", "Vogtle 4" ], o: 1,
+        u: [ [ "vogtle-3", "Vogtle 3" ], [ "vogtle-4", "Vogtle 4" ] ], m: "Power reactor · Waynesboro, GA", i: "site-plant", c: 1 }
     ]
   }.freeze
   def stub_index(delay: 0)
@@ -137,6 +139,13 @@ class InstantIndexTest < ApplicationSystemTestCase
       else
         assert_no_selector ".nd-instant__row[href*='#unit-']"
       end
+    end
+    # The word "unit" says nothing before a number, and a plant name covering several units doesn't hide one of them.
+    { "vogtle unit 3" => "plant-vogtle#unit-vogtle-3", "vogtle 3" => "plant-vogtle#unit-vogtle-3", "vogtle" => "plant-vogtle",
+      "vogtle units 3 & 4" => "plant-vogtle", "browns ferry unit 2" => "browns-ferry-nuclear-plant#unit-browns-ferry-2" }.each do |text, path|
+      field.send_keys([ :control, "a" ], :backspace)
+      field.send_keys(text)
+      assert_selector ".nd-instant__row[href='/plants/#{path}']", wait: 10
     end
     find(".nd-instant__row[href*='#unit-browns-ferry-2']").click
     assert_selector "tr#unit-browns-ferry-2:target", wait: 10
