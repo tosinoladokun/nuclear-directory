@@ -114,7 +114,8 @@ Fetch with `DataQuality::Snapshot.take(source, fetcher: DataQuality::Fetcher.new
 - **Extract skips** sources whose content hash hasn't changed since the last extraction.
 - **Titles:** a fetched HTML page's `<title>` (or `og:title`) becomes `sources.title`. For sources that
   were never fetched (e.g. the hand-checked seed), run the one-off
-  `bin/rails data_quality:backfill_titles`: one polite, conditional fetch per untitled URL (never a second fetch of a source on the same day), keeping only the title.
+  the hourly `CatchUpJob` queues `TitleJob` for the ones cited by hand (at most 20 pages an hour, an hour after a
+  page is added, and again a week later if it gave none), and `bin/rails data_quality:backfill_titles` does all of them at once: one polite, conditional fetch per untitled URL (never a second fetch of a source on the same day), keeping only the title.
   A page without one (a PDF) gets "site, date", and a block leaves the title empty.
 
 Never work around a block. `plugins/nrc_reactor_list.rb` is the reference plug-in.
@@ -518,6 +519,11 @@ A link claim that would change a link which already cites **another page of the 
 goes to review instead of attaching ("… already cites …, another page of this source"), because
 approving it would replace what that page says: two USAspending recipients that are one company each
 describe only their own awards (#390). A page that only restates the link isn't held.
+
+A plug-in can say a claim already includes everything another page says (`Plugin#includes_page?`, off by
+default); only `usaspending_doe_awards` does. Its link claim gives one total for every recipient that is the
+same company, and passes only while it matches all of those pages as the latest crawl read them. One such
+claim per company goes to a person; the others wait, then close themselves and add their pages as evidence.
 
 "Similar" means the same leading distinctive word, ignoring unit numbers and
 generic words ("Vogtle 3" vs "Plant Vogtle Units 3 & 4", "Southern Nuclear

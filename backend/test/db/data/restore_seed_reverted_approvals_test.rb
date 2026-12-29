@@ -12,7 +12,7 @@ class RestoreSeedRevertedApprovalsTest < ActiveSupport::TestCase
 
   # The seed's revert event, as read in production.
   def revert_event(event_id, record, changes)
-    VerificationEvent.find_by(id: event_id)&.delete
+    VerificationEvent.correct_history { VerificationEvent.find_by(id: event_id)&.delete }
     VerificationEvent.create!(id: event_id, subject: record, from_status: "verified", to_status: "verified", by: BY, changed_values: changes)
   end
 
@@ -77,7 +77,7 @@ class RestoreSeedRevertedApprovalsTest < ActiveSupport::TestCase
 
   test "a record decided again since the seed run is left as it is and said; an event that isn't the one read is left" do
     @bridge12.update_columns(hq_city: "Boston")
-    VerificationEvent.find(4259).delete
+    VerificationEvent.correct_history { VerificationEvent.find(4259).delete }
     revert_event(4259, @fuels, { "hq_city" => [ "Golden", "Denver" ] })
 
     output = run_it.output

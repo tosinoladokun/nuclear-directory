@@ -79,7 +79,7 @@ class SocialAgentTest < ActiveSupport::TestCase
     acme = Organization.find_by!(slug: "acme-fission")
     link = Relationship.create!(from_organization: acme, to_organization: westinghouse, relationship_type: "invests_in",
       description: "a 49 percent holding", verification_status: "verified", verified_by: BY, verified_at: MONDAY - 1.day)
-    VerificationEvent.where(subject: link).update_all(created_at: MONDAY - 1.day)
+    VerificationEvent.correct_history { VerificationEvent.where(subject: link).update_all(created_at: MONDAY - 1.day) }
     VerificationEvent.create!(subject: link, to_status: "verified", by: BY, created_at: MONDAY - 1.day) unless VerificationEvent.exists?(subject: link, to_status: "verified")
     acme.update!(domain: "acme.example")
     press = Source.create!(url: "https://tradepress.example/acme", source_kind: "web_page", crawl_status: "ok")
@@ -110,7 +110,7 @@ class SocialAgentTest < ActiveSupport::TestCase
       to = Organization.create!(name: "Lab #{i}", slug: "lab-#{i}-test", verification_status: "verified", verified_by: BY)
       award = Relationship.create!(from_organization: funder, to_organization: to, relationship_type: "funds", verification_status: "verified",
         verified_by: BY, verified_at: MONDAY - 1.hour)
-      VerificationEvent.where(subject: award).update_all(created_at: MONDAY - 1.hour)
+      VerificationEvent.correct_history { VerificationEvent.where(subject: award).update_all(created_at: MONDAY - 1.hour) }
       VerificationEvent.create!(subject: award, to_status: "verified", by: BY, created_at: MONDAY - 1.hour) unless VerificationEvent.exists?(subject: award, to_status: "verified")
       Evidence.create!(subject: award, source: page, quote: "ARPA-E funds Lab #{i}.", found_by: "human")
     end
@@ -121,10 +121,10 @@ class SocialAgentTest < ActiveSupport::TestCase
     @news.update_columns(verified_at: MONDAY - 20.days)
     company = Organization.create!(name: "Beta Reactors", slug: "beta-reactors", domain: "beta.example", description: "Beta Reactors designs small reactors.",
       verification_status: "verified", verified_by: BY, verified_at: MONDAY - 1.day)
-    VerificationEvent.where(subject: company).update_all(created_at: MONDAY - 1.day)
+    VerificationEvent.correct_history { VerificationEvent.where(subject: company).update_all(created_at: MONDAY - 1.day) }
     page = Source.create!(url: "https://beta.example/about", source_kind: "web_page", crawl_status: "ok")
     Evidence.create!(subject: company, source: page, quote: "Beta Reactors designs small reactors.", found_by: "crawler", fields: %w[description])
-    VerificationEvent.where(subject: @company).update_all(created_at: MONDAY - 1.day)
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).update_all(created_at: MONDAY - 1.day) }
     VerificationEvent.create!(subject: @company, to_status: "verified", by: BY, created_at: MONDAY - 1.year)
     post = run_x("Beta Reactors said it designs small reactors.")
     assert_equal [ "drafted", company ], [ post.status, post.subject ], "Acme, re-verified this week but first approved a year ago, isn't new"

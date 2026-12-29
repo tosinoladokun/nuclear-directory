@@ -11,8 +11,13 @@ WebMock.disable_net_connect!(allow_localhost: true)
 # (example.com's). SSRF tests pass their own resolver.
 DataQuality::Fetcher.resolver = ->(_host) { [ "93.184.215.14" ] }
 
+# schema.rb keeps no triggers. Tests run with this one on, so code that edits an approval event fails here first.
+AppendOnlyEvents.install!
+
 module ActiveSupport
   class TestCase
+    parallelize_setup { AppendOnlyEvents.install! }
+
     # The claim's description checked as saying the company's nuclear work, as Verify leaves it (Tosin, 27 Dec).
     def says_nuclear_work(claim)
       claim.update_columns(nuclear_work: DataQuality::NuclearWork.result(claim, words: true, says: true)) if DataQuality::NuclearWork.applies?(claim)

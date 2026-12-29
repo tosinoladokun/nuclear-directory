@@ -16,7 +16,9 @@ class InstantIndexTest < ApplicationSystemTestCase
       { k: "c", s: "centrus-energy", n: "Centrus Energy", sn: "Centrus", a: [ "LEU supplier" ], d: "Enrichment company.", m: "Enrichment · Bethesda, MD", i: "bucket-fuel", b: "nd-bucket--fuel", c: 3 },
       { k: "c", s: "nuscale-power", n: "NuScale Power", sn: "NuScale", x: [ "SMR" ], d: "Small modular reactor designer.", m: "Reactor developer · Portland, OR", i: "bucket-reactor-developers", b: "nd-bucket--reactor-developers", c: 2 },
       { k: "p", s: "davis-besse", n: "Davis-Besse Nuclear Power Station", x: [ "05000346", "EIA 6149" ], m: "Power plant · Oak Harbor, OH", i: "site-plant", c: 1 },
-      { k: "p", s: "browns-ferry-nuclear-plant", n: "Browns Ferry Nuclear Plant", m: "Power reactor · Athens, AL", i: "site-plant", c: 1 }
+      { k: "p", s: "browns-ferry-nuclear-plant", n: "Browns Ferry Nuclear Plant", a: [ "Wheeler Unit 1", "Browns Ferry 1", "Browns Ferry 2", "BF-2", "Browns Ferry 10" ], x: [ "05000259", "05000260" ],
+        o: 1, u: [ [ "browns-ferry-1", "Browns Ferry 1", "Wheeler Unit 1", "05000259" ], [ "browns-ferry-2", "Browns Ferry 2", "BF-2", "05000260" ], [ "browns-ferry-10", "Browns Ferry 10" ] ],
+        m: "Power reactor · Athens, AL", i: "site-plant", c: 1 }
     ]
   }.freeze
   def stub_index(delay: 0)
@@ -117,6 +119,29 @@ class InstantIndexTest < ApplicationSystemTestCase
     assert_selector ".nd-instant__row .nd-catsq.nd-bucket--fuel", text: "", wait: 5
     find(".nd-instant__row", text: "Small modular reactors").click
     assert_current_path(/\/companies\?tag=smr/)
+  end
+
+  test "a search for one unit opens the plant's page at that unit, its row shaded; one for the plant opens the top (#136)" do
+    site = cite!(plant("Browns Ferry Nuclear Plant", slug: "browns-ferry-nuclear-plant", facility_type: "power_reactor", status: "operating"))
+    cite!(plant("Browns Ferry 1", slug: "browns-ferry-1", parent: site, status: "operating"))
+    cite!(plant("Browns Ferry 2", slug: "browns-ferry-2", parent: site, status: "operating"))
+    visit root_path
+    stub_index
+    field = find("input[type=search]")
+    { "browns ferry" => "", "browns ferry 1" => "#unit-browns-ferry-1", "browns ferry 10" => "#unit-browns-ferry-10", "50-260" => "#unit-browns-ferry-2",
+      "browns ferry unit" => nil, "wheeler unit 1" => "", "bf-2" => "#unit-browns-ferry-2" }.each do |text, anchor|
+      field.send_keys([ :control, "a" ], :backspace)
+      field.send_keys(text)
+      if anchor
+        assert_selector ".nd-instant__row[href='/plants/browns-ferry-nuclear-plant#{anchor}']", wait: 10
+      else
+        assert_no_selector ".nd-instant__row[href*='#unit-']"
+      end
+    end
+    find(".nd-instant__row[href*='#unit-browns-ferry-2']").click
+    assert_selector "tr#unit-browns-ferry-2:target", wait: 10
+    shade = page.evaluate_script("['browns-ferry-1', 'browns-ferry-2'].map((unit) => getComputedStyle(document.querySelector(`#unit-${unit} th`)).backgroundColor)")
+    assert_not_equal shade.first, shade.last, "the unit's row is shaded"
   end
 
   test "no results offers the correction form" do

@@ -19,7 +19,7 @@ class UpdatesPageTest < ActionDispatch::IntegrationTest
     @news.news_mentions.create!(subject: @vendor)
     @hidden = Organization.create!(name: "Pending Co", slug: "pending-co", verification_status: "pending")
 
-    VerificationEvent.delete_all # the ones written on create; these tests set their own
+    VerificationEvent.correct_history { VerificationEvent.delete_all } # the ones written on create; these tests set their own
     approve(@vendor, at: 3.days.ago)
     approve(@vendor, at: 1.hour.ago, from: "unpublished") # approved again: listed once, at its first approval
     approve(@link, at: 2.days.ago)
@@ -52,7 +52,7 @@ class UpdatesPageTest < ActionDispatch::IntegrationTest
   end
 
   test "an empty feed says so" do
-    VerificationEvent.delete_all
+    VerificationEvent.correct_history { VerificationEvent.delete_all }
     get updates_path
     assert_response :success
     assert_select ".nd-updates", 0

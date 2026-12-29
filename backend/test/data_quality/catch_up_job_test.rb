@@ -216,4 +216,14 @@ class DataQuality::CatchUpJobTest < ActiveSupport::TestCase
     catch_up(at: NOW.change(hour: 1))
     assert_empty enqueued_jobs.select { |job| job["job_class"] == "DataQuality::RunJob" }
   end
+
+  test "titles are queued only while a page cited by hand has none, whatever the hour (#279)" do
+    Source.update_all(title: "Fixture")
+    page = Source.create!(url: "https://news.example/new", source_kind: "web_page")
+    catch_up(at: Time.current)
+    assert_no_enqueued_jobs only: DataQuality::TitleJob
+
+    page.update!(created_at: 2.hours.ago)
+    assert_enqueued_jobs(1, only: DataQuality::TitleJob) { catch_up(at: Time.current.in_time_zone("America/New_York").change(hour: 1) + 1.day) }
+  end
 end

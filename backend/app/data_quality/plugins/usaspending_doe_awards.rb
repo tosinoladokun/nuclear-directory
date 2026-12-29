@@ -21,6 +21,10 @@ require "csv"
 # per recipient, with every field a later award table needs (#256): award
 # ID, amount, dates, Assistance Listing, award type and its page.
 #
+# USAspending may list one company as several recipients ("BWXT NUCLEAR
+# ENERGY, INC." and "BWXT NOG TECHNOLOGIES, INC."), each with its own page.
+# The link's description sums up all of them (#390, company_pages).
+#
 # Extract reads those rows; no model is asked. Match, verify and a human's
 # approval are shared, as for every source.
 class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
@@ -78,14 +82,17 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   COLUMNS = %w[award_id recipient_name amount_usd start_date end_date award_type assistance_listing search award_url
     generated_award_id recipient_id description awarding_office].freeze
 
-  def initialize(fetcher: DataQuality::Fetcher.new)
+  # The start of the note on a link claim that waits for another one with the same combined total (#390).
+  WAITS_FOR_TOTAL = "Same combined total as"
+
+  def initialize(fetcher: DataQuality::Fetcher.new, directory: DataQuality::DirectoryClient.new)
     @fetcher = fetcher
+    @directory = directory
   end
 
   def crawl(_run)
     # The repair runs before the refresh, so a name the refresh gives a pending record can't collide with one the repair sets.
     repaired = repair_approve_all
-    reworded = { "repaired" => repaired, "reworded" => refresh_open_claims.size }.reject { |_, count| count.to_s == "0" }
     index = Source.find_or_create_by!(url: API_URL) do |source|
       source.source_kind = INDEX_SOURCE_KIND
       source.title = "USAspending.gov award search API"
@@ -100,11 +107,15 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
       next :skipped_recent if index.fetched_at&.to_date == Date.current
 
       rows, failure = search_all
+      # One time for the search and every page it stored, so a page is known to be from its latest answer (read_in_latest_crawl?).
+      at = Time.current
       Source.transaction(requires_new: true) do
-        stats = { "awards" => rows.size }.merge(store_by_recipient(rows)) unless failure
-        record(index, failure)
+        stats = { "awards" => rows.size }.merge(store_by_recipient(rows, at:)) unless failure
+        record(index, failure, at:)
       end
     end
+    # After the pages are stored, so open claims and combined totals read tonight's rows.
+    reworded = { "repaired" => repaired, "reworded" => refresh_open_claims.size, "combined" => release_combined_claims.size }.reject { |_, count| count.to_s == "0" }
     return { "api" => result.to_s }.merge(reworded) unless result == :ok
 
     { "api" => "ok" }.merge(stats).merge(reworded)
@@ -174,6 +185,35 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     end
   end
 
+  # Link claims match held because another recipient of the same company is
+  # already cited (#390), sent back to match now that they give the company's
+  # combined total. One claim per company goes to a person, the one from the
+  # recipient with the most money; the others wait. Once the link says that
+  # total they only restate it, so they go back too, and match closes them,
+  # each adding its own page to the link's evidence; a page with no claim left
+  # to do that gets one. A total a person already decided isn't asked again.
+  # Returns the claims sent to match.
+  def release_combined_claims
+    seen = Set.new
+    Source.where(source_kind:).where.not(content_text: [ nil, "" ]).order(:id).pluck(:id).flat_map do |id|
+      next [] if seen.include?(id)
+
+      pages = company_pages(Source.find(id))
+      seen.merge(pages.map(&:id))
+      next [] unless pages.many? && pages.all? { |page| read_in_latest_crawl?(page) }
+
+      total = link_values(pages)
+      held = held_link_claims(pages).select { |claim| gives?(claim, total) }
+      if (link = link_saying(pages.first, total))
+        held.select { |claim| send_back_to_match(claim) } + cite_uncited(pages, link)
+      elsif held.empty? || link_claims(pages).where.not(id: held.map(&:id)).any? { |claim| gives?(claim, total) }
+        []
+      else
+        [ held.max_by { |claim| [ award_rows(claim.source).sum { |row| row["amount_usd"].to_d }, -claim.id ] } ].select { |claim| send_back_to_match(claim) }
+      end
+    end
+  end
+
   # At most this many recipients new to us a night (PM, 23 Oct, #513), each
   # a company with its "DOE funds" link; largest total awards first.
   NEW_RECIPIENTS_PER_NIGHT = 15
@@ -192,8 +232,10 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   # Its hold reads the stored text (Plugin.holds_by_text?).
   def self.holds_by_text? = true
 
+  # A link's total counts every recipient of its company, so theirs are read too (#390).
   def hold_for_review(candidate)
-    searches = CSV.parse(candidate.source&.content_text.to_s, headers: true).filter_map { |row| row["search"] }
+    pages = candidate.kind == "relationship" && candidate.source ? company_pages(candidate.source) : [ candidate.source ]
+    searches = pages.compact.flat_map { |page| CSV.parse(page.content_text.to_s, headers: true).filter_map { |row| row["search"] } }
     SMALL_BUSINESS_HOLD if searches.include?("small_business")
   end
 
@@ -223,29 +265,48 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
   # The link's total, award count and first year come from every row, so the
   # verifier sees the recipient's whole table, header included, rather than
-  # a passage around one award.
+  # a passage around one award, then the company's other recipients' tables.
   # The count is stated, so the header line isn't taken for an award (#302).
   def verification_context(source, _quote)
-    text = source.content_text.to_s
-    rows = CSV.parse(text, headers: true).count { |row| row["recipient_name"].present? }
-    "#{rows} #{rows == 1 ? 'award' : 'awards'}, one per row after the header line:\n#{text}"
+    others = company_pages(source) - [ source ]
+    return awards_table(source) if others.empty?
+
+    [ awards_table(source), "The directory lists these recipients as the same company, so the total on its link counts their awards too:",
+      *others.map { |page| awards_table(page) } ].join("\n")
+  end
+
+  # The company's other recipients, whose awards its link claim counts (#390).
+  def pages_counted(candidate) = candidate.kind == "relationship" ? company_pages(candidate.source) - [ candidate.source ] : []
+
+  # A link claim that gives the company's combined total, as its pages read
+  # now, includes each of those pages (#390). Every page must have been read
+  # in the latest crawl: one that wasn't may have changed.
+  def includes_page?(candidate, page)
+    return false unless candidate.kind == "relationship"
+
+    pages = company_pages(candidate.source)
+    pages.include?(page) && pages.all? { |each| read_in_latest_crawl?(each) } && gives?(candidate, link_values(pages))
   end
 
   def extract(source, _run)
-    rows = CSV.parse(source.content_text.to_s, headers: true).select { |row| row["recipient_name"].present? }
+    rows = award_rows(source)
     return [] if rows.empty?
 
     recipient = rows.first["recipient_name"]
     name = display_name(recipient)
     largest = rows.max_by { |row| row["amount_usd"].to_d }
     quote = largest.to_csv.chomp
+    pages = company_pages(source)
+    total = link_values(pages)
+    # A claim of the company's already asks about this total, or a person said no to it: this one waits.
+    asked = asked_link_claims(pages).find { |claim| (claim.status_rejected? || claim.source_id != source.id) && gives?(claim, total) } if pages.many?
+    waits = asked ? { status: "needs_review", notes: "#{WAITS_FOR_TOTAL} claim ##{asked.id}, from #{asked.source.title}; closes itself once that total is on the link (#390)" } : {}
     [
       { kind: "organization", payload: { "name" => name, "aliases" => ([ recipient ] if name != recipient) }.compact, quote: },
       { kind: "relationship", quote:, payload: {
         "from_organization" => { "name" => FUNDER }, "to_organization" => { "name" => recipient },
-        "relationship_type" => "funds", "description" => summary(rows),
-        "started_on" => rows.filter_map { |row| row["start_date"].presence }.min
-      }.compact },
+        "relationship_type" => "funds", **total
+      } }.merge(waits),
       # Each award as a term under that link (#256), as the backfill writes
       # them: its own row is its quote, its award ID keeps a rerun on the same term.
       *rows.select { |row| row["generated_award_id"].present? }.map do |row|
@@ -281,6 +342,99 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   end
 
   private
+    def award_rows(source) = CSV.parse(source.content_text.to_s, headers: true).select { |row| row["recipient_name"].present? }
+
+    def awards_table(source)
+      rows = award_rows(source).size
+      "#{rows} #{rows == 1 ? 'award' : 'awards'}, one per row after the header line:\n#{source.content_text}"
+    end
+
+    # The pages of every recipient that is this source's company, itself
+    # included: their names are the company's name or one of its aliases,
+    # exactly as match finds it. Just itself while its company isn't in the
+    # directory (or was closed).
+    def company_pages(source)
+      name = recipient_name(source) or return [ source ]
+      company = @directory.organization(name:)
+      return [ source ] if company.nil? || company.closed?
+
+      names = @directory.organization_names(company.id).to_set { |each| @directory.normalize_organization_name(each) }
+      # Only each page's first two lines are read to find them, not every page's text.
+      first_lines = Arel.sql("split_part(content_text, chr(10), 1) || chr(10) || split_part(content_text, chr(10), 2)")
+      ids = Source.where(source_kind:).where.not(id: source.id).where.not(content_text: [ nil, "" ]).pluck(:id, first_lines)
+        .filter_map { |id, lines| id if names.include?(@directory.normalize_organization_name(first_recipient(lines))) }
+      [ source, *Source.where(id: ids) ].sort_by(&:id)
+    end
+
+    def recipient_name(source) = first_recipient(source.content_text.to_s.lines.first(2).join)
+
+    # Every row names the same recipient, so the header and the first award are enough.
+    def first_recipient(lines) = CSV.parse(lines, headers: true).first&.[]("recipient_name").presence
+
+    # What the link says about these pages' awards, an award on two of them counted once.
+    def link_values(pages)
+      rows = pages.flat_map { |page| award_rows(page) }.uniq { |row| row["generated_award_id"].presence || row["award_id"] }
+      { "description" => summary(rows), "started_on" => rows.filter_map { |row| row["start_date"].presence }.min }.compact
+    end
+
+    def gives?(claim, total) = claim.payload.slice(*total.keys) == total
+
+    # Stored by the award search's latest answer, which must have worked: a
+    # recipient it left out, or a night it failed, has another time. Callers
+    # read the pages first and this after, and the crawl stores both in one
+    # transaction, so a crawl landing in between can only hold a claim (Database).
+    def read_in_latest_crawl?(page)
+      index = Source.find_by(url: API_URL)
+      index.present? && index.crawl_ok? && index.status_reason.blank? && page.crawl_ok? && page.fetched_at.present? && page.fetched_at == index.fetched_at
+    end
+
+    def link_claims(pages) = Candidate.where(source: pages, kind: "relationship").includes(:source).order(:id)
+
+    # Waiting for a person, or about to be (not one held without a link), or one a person said no to.
+    def asked_link_claims(pages)
+      claims = link_claims(pages)
+      claims.where(status: %w[new matched]).or(claims.where(status: "needs_review").where.not(subject_id: nil))
+        .or(claims.where(status: "rejected").where("candidates.reviewed_by LIKE 'human:%'"))
+    end
+
+    def held_link_claims(pages)
+      link_claims(pages).where(status: "needs_review", subject_id: nil)
+        .where("candidates.notes LIKE '%another page of this source%' OR candidates.notes LIKE ?", "%#{WAITS_FOR_TOTAL}%").to_a
+    end
+
+    # The company's published DOE link, when it already says this total.
+    def link_saying(page, total)
+      ends = { from_organization_id: @directory.organization(name: FUNDER)&.id, to_organization_id: @directory.organization(name: recipient_name(page))&.id }
+      return if ends.value?(nil)
+
+      link = @directory.existing_fact("relationship", ends.merge(relationship_type: "funds"))
+      link if link&.verification_status == "verified" && total.all? { |key, value| link.values[key].to_s == value }
+    end
+
+    # A claim for each page the link's total counts but doesn't cite, with no
+    # open claim to add it: it only restates the link, so match closes it and
+    # adds the page. A page not extracted yet gets its own then.
+    def cite_uncited(pages, link)
+      cited = @directory.evidence(type: link.type, id: link.id).map(&:source_id)
+      open = link_claims(pages).where(status: %w[new matched needs_review]).pluck(:source_id)
+      pages.reject { |page| page.extracted_sha256.nil? || (cited + open).include?(page.id) }.map do |page|
+        item = extract(page, nil).find { |each| each[:kind] == "relationship" }
+        page.candidates.create!(item.slice(:kind, :payload, :quote).merge(notes: "Adds this page to a total that counts it (#390)"))
+      end
+    end
+
+    # Under the decision's locks (its source, then the claim), and only while it's still held.
+    def send_back_to_match(claim)
+      Candidate.transaction do
+        Source.lock.find(claim.source_id)
+        claim.lock!
+        next false unless claim.status_needs_review? && claim.subject_id.nil?
+
+        # Never extract's review item any more: a later read mustn't delete it as one.
+        claim.update!(status: "new", review_origin: nil, notes: "Combined total of the company's recipients (#390). Was: #{claim.notes}", **UNVERIFIED)
+      end
+    end
+
     # The one-time repair of the 16 Oct approve-all (DataQuality::Repairs::
     # ApproveAll20261016), run here so it needs no shell. A value it doesn't
     # expect stops it, changing nothing, and is reported; the crawl goes on.
@@ -380,8 +534,8 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     end
 
     # The API's fetch recorded on the index source; :ok, or why not.
-    def record(index, failure)
-      attempt = { fetched_at: Time.current, http_status: failure ? failure.status : 200 } # nil: no answer (network, refused address)
+    def record(index, failure, at:)
+      attempt = { fetched_at: at, http_status: failure ? failure.status : 200 } # nil: no answer (network, refused address)
       case failure&.kind
       when nil
         index.update!(attempt.merge(crawl_status: "ok", status_reason: nil, blocked_streak: 0))
@@ -404,7 +558,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     # Rows are sorted, so the same awards give the same content (and hash).
     # An award without a usable recipient ID has no recipient page to cite,
     # so it's counted and left out rather than stopping the others.
-    def store_by_recipient(rows)
+    def store_by_recipient(rows, at:)
       usable, unusable = rows.partition { |row| row["recipient_id"].match?(RECIPIENT_ID) }
       stats = { "recipients" => 0, "changed" => 0, "no_recipient_id" => unusable.size }
       usable.group_by { |row| row["recipient_id"] }.each do |recipient_id, awards|
@@ -416,7 +570,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
           new_source.title = "USAspending.gov: Department of Energy awards to #{awards.first['recipient_name']}"
         end
         changed = source.content_sha256 != sha
-        source.update!({ fetched_at: Time.current, crawl_status: "ok", status_reason: nil, http_status: 200 }
+        source.update!({ fetched_at: at, crawl_status: "ok", status_reason: nil, http_status: 200 }
           .merge(changed ? { content_text: text, content_sha256: sha } : {}))
         stats["recipients"] += 1
         stats["changed"] += 1 if changed

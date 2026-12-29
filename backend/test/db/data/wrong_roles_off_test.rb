@@ -18,7 +18,7 @@ class WrongRolesOffTest < ActiveSupport::TestCase
     @aalo = Organization.find_by!(name: "Aalo Atomics")
     @kept = OrganizationRole.create!(id: 900_001, organization: @aalo, role: Role.find_or_create_by!(key: "fabrication") { |r| r.name = "Fabrication" },
       verification_status: "verified", verified_by: BY, verified_at: BEFORE)
-    VerificationEvent.update_all(created_at: BEFORE)
+    VerificationEvent.correct_history { VerificationEvent.update_all(created_at: BEFORE) }
     travel_to Time.utc(2026, 11, 21, 12)
   end
 
