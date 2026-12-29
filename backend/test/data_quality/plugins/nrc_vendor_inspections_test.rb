@@ -77,6 +77,21 @@ class DataQuality::Plugins::NrcVendorInspectionsTest < ActiveSupport::TestCase
     assert_equal [ "Henry Pratt Company", "Thermo Fisher Scientific", "Curtiss-Wright" ], makers
   end
 
+  test "parts manufactured by others don't make a company a manufacturer" do
+    page = html.sub("related to the fabrication, testing,", "for commercial grade dedication of components manufactured by others, testing,")
+    page = page.sub("qualification, and commercial grade dedication for safety", "and qualification for safety")
+    claims = plugin.extract(stored(page), nil).select { |c| (c[:payload]["name"] || c[:payload].dig("organization", "name")) == "Henry Pratt Company" }
+
+    assert_equal [ "organization" ], claims.pluck(:kind)
+  end
+
+  test "a company from an older list carries its year, to check its name still holds" do
+    notes = ->(year) { plugin.extract(stored(year:), nil).select { |c| c[:kind] == "organization" }.pluck(:notes).uniq }
+
+    assert_equal [ "Inspected in 2022: check it still trades under this name" ], notes.call(2022)
+    assert_equal [ nil ], notes.call(2023)
+  end
+
   test "US companies only, by company rather than division, and only finished QA inspections" do
     assert_equal [ "Henry Pratt Company", "Thermo Fisher Scientific", "Mistras Services", "Nutherm International, Inc", "Global Nuclear Fuel, LLC",
       "Curtiss-Wright" ], names(stored)

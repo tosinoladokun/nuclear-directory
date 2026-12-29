@@ -28,6 +28,8 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
   FIRST_YEAR = 2018
   RECENT_YEARS = 2
   REFRESH_DAYS = 30
+  # A company inspected longer ago than this may have been sold or renamed: its claim says so (Data Quality).
+  CHECK_NAME_AFTER = 3
   NO_YEARS = "The NRC's vendor inspection index links no yearly pages; the page layout may have changed"
   NO_ROWS = "Couldn't find any vendor inspections on this page; the page layout may have changed"
   ROLE = "components"
@@ -38,8 +40,9 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
   # The description's first sentence; "U.S." and "Inc." followed by a small letter don't end it.
   SENTENCE = /\A.+?limited[ -]scope\s+inspection\b.*?(?:(?<!\bU\.S)\.(?=\s+[A-Z]|\s*\z)|\z)/i
   LEGAL = /\A(?:Inc|Incorporated|LLC|L\.L\.C|Corp|Corporation|Co|Company|Ltd|Limited|LP|L\.P)\.?\z/i
-  # Making equipment, as the row says it: a verb of making and what's made.
-  MAKES = /\b(?:fabricat|manufactur)\w*/i
+  # Making equipment, as the row says it: a verb of making and what's made. Never "manufactured": parts a
+  # dedication or testing firm handles were often manufactured by others (Data Quality, 28 Dec 2026).
+  MAKES = /\b(?:fabricat(?:ion|ing|es?)|manufactur(?:ing|es?))\b/i
   EQUIPMENT = /\b(?:components?|valves?|pumps?|motors?|breakers?|switchgear|cables?|cylinders?|detectors?|instrumentation|batter(?:y|ies)|equipment|parts)\b(?!\s+21)/i
   # "Ontario, CA" on this list is Canada, though California has an Ontario too: left out, never guessed.
   PROVINCES = %w[Ontario Quebec Alberta Manitoba Saskatchewan].freeze
@@ -98,7 +101,7 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
       name = same.first.name
       next [] if !ours.include?(name) && listed?(name)
 
-      candidates(name, row)
+      candidates(name, row, note: old_name_note(source))
     end
   end
 
@@ -181,8 +184,13 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
 
     def listed?(name) = @directory.organization(name:).present? || @directory.same_brand_organizations(name).any?
 
-    def candidates(name, row)
-      company = { kind: "organization", quote: row.quote, payload: { "name" => name } }
+    def old_name_note(source)
+      year = source.url[YEAR_PATH, 1].to_i
+      "Inspected in #{year}: check it still trades under this name" if year < Date.current.year - CHECK_NAME_AFTER
+    end
+
+    def candidates(name, row, note: nil)
+      company = { kind: "organization", quote: row.quote, payload: { "name" => name }, notes: note }.compact
       return [ company ] unless row.makes_equipment?
 
       [ company, { kind: "organization_role", quote: row.quote, payload: { "organization" => { "name" => name }, "role" => ROLE } } ]
