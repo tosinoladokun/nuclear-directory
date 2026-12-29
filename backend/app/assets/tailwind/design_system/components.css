@@ -1616,7 +1616,7 @@
     .nd-partygroup .nd-crow__line:has(.nd-crow__stage) .nd-crow__what { grid-column: 3 / -1; grid-row: 2; }
     .nd-partygroup .nd-crow__line:has(.nd-crow__stage) .nd-crow__date { grid-row: 3; }
     /* A row that is only a name is one line, with its source mark and chevron beside it. */
-    .nd-partygroup .nd-crow:not(:has(.nd-crow__what, .nd-crow__date, .nd-crow__stage)) > :is(.nd-mark, .nd-crow__chev) { top: 0; bottom: auto; height: 56px; }
+    .nd-partygroup .nd-crow:not(:has(.nd-crow__what, .nd-crow__date, .nd-crow__stage)) > .nd-crow__top > :is(.nd-mark, .nd-crow__chev) { top: 0; bottom: auto; height: 56px; }
     .nd-partygroup .nd-crow__line:not(:has(.nd-crow__what, .nd-crow__date, .nd-crow__stage)) { align-content: center; }
     .nd-partygroup .nd-crow__line:not(:has(.nd-crow__what, .nd-crow__date, .nd-crow__stage)) > .nd-catsq { grid-row: 1; align-self: center; }
     /* A plant row: its mark sits at the end of line 2, so the name has the full width; a place with no status starts line 2. */

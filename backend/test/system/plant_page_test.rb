@@ -23,6 +23,24 @@ class PlantPageSystemTest < ApplicationSystemTestCase
     oglethorpe.evidence.create!(source: @source, found_by: "human", confidence: 1)
   end
 
+  test "on phones a row that is only a name has its source mark and chevron level with the name" do
+    [ 320, 360, 390 ].each do |width|
+      resize_viewport(width, 800)
+      visit plant_path(slug: @vogtle.slug)
+      offsets = page.evaluate_script(<<~JS)
+        [...document.querySelectorAll(".nd-partygroup .nd-crow")]
+          .filter(row => !row.querySelector(".nd-crow__what, .nd-crow__date, .nd-crow__stage, .nd-crow__share, .nd-crow__rest"))
+          .map(row => {
+            const middle = e => { const box = e.getBoundingClientRect(); return box.top + box.height / 2 }
+            const name = middle(row.querySelector(".nd-crow__name"))
+            return [".nd-mark", ".nd-crow__chev"].map(s => Math.abs(middle(row.querySelector(`.nd-crow__top > ${s}`)) - name))
+          })
+      JS
+      assert_not_empty offsets, "no name-only row at #{width}"
+      assert_operator offsets.flatten.max, :<=, 1, "at #{width}: #{offsets}"
+    end
+  end
+
   test "an owner row opens to its quote and source, with a link to the company" do
     visit plant_path(slug: @vogtle.slug)
     row = find(".nd-crow", text: "Georgia Power")
