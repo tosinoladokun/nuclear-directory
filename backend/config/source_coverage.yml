@@ -60,7 +60,8 @@ categories:
       - { name: Company newsrooms, status: planned, issue: 128 }
       - { name: DOE awards (USAspending), kind: usaspending_doe_awards, status: built, issue: 260 }
       - { name: SBIR awards, status: planned, issue: 125 }
-      - { name: A primary register of suppliers, status: missing, note: none exists }
+      - { name: NRC vendor inspections (suppliers NRC inspects), kind: nrc_vendor_inspections, status: built }
+      - { name: A full register of suppliers, status: missing, note: none exists; the NRC lists only those it has inspected }
   - key: waste-decommissioning
     name: Waste and decommissioning
     sources:

@@ -38,6 +38,7 @@ module Dataset
       "nrc_research_reactors" => "NRC's list of research and test reactors",
       "nrc_fuel_cycle" => "NRC's fuel cycle facility pages",
       "nrc_uranium_recovery" => "NRC's uranium recovery sites",
+      "nrc_vendor_inspections" => "NRC's lists of the suppliers it has inspected",
       "federal_register_nrc" => "NRC notices in the Federal Register",
       "sec_form_d" => "SEC Form D filings",
       "doe_programs" => "DOE program pages",

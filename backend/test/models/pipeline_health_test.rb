@@ -132,6 +132,20 @@ class PipelineHealthTest < ActiveSupport::TestCase
     daily.const_set(:NOT_SCHEDULED, had) if had
   end
 
+  test "a source whose crawls failed two nights in a row is named; one bad night, or a good one since, isn't" do
+    run = ->(status, at, stats = { "index" => "error" }) { CrawlRun.create!(source_kind: "arpa_e_projects", stage: "crawl", status:, stats:, started_at: at) }
+    failing = -> { PipelineHealth.new(now: NOW).checks["sources-failing"] }
+    run.("failed", NOW - 1.day - 7.hours)
+    assert_nil failing.call
+
+    run.("failed", NOW - 7.hours)
+    run.("succeeded", NOW - 1.hour, { "index" => "skipped_recent" })
+    assert_equal "1 source hasn't been read two nights in a row: arpa_e_projects", failing.call
+
+    run.("succeeded", NOW - 30.minutes, { "index" => "ok" })
+    assert_nil failing.call
+  end
+
   test "IndexNow refused twice in a row alerts; an accepted batch clears it" do
     IndexNowSubmission.create!(urls: 3, accepted: false)
     assert_nil PipelineHealth.new(now: NOW).checks["indexnow-refused"], "one refusal is not enough"

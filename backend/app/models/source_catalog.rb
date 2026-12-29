@@ -68,6 +68,8 @@ class SourceCatalog
     "nrc_research_reactors_index" => { name: "NRC non-power reactor locations", note: "finds each reactor's page", daily: true },
     "nrc_fuel_cycle" => { name: "NRC fuel cycle facilities", daily: true },
     "nrc_fuel_cycle_index" => { name: "NRC fuel cycle locations", note: "finds each facility's page", daily: true },
+    "nrc_vendor_inspections" => { name: "NRC vendor inspections (suppliers)", daily: true },
+    "nrc_vendor_inspections_index" => { name: "NRC vendor inspection index", note: "finds each year's page", daily: true },
     # The annual plant file (#319): checked by the daily crawl, fetched only
     # when EIA publishes a new year.
     "eia_plants" => { name: "EIA-860 plants", daily: true },
