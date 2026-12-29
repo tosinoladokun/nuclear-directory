@@ -43,7 +43,9 @@ class SearchIndexTest < ActionDispatch::IntegrationTest
     unit.aliases.create!(alias: "IDX-1")
     assert_nil index_json["items"].find { |p| p["s"] == "index-station" }["u"], "no source yet, so no row on the page"
     Evidence.create!(subject: unit, source: Source.first, quote: "t", found_by: "human")
-    assert_equal [ [ "index-station-1", "Index Station 1", "IDX-1", "05000445" ] ], index_json["items"].find { |p| p["s"] == "index-station" }["u"]
+    site = index_json["items"].find { |p| p["s"] == "index-station" }
+    assert_equal [ [ "index-station-1", "Index Station 1", "IDX-1", "05000445" ] ], site["u"]
+    assert_equal [ "Index Nuclear Station" ], site["a"].first(site["o"]), "the plant's own names come first, and are counted"
   end
 
   test "an ETag of its version: 304 while nothing changed, new once a record does; no session cookie" do

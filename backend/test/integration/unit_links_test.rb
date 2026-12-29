@@ -54,6 +54,28 @@ class UnitLinksTest < ActionDispatch::IntegrationTest
     assert_select "a.nd-instant__row[href='/plants/#{@site.slug}']", 1, "both units match, so neither is picked"
   end
 
+  test "a number in the search matches whole: 1 is Unit 1, never Unit 10" do
+    ten = cite!(plant("Browns Ferry 10", parent: @site, status: "operating"))
+    ten.aliases.create!(alias: "BFN-10")
+    @one.aliases.create!(alias: "BFN-1")
+    [ "browns ferry 1", "BFN-1" ].each do |q|
+      [ search_path(q:), companies_path(q:) ].each do |path|
+        get path
+        assert_select "a[href='/plants/#{@site.slug}#unit-#{@one.slug}']", 1, path
+      end
+    end
+    @one.evidence.destroy_all
+    get search_path(q: "browns ferry 1")
+    assert_select "a[href='/plants/#{@site.slug}']", 1, "Unit 1 isn't on the page, so the top, not Unit 10"
+  end
+
+  test "a name the plant itself goes by opens the top, even when a unit has it too" do
+    @site.aliases.create!(alias: "Wheeler Unit 2")
+    @two.update!(name: "Wheeler Unit 2")
+    get search_path(q: "wheeler unit 2")
+    assert_select "a[href='/plants/#{@site.slug}']", 1
+  end
+
   test "each unit's source mark has the date it was last checked" do
     @two.update_columns(verified_at: Time.zone.local(2026, 11, 3, 12))
     get plant_path(slug: @site.slug)

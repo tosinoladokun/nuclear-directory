@@ -11,7 +11,8 @@
 #                    "d" => short description, "m" => "Reactor designer · Seattle, WA", "i" => icon key,
 #                    "b" => "nd-bucket--fuel", "c" => connection count,
 #                    "x" => [ IDs people search by: ticker; NRC dockets and EIA plant ID of a site and its units ],
-#                    "u" => [ [ unit slug, name, other names and docket... ] ] } ],   # the units its page lists (#136)
+#                    "u" => [ [ unit slug, name, other names and docket... ] ],   # the units its page lists (#136)
+#                    "o" => how many of "a", from the first, are the plant's own names, not its units' (with "u" only) } ],
 #     "tags" => [ { "s" => tag key, "n" => "Small modular reactors", "a" => [ "smr", "small modular" ],
 #                   "c" => company count, "i" => icon key } ] }   # a topic page: /companies?tag=key
 #
@@ -110,7 +111,8 @@ class SearchIndex
         "i" => icon_key("nd-#{name}-20") { h.icon(name, set: :nd, size: 20) },
         "m" => ([ h.facility_type_label(plant.facility_type), h.location(plant.city, plant.state) ].compact.join(" · ").presence if shown),
         "c" => plant.try(:connections_count).to_i,
-        "x" => [ plant.nrc_docket, plant.eia_plant_id, *units[plant.id] ].compact_blank.uniq.presence, "u" => unit_words[plant.id])
+        "x" => [ plant.nrc_docket, plant.eia_plant_id, *units[plant.id] ].compact_blank.uniq.presence, "u" => unit_words[plant.id],
+        "o" => (aliases[plant.id].to_a.size if unit_words[plant.id]))
     end
   end
 

@@ -16,8 +16,8 @@ class InstantIndexTest < ApplicationSystemTestCase
       { k: "c", s: "centrus-energy", n: "Centrus Energy", sn: "Centrus", a: [ "LEU supplier" ], d: "Enrichment company.", m: "Enrichment · Bethesda, MD", i: "bucket-fuel", b: "nd-bucket--fuel", c: 3 },
       { k: "c", s: "nuscale-power", n: "NuScale Power", sn: "NuScale", x: [ "SMR" ], d: "Small modular reactor designer.", m: "Reactor developer · Portland, OR", i: "bucket-reactor-developers", b: "nd-bucket--reactor-developers", c: 2 },
       { k: "p", s: "davis-besse", n: "Davis-Besse Nuclear Power Station", x: [ "05000346", "EIA 6149" ], m: "Power plant · Oak Harbor, OH", i: "site-plant", c: 1 },
-      { k: "p", s: "browns-ferry-nuclear-plant", n: "Browns Ferry Nuclear Plant", a: [ "Browns Ferry 1", "Browns Ferry 2", "BF-2", "Browns Ferry 10" ], x: [ "05000259", "05000260" ],
-        u: [ [ "browns-ferry-1", "Browns Ferry 1", "05000259" ], [ "browns-ferry-2", "Browns Ferry 2", "BF-2", "05000260" ], [ "browns-ferry-10", "Browns Ferry 10" ] ],
+      { k: "p", s: "browns-ferry-nuclear-plant", n: "Browns Ferry Nuclear Plant", a: [ "Wheeler Unit 1", "Browns Ferry 1", "Browns Ferry 2", "BF-2", "Browns Ferry 10" ], x: [ "05000259", "05000260" ],
+        o: 1, u: [ [ "browns-ferry-1", "Browns Ferry 1", "Wheeler Unit 1", "05000259" ], [ "browns-ferry-2", "Browns Ferry 2", "BF-2", "05000260" ], [ "browns-ferry-10", "Browns Ferry 10" ] ],
         m: "Power reactor · Athens, AL", i: "site-plant", c: 1 }
     ]
   }.freeze
@@ -129,7 +129,7 @@ class InstantIndexTest < ApplicationSystemTestCase
     stub_index
     field = find("input[type=search]")
     { "browns ferry" => "", "browns ferry 1" => "#unit-browns-ferry-1", "browns ferry 10" => "#unit-browns-ferry-10", "50-260" => "#unit-browns-ferry-2",
-      "browns unit" => nil, "bf-2" => "#unit-browns-ferry-2" }.each do |text, anchor|
+      "browns ferry unit" => nil, "wheeler unit 1" => "", "bf-2" => "#unit-browns-ferry-2" }.each do |text, anchor|
       field.send_keys([ :control, "a" ], :backspace)
       field.send_keys(text)
       if anchor

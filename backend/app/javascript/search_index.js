@@ -1,5 +1,5 @@
 // Instant search in the browser (#696): the filter for the compact index at /search/index.json.
-// Items also carry x: [ids] (NRC docket, ticker, EIA plant id), matched like aliases. A plant's u: [[unit slug, ...its names and docket]].
+// Items also carry x: [ids] (NRC docket, ticker, EIA plant id), matched like aliases. A plant's u: [[unit slug, ...its names and docket]]; o: how many of a, from the first, are the plant's own.
 // payload.tags: [{ s: key, n: name, a: [words], c: companies, i: icon key }] are topic pages.
 // Items: { k: "c"|"p", s: slug, n: name, sn: short name, a: [aliases], d: description, m: meta line, i: icon key, b: bucket class, c: connections }.
 // prepare() normalises once; search() matches every typed word, ranks exact and prefix names above aliases above
@@ -19,11 +19,10 @@ export function prepare(payload) {
   const items = listed.map((item, position) => {
     const names = [item.n, item.sn].filter(Boolean).map(normalise)
     const aliases = [ ...(item.a || []), ...(item.x || []) ].map(normalise).filter(Boolean)
-    const units = (item.u || []).map(([slug, ...words]) => ({ slug, texts: words.map(normalise), words: unique(words.flatMap((w) => normalise(w).split(" "))) }))
-    // The plant's own words, without its units': a search they answer is for the plant, not a unit.
-    const unitTexts = new Set(units.flatMap((unit) => unit.texts))
-    const ownWords = unique([...names, ...aliases.filter((a) => !unitTexts.has(a))].flatMap((n) => n.split(" ")))
-    return { item, position, units, ownWords, names, aliases, name: names[0], nameWords: unique(names.flatMap((n) => n.split(" "))), aliasWords: unique(aliases.flatMap((a) => a.split(" "))), descWords: normalise(item.d).split(" ").filter(Boolean) }
+    const units = (item.u || []).map(([slug, ...words]) => ({ slug, words: unique(words.flatMap((w) => normalise(w).split(" "))) }))
+    // The words of each of the plant's own names, without its units'.
+    const ownNames = [...names, ...(item.a || []).slice(0, item.o || 0).map(normalise)].map((n) => n.split(" "))
+    return { item, position, units, ownNames, names, aliases, name: names[0], nameWords: unique(names.flatMap((n) => n.split(" "))), aliasWords: unique(aliases.flatMap((a) => a.split(" "))), descWords: normalise(item.d).split(" ").filter(Boolean) }
   })
   const tags = (payload.tags || []).map((tag) => ({ tag, names: [tag.n, tag.s, ...(tag.a || [])].map(normalise).filter(Boolean) }))
   return { icons: payload.icons || {}, items, tags }
@@ -81,11 +80,13 @@ function closeScore(entry, tokens) {
   return lowest
 }
 
-// The one unit the typed words mean ("Browns Ferry 2", "vegp-3", a docket), or null: none when the plant's own words answer
-// them all, or when more than one unit does ("Browns Ferry Unit"). A short number must match whole: "1" isn't "10".
+// The one unit the typed words mean ("Browns Ferry 2", "vegp-3", a docket), or null: none when one of the plant's own names
+// answers them all, or when more than one unit does ("Browns Ferry Unit"). A number is always the unit's, and a short one
+// must match whole: "1" isn't "10".
 function unitFor(entry, tokens) {
   const has = (words, token) => words.some((w) => w === token || (!/^\d{1,3}$/.test(token) && w.startsWith(token)))
-  const rest = tokens.filter((token) => !has(entry.ownWords, token))
+  if (entry.ownNames.some((words) => tokens.every((token) => has(words, token)))) return null
+  const rest = tokens.filter((token) => /^\d+$/.test(token) || !has(entry.ownNames.flat(), token))
   if (rest.length === 0) return null
   const found = entry.units.filter((unit) => rest.every((token) => has(unit.words, token)))
   return found.length === 1 ? found[0].slug : null
