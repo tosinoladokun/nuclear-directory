@@ -25,8 +25,8 @@
     <%= render "home/b", charts: @charts %>
   <% else %>
     <div class="nd-home__cats">
-      <%# Built once per data version (PM, 2 Nov: speed). %>
-      <% cache [ "home-cards/v2", DataVersion.current ] do %>
+      <%# Built once per data version (PM, 2 Nov: speed) and per day, when the companies change (#1143). %>
+      <% cache [ "home-cards/v3", HomeCategories.today, DataVersion.current ] do %>
         <%= render "shared/category_cards", cards: HomeCategories.cards %>
       <% end %>
     </div>

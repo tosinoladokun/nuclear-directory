@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -347,6 +347,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
     t.datetime "updated_at", null: false
     t.index ["sluggable_type", "slug"], name: "index_former_slugs_on_sluggable_type_and_slug", unique: true
     t.index ["sluggable_type", "sluggable_id"], name: "index_former_slugs_on_sluggable"
+  end
+
+  create_table "home_picks", force: :cascade do |t|
+    t.date "shown_on", null: false
+    t.string "category", null: false
+    t.bigint "organization_id", null: false
+    t.index ["organization_id"], name: "index_home_picks_on_organization_id"
+    t.index ["shown_on", "organization_id"], name: "index_home_picks_on_shown_on_and_organization_id", unique: true
   end
 
   create_table "index_now_submissions", force: :cascade do |t|
@@ -978,6 +986,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
   add_foreign_key "facility_aliases", "facilities"
   add_foreign_key "facility_relationships", "facilities"
   add_foreign_key "facility_relationships", "organizations"
+  add_foreign_key "home_picks", "organizations", on_delete: :cascade
   add_foreign_key "leads", "candidates", on_delete: :nullify
   add_foreign_key "licensing_stages", "facilities"
   add_foreign_key "licensing_stages", "organizations"
