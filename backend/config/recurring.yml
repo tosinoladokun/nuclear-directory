@@ -109,6 +109,11 @@ production:
     class: DataQuality::LinkCheckJob
     schedule: every day at 9am America/New_York
 
+  # Says so when a job was killed with its process (out of memory, a hard restart): its own rescue never ran (#1052).
+  killed_jobs_watch:
+    class: KilledJobsWatchJob
+    schedule: every 10 minutes
+
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
