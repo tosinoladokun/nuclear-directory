@@ -28,6 +28,12 @@ class DataQuality::Plugins::NrcReactorList < DataQuality::Plugin
   # The stored page has no reactor table to extract from.
   class TableMissing < StandardError; end
 
+  # "D.C. Cook 1" => "dccook1", "La Salle 1" => "lasalle1"
+  def self.normalize(name) = name.downcase.gsub(/[^a-z0-9]/, "")
+
+  # Whether the list page's name (ours) and the status file's are the same unit.
+  def self.same_unit?(name, status_name) = normalize(name) == normalize(STATUS_FILE_NAMES.fetch(status_name, status_name))
+
   def initialize(fetcher: DataQuality::Fetcher.new, extractor: Extractor.new)
     @fetcher = fetcher
     @extractor = extractor
@@ -242,8 +248,7 @@ class DataQuality::Plugins::NrcReactorList < DataQuality::Plugin
       [ page.except(*status.keys).values, status.except(*page.keys).values ]
     end
 
-    # "D.C. Cook 1" => "dccook1", "La Salle 1" => "lasalle1"
-    def normalize(name) = name.downcase.gsub(/[^a-z0-9]/, "")
+    def normalize(name) = self.class.normalize(name)
 
     def sample(names) = names.empty? ? "none" : names.first(5).join(", ") + (names.size > 5 ? " and #{names.size - 5} more" : "")
 

@@ -21,7 +21,7 @@
       <% end %>
       <p class="type-subject">
         <% if item.subject_id %>
-          <%= link_to check_subject(item), admin_fact_path(type: item.subject_type, id: item.subject_id, from: "checks", back: request.fullpath, claim: item.candidate_id), class: "nd-link" %>
+          <%= link_to check_subject(item), admin_fact_path(type: item.subject_type, id: item.subject_id, from: "checks", back: request.fullpath, claim: item.candidate_id, rows: @shown_rows), class: "nd-link" %>
         <% else %>
           <%= check_subject(item) %>
         <% end %>
@@ -76,7 +76,7 @@
       <div class="nd-wait__actions type-ui">
         <button type="submit" class="nd-btn nd-btn--primary" name="candidate_id" value="<%= item.candidate_id %>"
           formaction="<%= close_admin_candidates_path(filters) %>">Close: already on the site</button>
-        <%= link_to "Edit", edit_admin_candidate_path(item.candidate_id, **filters, back: request.fullpath), class: "nd-btn nd-btn--outline" %>
+        <%= link_to "Edit", edit_admin_candidate_path(item.candidate_id, **filters, back: request.fullpath, rows: @shown_rows), class: "nd-btn nd-btn--outline" %>
       </div>
     <% else %>
     <div class="nd-wait__actions type-ui">
@@ -88,7 +88,7 @@
       <% end %>
       <button type="submit" class="nd-btn nd-btn--outline" name="candidate_id" value="<%= item.candidate_id %>"
         formaction="<%= reject_admin_candidates_path(filters) %>"><%= item.differences.any? ? "Keep" : "Reject" %></button>
-      <%= link_to "Edit", edit_admin_candidate_path(item.candidate_id, **filters, back: request.fullpath), class: "nd-btn nd-btn--outline" %>
+      <%= link_to "Edit", edit_admin_candidate_path(item.candidate_id, **filters, back: request.fullpath, rows: @shown_rows), class: "nd-btn nd-btn--outline" %>
       <% if question %>
         <button type="submit" class="nd-btn nd-btn--outline" name="candidate_id" value="<%= item.candidate_id %>">Approve</button>
       <% end %>

@@ -35,6 +35,7 @@
       </dl>
     </div>
     <%= render "admin/facts/proposed", item: @claim if @claim %>
+    <%= render "admin/facts/proposed", item: @closed, decided: @decided if @closed %>
   </section>
 
   <aside class="nd-split__side" aria-label="Actions">

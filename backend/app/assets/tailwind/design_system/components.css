@@ -158,6 +158,11 @@
   .nd-sitebar .nd-searchbox .nd-search, .nd-home__band .nd-searchbox .nd-search { background: var(--nd-band-field); border-color: var(--nd-band-edge); color: var(--nd-ink); }
   .nd-sitebar .nd-searchbox__results, .nd-home__band .nd-searchbox__results { color: var(--nd-ink); --nd-focus: var(--nd-ink); }
   .nd-sitebar__inner { box-sizing: border-box; min-height: 70px; /* as tall with no search field */ max-width: var(--nd-content-max); margin: 0 auto; padding: 14px clamp(16px, 4vw, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: var(--nd-space-3) var(--nd-space-6); }
+  /* "View in admin" (#1024): one quiet line in the band, above the wordmark. Only a signed-in admin's page has it. */
+  .nd-adminstrip { background: var(--nd-band); color: var(--nd-on-band); --nd-focus: var(--nd-on-band); font: 400 13px/18px var(--font-text);
+    padding-inline: max(clamp(16px, 4vw, 32px), calc((100% - var(--nd-content-max)) / 2 + clamp(16px, 4vw, 32px))); }
+  .nd-adminstrip .nd-link { display: block; width: fit-content; margin-left: auto; color: inherit; padding-block: var(--nd-space-2) 0; }
+  @media (any-pointer: coarse) { .nd-adminstrip .nd-link { padding-block: 13px; } }
   /* The wordmark is an SVG whose box is the capital height (shared/_wordmark); "l", "d" and the "y" reach outside it. */
   .nd-wordmark { display: inline-flex; color: var(--nd-ink); text-decoration: none; }
   .nd-wordmark__svg { display: block; height: 22px; width: auto; overflow: visible; }
@@ -1855,6 +1860,12 @@
   .nd-breadcrumb li:first-child { flex: none; }
   .nd-breadcrumb li + li::before { content: "\203A"; color: var(--nd-control); margin-right: 6px; flex: none; }
   .nd-breadcrumb li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* A category too long for the phone shows its short name, not an ellipsis (#925). */
+  .nd-breadcrumb__short { display: none; }
+  @media (max-width: 359px) {
+    .nd-breadcrumb__full { display: none; }
+    .nd-breadcrumb__short { display: inline; }
+  }
   /* Touch: the 44px tap target comes from padding, so the link stays a block that can end in an ellipsis. */
   @media (pointer: coarse) { .nd-breadcrumb a { padding-block: 13px; } }
 }

@@ -10,6 +10,7 @@ class Directory::ChecksTest < ActiveSupport::TestCase
   def source(url, kind: "web_page", domain: URI(url).host) = Source.create!(url:, source_kind: kind, domain:)
 
   test "every tag has a key, a label and a group; flags are ordered by severity" do
+    assert_equal Directory::Checks.all.map(&:key).uniq, Directory::Checks.all.map(&:key), "a key names one tag, whatever its group"
     assert Directory::Checks.all.all? { |tag| tag.key.present? && tag.label.present? && Directory::Checks::GROUPS.key?(tag.group) }
     assert_equal %w[no-quote source-disagrees dropped-by-source stale single-source in-review low-confidence
       unquoted-docket-place unquoted-hq unquoted-legal-name], Directory::Checks.in_group("flags").map(&:key)

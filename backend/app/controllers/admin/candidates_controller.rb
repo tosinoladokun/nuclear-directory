@@ -72,9 +72,12 @@ class Admin::CandidatesController < Admin::BaseController
 
   def edit
     @item = DataQuality::Review.candidate(params[:id].to_i) or raise ActiveRecord::RecordNotFound
+    # Already decided: nothing to edit, so it's shown to read, with how it was decided (#538).
+    return render :closed if (@decided = DataQuality::Review.decision_of(@item.candidate_id))
+
     @fields = editable_fields(@item)
     @read_only = read_only_fields(@item)
-    @list = list_position(@item.candidate_id) unless from_fact
+    @list = list_position(@item) unless from_fact
   end
 
   def update
@@ -84,6 +87,9 @@ class Admin::CandidatesController < Admin::BaseController
     # drops it unchanged and refuses it changed (an older page, say).
     scalars = editable_fields(item).reject { |name| item.payload[name].is_a?(Array) || item.payload[name].is_a?(Hash) }
     values = params.fetch(:values, {}).permit(*scalars).to_h.transform_values(&:presence)
+    # Where it goes next, as the list shows it now: approving takes this claim off the list.
+    # The next one is found before approving, so it's the one Next showed.
+    following = item_order.following(item_row(item)).tap(&:first) unless from_fact
     result = DataQuality::Review.edit_and_approve(item.candidate_id, attributes: values, by: actor,
       reason: params[:note].presence)
     if result.ok?
@@ -92,14 +98,16 @@ class Admin::CandidatesController < Admin::BaseController
       # which moves on through Live.
       return redirect_after(done_path || from_fact) if from_fact
 
-      # On to the next claim in the list it was opened from; back to the list after the last.
-      following = list_ids.find { |id| id > item.candidate_id }
-      redirect_after(following ? edit_admin_candidate_path(following, **item_context) : queue_path)
+      # On to the next claim in the list it was opened from that's still
+      # waiting (approving can settle copies too); back to the list after the last.
+      waiting = DataQuality::Review.check_ids.to_set
+      row = following.find { |other| waiting.include?(other[2]) }
+      redirect_after(row ? edit_admin_candidate_path(row[2], **item_context, rows: item_order.page_of(row)) : queue_path)
     else
       @item = item
       @fields = editable_fields(item)
       @read_only = read_only_fields(item)
-      @list = list_position(item.candidate_id) unless from_fact
+      @list = list_position(item) unless from_fact
       @errors = result.errors
       render :edit, status: :unprocessable_content
     end
@@ -117,13 +125,14 @@ class Admin::CandidatesController < Admin::BaseController
     def queue_path = with_anchor(back_path(admin_checks_path(filters.slice("category", "source"))))
 
     # The edit page's list: the claims of the Checks filter it was opened
-    # from, oldest first, for Previous and Next and moving on after approving.
-    def list_ids
-      category = (filters["category"] || list_filters["category"]).presence_in(Admin::ChecksController::CATEGORIES) || "all"
-      DataQuality::Review.check_ids(category:, source_kind: (filters["source"] || list_filters["source"]).presence)
+    # from, as shown there, for Previous and Next and moving on after approving.
+    def item_order
+      @item_order ||= check_order(category: filters["category"] || list_filters["category"], source_kind: filters["source"] || list_filters["source"], keep: ->(row) { row[2] })
     end
 
-    def item_context = { back: params[:back].presence, next: from_fact, done: done_path, **filters.slice("category", "source").symbolize_keys }.compact
+    def item_row(item) = [ item.subject_type, item.subject_id, item.candidate_id ]
+
+    def item_context = { back: params[:back].presence, next: from_fact, done: done_path, rows: params[:rows].presence, **filters.slice("category", "source").symbolize_keys }.compact
     helper_method :item_context
 
     # The fact page this edit was opened from in Live (next), if any. Its
@@ -139,11 +148,10 @@ class Admin::CandidatesController < Admin::BaseController
     end
     helper_method :done_path
 
-    def list_position(id)
-      ids = list_ids
-      index = ids.index(id) or return
-      path = ->(other) { other && edit_admin_candidate_path(other, **item_context) }
-      { index: index + 1, total: ids.size, previous: path.(index.positive? ? ids[index - 1] : nil), next: path.(ids[index + 1]) }
+    def list_position(item)
+      position = item_order.position(item_row(item)) or return
+      path = ->(row) { row && edit_admin_candidate_path(row[2], **item_context, rows: item_order.page_of(row)) }
+      position.merge(previous: path.(position[:previous]), next: path.(position[:next]))
     end
 
     # The claim's own values the form shows; link ends were matched and aren't shown.

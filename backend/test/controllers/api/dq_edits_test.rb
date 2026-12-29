@@ -83,6 +83,28 @@ class Api::DqEditsTest < ActionDispatch::IntegrationTest
     assert_equal "Acme gets an exemtpion", @item.reload.headline
   end
 
+  test "today's count is read once however many rows are sent, and the limit still falls between them (#873)" do
+    roles = 4.times.map do |n|
+      OrganizationRole.create!(organization: Organization.create!(name: "Count Co #{n}"), role: Role.first || Role.create!(key: "utility", name: "Utility"),
+        verification_status: "verified", verified_by: "human:tosin")
+    end
+    (Api::Dq::EditsController::PER_DAY - 2).times { |n| @item.verification_events.create!(from_status: "verified", to_status: "verified", by: "agent:data-quality", reason: "r#{n}") }
+    row = ->(id, **more) { { action: "propose_takeoff", type: "OrganizationRole", id:, reason: "Wrong", source_url: "https://example.org/x", **more } }
+    counts = 0
+    counter = ->(*, payload) { counts += 1 if payload[:sql].match?(/SELECT COUNT\(\*\) FROM "(verification_events|takeoff_proposals)"/) }
+
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      # The second is refused for its own reason, so it doesn't use up the day's limit.
+      post api_dq_edits_path, params: { actions: [ row.(roles[0].id), row.(roles[1].id, reason: ""), row.(roles[2].id), row.(roles[3].id) ] }, headers: AUTH, as: :json
+    end
+
+    results = response.parsed_body["results"]
+    assert_equal [ true, false, true, false ], results.map { |result| result["ok"] }
+    assert_equal "give a reason", results[1]["error"]
+    assert_match "limit", results[3]["error"]
+    assert_equal 2, counts
+  end
+
   test "the source must be on the item's own site; a long headline or summary is refused (Infra)" do
     edit(values: { headline: "Acme gets an exemption" }, reason: "Typo", source_url: "https://elsewhere.example/x")
     assert_match "item's own site", response.parsed_body["results"].sole["error"]

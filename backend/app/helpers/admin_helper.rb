@@ -199,8 +199,27 @@ module AdminHelper
     NextStep.new(group: "decide", verb: "Decide", why:)
   end
 
+  # One page of Checks in its groups, in the order shown: { "ready" => [...], … }.
+  # Facts added by hand are the admin's to decide, after the claims.
+  def check_groups(items, facts, restating:)
+    grouped = items.group_by { |item| check_next_step(item, restating: restating.include?(item.candidate_id)).group }
+    CHECK_GROUPS.keys.index_with { |group| Array(grouped[group]) + (group == "decide" ? facts : []) }
+  end
+
   # A claim's number as the admin sees it ("#1234"), so "do 1234" is easy to find (Tosin, 21 Oct).
   def claim_number(*ids) = tag.span(ids.map { |id| "##{id}" }.join(", "), class: "nd-claim-no type-data nd-num")
+
+  # What a crawl got from a helper source it reads on the way (SourceCatalog::HELPERS), in words.
+  def helper_read(kind, run)
+    case (read = run.stats[SourceCatalog::HELPERS.dig(kind, :read)])
+    when "changed" then "Read, changed"
+    when "unchanged" then "Read, no change"
+    when "ok" then "Read"
+    when *Today::FAILED_READS.keys then "Not read: #{Today::FAILED_READS.fetch(read)}"
+    when nil then "Not read: #{(run.error.presence || run.stats["stopped"].presence || "the crawl stopped first").truncate(200)}"
+    else "Not read: it answered #{read.to_s.truncate(200)}"
+    end
+  end
 
   # A source's crawl status in one wording, wherever it's shown.
   def crawl_status_label(status) = CRAWL_STATUS_LABELS.fetch(status.to_s, status.to_s.humanize)
@@ -213,6 +232,26 @@ module AdminHelper
     return "the verifier (#{by.delete_prefix('agent:verifier/')})" if by.start_with?("agent:verifier/")
 
     by
+  end
+
+  DECIDED_WORDS = { "merged" => "Approved", "rejected" => "Rejected", "confirmed" => "Closed: already on the site" }.freeze
+
+  # How a claim was decided (Review.decision_of): "Approved by tosin · 21 Oct 14:05".
+  def decision_line(decided)
+    word = DECIDED_WORDS.fetch(decided[:status])
+    word = "Closed" if decided[:status] == "confirmed" && !decided[:by]
+    line = decided[:by] ? "#{word}#{',' if word.include?(':')} by #{who(decided[:by])}" : "#{word} automatically"
+    return line unless decided[:at]
+
+    safe_join([ line, " · ", tag.span(decided[:at].strftime("%-d %b %H:%M"), class: "type-data") ])
+  end
+
+  # The note kept with a rejected or closed claim, as the screen words it.
+  # An approved one's is what the claim said before, so it isn't shown.
+  def decision_note(decided)
+    return if decided[:status] == "merged"
+
+    decided[:note].to_s.gsub(/\bhuman:/, "").gsub(/\bcandidate #/i, "#").presence
   end
 
   # Reply to a visitor's correction: their address, a subject, and the page.

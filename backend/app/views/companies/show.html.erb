@@ -1,3 +1,4 @@
+<%= render "shared/view_in_admin", record: @organization %>
 <%= page_cache("company", @organization.id, version: PageStamps.version(:company, @organization.id)) do %>
 <%
   p = (@profile ||= @load_profile.call)
@@ -18,7 +19,7 @@
 <main class="nd-page nd-page--company">
   <%# In the body, not the head: Turbo keeps head scripts from earlier pages, which would pile up one graph per profile visited. %>
   <%= json_ld_tag(company_json_ld(p, page_url: company_url(slug: p.slug))) %>
-  <%= render "shared/breadcrumb", trail: page_trail(p.category, p.name) %>
+  <%= render "shared/breadcrumb", trail: page_trail(p.category, p.name), category: p.category %>
 
   <%
     # No counts beside the headings, labels or index (Tosin, 28 Dec).

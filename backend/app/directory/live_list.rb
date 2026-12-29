@@ -74,7 +74,7 @@ class Directory::LiveList
 
   # Every tag's ids for every kind of record, in one cache entry (one read when warm; Copilot), until a change.
   def self.tag_map
-    Current.live_tag_map ||= Rails.cache.fetch([ "live-tag-map", stamp ], expires_in: 10.minutes) do
+    Current.live_tag_map ||= Rails.cache.fetch([ "live-tag-map", Directory::Checks.all.size, stamp ], expires_in: 10.minutes) do
       Directory::Checks::FACT_MODELS.flat_map do |model|
         Directory::Checks.all.filter_map do |tag|
           [ "#{tag.key}|#{model.name}", tag.ids(model) ] if tag.applies_to?(model)
@@ -114,6 +114,13 @@ class Directory::LiveList
   def neighbours(type, id)
     index = keys.index([ type, id ]) or return
     { index: index + 1, total: keys.size, previous: (keys[index - 1] if index.positive?), next: keys[index + 1] }
+  end
+
+  # The groups of filters to offer: industry groups hold companies only, so
+  # the other tabs leave them out unless one is chosen.
+  def groups
+    companies = %w[all companies].include?(tab)
+    Directory::Checks::GROUPS.select { |group, _| group != "group" || companies || chosen[group].any? }
   end
 
   def chosen?(key) = chosen.values.flatten.include?(key)

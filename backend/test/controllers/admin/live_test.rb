@@ -48,6 +48,46 @@ class Admin::LiveTest < ActionDispatch::IntegrationTest
     assert_select "a", text: "Clear all"
   end
 
+  def in_role(company, key)
+    role = OrganizationRole.create!(organization: company, role: Role.find_by(key:) || Role.create!(key:, name: key.humanize), **VERIFIED)
+    Evidence.create!(subject: role, source: @web, quote: "x", found_by: "human")
+  end
+
+  test "Industry group narrows to its companies: several are OR, other groups AND, and Previous and Next keep it (#281)" do
+    fuel, parts, both, neither = %w[Fuel Parts Both Neither].map { |name| company("#{name} Bucket Co") }
+    [ fuel, both ].each { |each| in_role(each, "fuel") }
+    [ parts, both ].each { |each| in_role(each, "components") }
+
+    get admin_live_path(tab: "companies", q: "Bucket Co", group: "fuel")
+    assert_equal [ both, fuel ].map(&:name), names.sort
+    assert_select ".nd-live__group .type-kicker", "Industry group"
+    assert_select "a.nd-fchip[aria-current=true]", /Fuel and materials\s+2/
+    assert_select "a.nd-fchip[title=?]", "Components and manufacturing", /Components\s+3/
+    assert_select "input[type=hidden][name=group][value=fuel]"
+
+    get admin_live_path(tab: "companies", q: "Bucket Co", group: "fuel,components")
+    assert_equal [ both, fuel, parts ].map(&:name), names.sort, "a company in two groups is listed once"
+    assert_not_includes names, neither.name
+
+    get admin_live_path(tab: "companies", q: "Bucket Co", group: "fuel", source: "nrc")
+    assert_empty names
+
+    back = admin_live_path(tab: "companies", q: "Bucket Co", group: "fuel")
+    get admin_record_path(type: "Organization", id: fuel.id, back:)
+    assert_select ".nd-itemnav", /of 2/
+  end
+
+  test "Industry group is offered where companies are listed, or to clear one already chosen" do
+    offered = -> { css_select(".nd-live__group .type-kicker").map(&:text).include?("Industry group") }
+
+    { "all" => true, "companies" => true, "plants" => false, "reactors" => false, "links" => false }.each do |tab, expected|
+      get admin_live_path(tab:)
+      assert_equal expected, offered.call, tab
+    end
+    get admin_live_path(tab: "plants", group: "fuel")
+    assert offered.call
+  end
+
   test "gap and flag counts follow the Status filter: by default, only what visitors see (Data Quality, #283)" do
     company("Seen Co")
     company("Gone Lonely Co").unpublish!(by: "human:tosin", reason: "Test")
