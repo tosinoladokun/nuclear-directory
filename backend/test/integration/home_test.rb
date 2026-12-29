@@ -35,6 +35,11 @@ class HomeTest < ActionDispatch::IntegrationTest
     assert_equal [ "Waste and decommissioning", "Power plant owners and operators" ], names
   end
 
+  test "one line under the name says what the site is, in Tosin's words" do
+    get root_path
+    assert_select "h1.nd-home__wordmark + p.nd-home__tagline", text: "A reference to the companies and facilities of the US nuclear industry.", count: 1
+  end
+
   test "the home page has one job: search" do
     get root_path
 

@@ -136,7 +136,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the about page's summary is one sentence: what the directory is (Tosin, 27 Nov)" do
     get about_path
-    assert_select "p.nd-info__summary", text: "Nuclear Directory is a free reference to the companies and plants of the US nuclear industry."
+    assert_select "p.nd-info__summary", text: "Nuclear Directory is a reference to the companies and facilities of the US nuclear industry."
   end
 
   test "the about page lists the public sources a fact needs, as a list (Tosin, 27 Nov)" do
@@ -178,7 +178,8 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the about page: the facts, who runs it with a link to Tosin, and no profit line" do
     get about_path
-    %w[Covers Sources Data\ licence Code\ licence Dataset Price].each { |label| assert_select ".nd-glance dt", text: /#{label}/ }
+    %w[Covers Sources Data\ licence Code\ licence Dataset].each { |label| assert_select ".nd-glance dt", text: /#{label}/ }
+    assert_select ".nd-glance dt", text: "Price", count: 0
     assert_select ".nd-glance", text: /v2026\.11/
     assert_select "#who ~ p, #who + p", /builds and runs Nuclear Directory\. Hosting is supported by Render\./
     assert_select "a[href='https://tosinoladokun.com']", "Tosin Oladokun"
