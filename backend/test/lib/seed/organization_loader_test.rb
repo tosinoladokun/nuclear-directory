@@ -1292,6 +1292,16 @@ class Seed::OrganizationLoaderTest < ActiveSupport::TestCase
     assert role.reload.verified?
   end
 
+  test "a rejection that doesn't say who made it stands" do
+    load_acme
+    role = OrganizationRole.sole
+    role.update_columns(verification_status: "rejected", verified_by: nil)
+    again = load_seed
+
+    assert role.reload.rejected?
+    assert_match "rejected by a person", again.left_alone.sole
+  end
+
   test "a company a person took off stays off, with nothing in its file added; links to it don't stop the load" do
     load_acme
     acme = Organization.find_by!(slug: "acme")

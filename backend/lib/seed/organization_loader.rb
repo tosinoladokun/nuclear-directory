@@ -217,9 +217,10 @@ module Seed
 
       # Whether a person rejected, took off or merged away this record. Only a
       # person takes one off; the pipeline can reject its own proposals, and
-      # a file Tosin approved still outranks that.
+      # a file Tosin approved still outranks that. A rejection that doesn't say
+      # who made it counts as a person's (Database, #1149).
       def decided_against?(record)
-        record.present? && record.closed? && (record.unpublished? || record.human_reviewed?)
+        record.present? && record.closed? && (record.unpublished? || !record.verified_by.to_s.start_with?("agent:"))
       end
 
       # True when a person decided against the record: nothing is written, and it's listed.
