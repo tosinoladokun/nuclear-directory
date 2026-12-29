@@ -8,8 +8,9 @@
   <nav class="nd-breadcrumb" aria-label="Breadcrumb">
     <ol>
       <% crumbs.each do |label, path| %>
-        <% short = local_assigns[:category]&.short_name if local_assigns[:category]&.name == label && label.length > 24 %>
-        <li><%= link_to path, class: "nd-link nd-link--muted", title: label do %><% if short && short != label %><span class="nd-breadcrumb__full"><%= label %></span><span class="nd-breadcrumb__short <%= "nd-breadcrumb__short--long" if label.length > 28 %>"><%= short %></span><% else %><%= label %><% end %><% end %></li>
+        <% short = local_assigns[:category]&.short_name if local_assigns[:category]&.name == label && label.length > 24
+           short = nil if short == label %>
+        <li><%= link_to path, class: "nd-link nd-link--muted", title: label, aria: { label: (label if short) } do %><% if short %><span class="nd-breadcrumb__full"><%= label %></span><span class="nd-breadcrumb__short <%= "nd-breadcrumb__short--long" if label.length > 28 %>"><%= short %></span><% else %><%= label %><% end %><% end %></li>
       <% end %>
     </ol>
   </nav>

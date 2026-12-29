@@ -33,9 +33,9 @@ class BreadcrumbTest < ApplicationSystemTestCase
       resize_viewport(width, 800)
       companies.each do |category, company|
         visit company_path(slug: company.slug)
-        text, cut, title = page.evaluate_script("(() => { const a = [...document.querySelectorAll('.nd-breadcrumb a')].pop(); return [a.innerText.trim(), a.scrollWidth > a.clientWidth, a.title] })()")
+        text, cut, title, spoken = page.evaluate_script("(() => { const a = [...document.querySelectorAll('.nd-breadcrumb a')].pop(); return [a.innerText.trim(), a.scrollWidth > a.clientWidth, a.title, a.ariaLabel || a.innerText.trim()] })()")
         assert_equal false, cut, "#{category.name} at #{width}"
-        assert_equal category.name, title
+        assert_equal [ category.name ] * 2, [ title, spoken ], "a screen reader hears the full name at #{width}"
         assert_includes [ category.name, category.short_name ], text
         assert_equal category.name, text, "at #{width}" if width >= 375
       end
