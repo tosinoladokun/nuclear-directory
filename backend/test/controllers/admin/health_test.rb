@@ -55,7 +55,7 @@ class Admin::HealthTest < ActionDispatch::IntegrationTest
     assert_equal DataAudit.latest.updated_at.as_json, check["ran_at"]
     assert_equal DataAudit::LEVELS.values.flatten, check["checks"].pluck("key")
     twice = check["checks"].find { |row| row["key"] == "duplicate-company" }
-    assert_equal({ "level" => "high", "count" => 2, "before" => 0, "records_from" => "check" }, twice.slice("level", "count", "before", "records_from"))
+    assert_equal({ "level" => "high", "count" => 2, "before" => 0 }, twice.slice("level", "count", "before"))
     assert_equal twins.map { |company| { "type" => "Organization", "id" => company.id, "name" => company.name, "new" => true } }, twice["records"]
 
     get api_dq_health_path

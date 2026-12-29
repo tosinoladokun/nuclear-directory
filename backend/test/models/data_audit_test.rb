@@ -36,11 +36,11 @@ class DataAuditTest < ActiveSupport::TestCase
     audit = DataAudit.latest
     assert_equal refs, audit.found["duplicate-company"]
     assert_equal refs, audit.new_since(audit.previous)["duplicate-company"]
-    assert_nil audit.found["single-source"], "only the serious ones are kept by record"
+    assert_empty audit.new_since(audit.previous).except(*DataAudit::SERIOUS), "only the serious ones are compared"
     assert_empty audit.new_since(audit)
   end
 
-  test "the details list up to 20 records a check, new ones first, and look up those the audit only counted" do
+  test "the details list up to 20 records a check, new ones first, as the audit kept them" do
     old = twins
     travel_to(1.day.ago) { DataAudit.record! }
     added = Array.new(21) { |n| Organization.create!(name: "Newer Co #{n}", **VERIFIED) }
@@ -51,8 +51,12 @@ class DataAuditTest < ActiveSupport::TestCase
     assert_equal [ true, true, false, false ], checks["duplicate-company"][:records].pluck(:new)
     counted = checks["no-category"]
     assert_operator counted[:count], :>, added.size
-    assert_equal [ DataAudit::LISTED, "now" ], [ counted[:records].size, counted[:records_from] ]
+    assert_equal DataAudit::LISTED, counted[:records].size
     assert_not counted[:records].first.key?(:new)
+
+    # An audit from before the first few were kept says so, rather than none.
+    DataAudit.latest.tap { |audit| audit.update!(found: audit.found.slice(*DataAudit::SERIOUS)) }
+    assert_nil DataAudit.latest.details[:checks].find { |check| check[:key] == "no-category" }[:records]
   end
 
   test "the report names the serious ones, with the count before" do
