@@ -138,10 +138,13 @@ class CompanyProfile
       .includes(:to_organization, evidence: :source).select { |link| held_today?(link) && link.evidence.any? }.sort_by { |link| link.to_organization.name }
   end
 
+  # Never a link that has ended: the page would list a plant under "as operator" years after its license moved.
+  # One that hasn't started yet stays, as on a planned plant.
   def plant_links
     @plant_links ||= begin
       organization.facility_relationships.published
         .where(facility_id: DirectoryListing.new.public_facilities.select(:id))
+        .where("facility_relationships.ended_on IS NULL OR facility_relationships.ended_on > ?", Date.current)
         .includes({ facility: [ { evidence: :source }, { parent: { evidence: :source } } ] }, { deal_terms: { evidence: :source } }, evidence: :source).to_a
         .select { |link| link.evidence.any? }
         .sort_by { |link| [ link.relationship_type, link.facility.name ] }
