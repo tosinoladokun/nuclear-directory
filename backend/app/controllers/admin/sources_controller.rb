@@ -17,6 +17,7 @@ class Admin::SourcesController < Admin::BaseController
     @research = SourceCatalog.research
     @rows = DataQuality::Status.by_kind
     @runs_by_kind = @rows.index_by(&:source_kind)
+    @helper_runs = SourceCatalog.helpers_last_run
     # Each row's last failure, in two queries for all of them (#1029).
     @failures = SourceCatalog.failures(@official.reject(&:soon).filter_map { |entry| entry.kind if @runs_by_kind.key?(entry.kind) })
   end
@@ -27,7 +28,9 @@ class Admin::SourcesController < Admin::BaseController
     @counts = STATUS_CHIPS.index_with { |status| all.count { |document| document.status == status } }
     @status = params[:status].presence_in(STATUS_CHIPS)
     @documents = @status ? all.select { |document| document.status == @status } : all
-    @runs = SourceCatalog.runs(@entry.kind) if @entry.kind
+    if SourceCatalog::HELPERS.key?(@entry.kind) then @helper_runs = SourceCatalog.helper_runs(@entry.kind)
+    elsif @entry.kind then @runs = SourceCatalog.runs(@entry.kind)
+    end
   end
 
   def search

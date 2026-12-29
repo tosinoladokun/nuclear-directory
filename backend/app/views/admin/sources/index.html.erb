@@ -49,7 +49,12 @@
               <%= link_to entry.name, admin_source_path(key: entry.key), class: "nd-link" %>
             <% end %>
             <% if entry.note %><span class="type-data-sm text-ink-muted"> · <%= entry.note %></span><% end %>
-            <% if run && !entry.soon %>
+            <% if (helper_run = @helper_runs[entry.kind]) %>
+              <details class="nd-sources__run">
+                <summary class="type-small text-ink-muted">Last run</summary>
+                <p class="type-data text-ink-muted"><%= helper_run.started_at.strftime("%-d %b %H:%M") %> · <%= helper_read(entry.kind, helper_run) %></p>
+              </details>
+            <% elsif run && !entry.soon %>
               <details class="nd-sources__run">
                 <summary class="type-small text-ink-muted">Last run</summary>
                 <% if (failure = @failures[entry.kind]) %>

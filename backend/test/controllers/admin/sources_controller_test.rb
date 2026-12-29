@@ -132,6 +132,43 @@ class Admin::SourcesControllerTest < ActionDispatch::IntegrationTest
     assert_select "section[aria-label='Last runs'] td", /Failed · Timeout reading the list/
   end
 
+  def crawl(kind, stats, at: 1.hour.ago, **attributes)
+    CrawlRun.create!(stage: "crawl", source_kind: kind, status: "succeeded", started_at: at, finished_at: at, stats:, **attributes)
+  end
+
+  test "a helper source shows its crawler's last crawl and what that got from it (#310)" do
+    travel_to Time.zone.parse("2026-12-28 12:00")
+    crawl("nrc_reactor_list", { "list" => "unchanged", "status_file" => "changed" })
+    crawl("nrc_reactor_list", { "list" => "unchanged", "status_file" => "error" }, at: 1.day.ago)
+    crawl("nrc_reactor_list", { "stopped" => "list page blocked", "list" => "blocked" }, at: 2.days.ago)
+    crawl("eia_generators", {}, status: "failed", error: "EIA 860M page: HTTP 503")
+    crawl("usaspending_doe_awards", { "api" => "ok" }, at: 3.hours.ago)
+    crawl("usaspending_doe_awards", { "api" => "skipped_recent" })
+    crawl("eia_plants", { "index" => "unchanged" }, at: 2.hours.ago)
+    crawl("eia_owners", { "index" => "skipped_recent" })
+    sign_in_as users(:admin)
+
+    get admin_sources_path
+    last_run = ->(name) { css_select("tr").find { |row| row.css("td a").first&.text == name }.css("details.nd-sources__run p").text.squish }
+    assert_equal "28 Dec 11:00 · Read, changed", last_run.("NRC power status")
+    assert_equal "28 Dec 11:00 · Not read: EIA 860M page: HTTP 503", last_run.("EIA-860M index")
+    assert_equal "28 Dec 09:00 · Read", last_run.("USAspending API"), "a rerun that skipped the read isn't its last run"
+    assert_equal "28 Dec 10:00 · Read, no change", last_run.("EIA-860 index")
+
+    get admin_source_path(key: "nrc_power_status")
+    assert_select "section[aria-label='Last runs'] p", "Read by NRC reactor list"
+    assert_equal [ "28 Dec 11:00 Read, changed", "27 Dec 12:00 Not read: a page didn't answer", "26 Dec 12:00 Not read: list page blocked" ],
+      css_select("section[aria-label='Last runs'] tbody tr").map { |row| row.text.squish }
+  end
+
+  test "every helper's crawlers are real, and none has runs of its own" do
+    SourceCatalog::HELPERS.each do |kind, helper|
+      assert SourceCatalog::OFFICIAL.key?(kind), kind
+      assert_empty helper[:crawlers] - SourceCatalog::OFFICIAL.keys, kind
+      assert_not_includes SourceCatalog::HELPERS.values.flat_map { |each| each[:crawlers] }, kind
+    end
+  end
+
   test "a source's page: a crawl that failed after a good match, or before any, says so" do
     CrawlRun.create!(stage: "match", source_kind: "nrc_reactor_list", status: "succeeded", started_at: 2.days.ago, finished_at: 2.days.ago,
       stats: { "candidates" => 10, "confirmed" => 9 })
