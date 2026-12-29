@@ -140,13 +140,18 @@ class DataQuality::Plugins::WirePress < DataQuality::Plugins::TradePress
     nil
   end
 
+  # A short all-capitals name as a whole word, and never as part of a longer
+  # name joined by "&": SCE (Southern California Edison) isn't in "SCE&G"
+  # (South Carolina Electric & Gas) (DQ, 28 Dec).
+  def self.short_name(name) = /(?<![[:alnum:]]|[[:alnum:]]&)#{Regexp.escape(name)}(?![[:alnum:]]|&[[:alnum:]])/
+
   # Also a short all-capitals name in the directory (TVA, EPRI is long
   # enough already), as a whole word in capitals: never an ordinary word.
   def named_in(text)
     @acronyms ||= @directory.published_names.flat_map do |type, names|
       names.select { |name| name.length < MIN_NAME && name.match?(/\A[A-Z0-9&]{2,3}\z/) }.map { |name| [ type, name ] }
     end
-    short = @acronyms.filter_map { |type, name| { "name" => name, "type" => type } if text.match?(/(?<![[:alnum:]])#{Regexp.escape(name)}(?![[:alnum:]])/) }
+    short = @acronyms.filter_map { |type, name| { "name" => name, "type" => type } if text.match?(DataQuality::Plugins::WirePress.short_name(name)) }
     (super + short).uniq { |hit| hit["name"].downcase }
   end
 
