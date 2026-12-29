@@ -35,14 +35,15 @@ class Directory::ConflictsTest < ActiveSupport::TestCase
       [ "Wolf Creek Nuclear Operating Corp.", "Wolf Creek Nuclear Optg Corp" ],
       [ "Seminole Electric Cooperative", "Seminole Elec Co-op - (FL)" ] ].map { |names| names.map { |name| company(name) } }
     web = [ company("Alpha Fuel", website: "https://www.alphafuel.com", domain: "alphafuel.com"), company("Beta Isotopes", website: "https://alphafuel.com/") ]
-    paged = company("Alpha Division", website: "https://alphafuel.com/division", domain: "www.alphafuel.com")
+    paged = company("Zeta Division", website: "https://zetagroup.com/division", domain: "zetagroup.com")
+    host = company("Zeta Labs", website: "https://zetagroup.com")
     child = company("Alpha Child", website: "https://parent.example.com")
     parent = company("Epsilon Parent", website: "https://parent.example.com")
     Relationship.create!(from_organization: child, to_organization: parent, relationship_type: "subsidiary_of", **VERIFIED)
     apart = [ company("Northern States Power Co - Wisconsin"), company("Gamma Power"), company("Gamma Nuclear") ]
     pending = Organization.create!(name: "Gamma Power Company")
 
-    everyone = [ *pairs.flatten, *web, *apart, paged, child, parent, pending ].map(&:id)
+    everyone = [ *pairs.flatten, *web, *apart, paged, host, child, parent, pending ].map(&:id)
     assert_equal [ *pairs.flatten, *web ].map(&:id).sort, (ids("duplicate-company", Organization) & everyone).sort
   end
 
@@ -70,7 +71,7 @@ class Directory::ConflictsTest < ActiveSupport::TestCase
       "Stopped 1" => ->(_) { 0 }, "Short 1" => ->(ago) { 0 if ago < 100 }, "Odd 1" => ->(ago) { ago == 5 ? "" : 0 }
     }
     lines = units.flat_map { |unit, power| year.each_with_index.filter_map { |day, ago| (value = power.(ago)) && "#{day}|#{unit}|#{value}" } }
-    Source.create!(url: "https://www.nrc.gov/status.txt", source_kind: "nrc_power_status", content_text: [ "ReportDt|Unit|Power", *lines ].join("\r\n"), content_sha256: "a", fetched_at: Time.current)
+    Source.create!(url: "https://www.nrc.gov/status.txt", source_kind: "nrc_power_status", crawl_status: "ok", content_text: [ "ReportDt|Unit|Power", *lines ].join("\r\n"), content_sha256: "a", fetched_at: Time.current)
     reactors = [ "Idle 1", "Shearon Harris 1", "Refuel 1", "Short 1", "Odd 1" ].each_with_index
       .map { |name, index| site(name, status: "operating", nrc_docket: "0500090#{index}") }
     stopped = site("Stopped 1", status: "not_operating", nrc_docket: "05000909")
