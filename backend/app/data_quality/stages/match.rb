@@ -522,6 +522,8 @@ class DataQuality::Stages::Match < DataQuality::Stage
       end
       earlier = plugin ? plugin.earlier_editions(candidate.source) : []
       others = ::Source.where(id: cited - earlier, source_kind: candidate.source.source_kind).where.not(id: candidate.source_id).order(:id).to_a
+      # And any page the claim itself counts, cited yet or not: it may have changed since.
+      others |= plugin.pages_counted(candidate) if plugin
       return if others.empty?
 
       changes = DataQuality::Differences.changes(candidate, existing, directory:)

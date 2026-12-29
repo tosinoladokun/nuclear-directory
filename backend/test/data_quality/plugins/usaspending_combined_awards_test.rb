@@ -18,9 +18,10 @@ class DataQuality::Plugins::UsaspendingCombinedAwardsTest < ActiveSupport::TestC
     "89233125FNA400743, 89233123FNA400535, DENE0008744 and 1 more.".freeze
 
   setup do
+    @crawled = Time.current.floor
     @doe = company(FUNDER)
     @bwxt = company("BWXT", aliases: [ ENERGY, OPERATIONS, NOG, ENRICHMENT ].map(&:first))
-    Source.create!(url: Plugin::API_URL, source_kind: Plugin::INDEX_SOURCE_KIND, crawl_status: "ok", fetched_at: Time.current)
+    Source.create!(url: Plugin::API_URL, source_kind: Plugin::INDEX_SOURCE_KIND, crawl_status: "ok", fetched_at: @crawled)
   end
 
   def company(name, aliases: [])
@@ -38,7 +39,7 @@ class DataQuality::Plugins::UsaspendingCombinedAwardsTest < ActiveSupport::TestC
           "search" => "nuclear_contracts", "generated_award_id" => "CONT_AWD_#{id}", "description" => "NUCLEAR FUEL WORK" }[column] }
       end
     end
-    source.update!(content_text: text, content_sha256: Digest::SHA256.hexdigest(text), fetched_at: Time.current)
+    source.update!(content_text: text, content_sha256: Digest::SHA256.hexdigest(text), fetched_at: @crawled)
     source
   end
 
@@ -164,14 +165,68 @@ class DataQuality::Plugins::UsaspendingCombinedAwardsTest < ActiveSupport::TestC
     combined = claim.reload
     assert plugin.includes_page?(combined, pages.first)
 
-    pages.second.update!(fetched_at: 1.day.ago)
-    refute plugin.includes_page?(combined, pages.first), "a recipient the search left out"
+    index = Source.find_by!(url: Plugin::API_URL)
+    pages.second.update!(fetched_at: @crawled - 30.minutes)
+    refute plugin.includes_page?(combined, pages.first), "a recipient the search left out, even minutes later"
     assert_empty plugin.release_combined_claims
-    pages.second.update!(fetched_at: Time.current, crawl_status: "blocked")
+    pages.second.update!(fetched_at: @crawled, crawl_status: "blocked")
     refute plugin.includes_page?(combined, pages.first), "a page that failed"
     pages.second.update!(crawl_status: "ok")
-    Source.find_by!(url: Plugin::API_URL).update!(fetched_at: 1.day.from_now)
+    index.update!(status_reason: "timeout")
     refute plugin.includes_page?(combined, pages.first), "a night the search failed"
+    index.update!(status_reason: nil)
+    assert plugin.includes_page?(combined, pages.first)
+  end
+
+  test "a claim that counts a page its link doesn't cite is refused once that page changes" do
+    cited, counted = page(OPERATIONS), page(NOG)
+    link = published_link([ cited ], description: "1 award")
+    claim = held(cited, "x")
+    claim.update!(status: "new", notes: nil)
+    plugin.refresh_open_claims
+    match!
+    assert claim.reload.status_matched?, claim.notes
+
+    store(counted, NOG, [ NOG.first, "DENE0009999", "5000000.00", "2026-01-01" ])
+
+    refute DataQuality::Review.approve([ claim.id ], by: TOSIN).sole.ok?
+    assert_equal "1 award", link.reload.description
+  end
+
+  test "a rejected total isn't asked again when a page is read again with the same total" do
+    pages = [ ENERGY, OPERATIONS, NOG ].map { |award| page(award) }
+    published_link(pages.first(2))
+    claim = held(pages.last, "x")
+    nightly!
+    DataQuality::Review.reject([ claim.id ], by: TOSIN, reason: "no")
+
+    pages.each { |source| source.update!(extracted_sha256: nil, extracted_rows_sha256: nil) }
+    DataQuality::Pipeline.run(KIND, plugin:, only: %w[extract match])
+    nightly!
+
+    assert_empty links.where(status: %w[new matched])
+    assert(links.where.not(id: claim.id).all? { |each| each.notes.start_with?(Plugin::WAITS_FOR_TOTAL) })
+  end
+
+  test "a page the published total counts but doesn't cite is cited on the next crawl" do
+    pages = [ ENERGY, OPERATIONS ].map { |award| page(award) }
+    link = published_link([ pages.first ])
+    pages.each { |source| source.update!(extracted_sha256: source.content_sha256) }
+
+    nightly!
+
+    assert_equal pages.map(&:id), Evidence.where(subject: link).distinct.pluck(:source_id).sort
+    assert_equal [ "confirmed" ], links.map(&:status)
+    nightly!
+    assert_equal 1, links.count
+  end
+
+  test "a small-business grant on a sister recipient's page holds the company's link claim too" do
+    contract, grant = page(OPERATIONS), page(NOG)
+    grant.update!(content_text: grant.content_text.sub("nuclear_contracts", "small_business"))
+
+    assert_equal Plugin::SMALL_BUSINESS_HOLD, plugin.hold_for_review(Candidate.new(kind: "relationship", source: contract))
+    assert_nil plugin.hold_for_review(Candidate.new(kind: "deal_term", source: contract)), "its own award isn't"
   end
 
   test "a cited page of another company's is never included" do
