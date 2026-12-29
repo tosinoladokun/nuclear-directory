@@ -589,8 +589,12 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
       unassigned = unusable.to_set { |row| row["generated_award_id"] }
       running = kept.values.flat_map(&:to_a).select { |_, row| row["end_date"].to_s >= Date.current.iso8601 && unassigned.exclude?(row["generated_award_id"]) }
         .map(&:first)
+      # Only those a person wasn't asked about yet count towards the cap: the others stay kept until they end.
+      new_to_ask = running.select { |claim| ask_about?(claim) }
+      new_to_ask = [] if new_to_ask.size > MAX_ASKED
+      new_to_ask.each { |claim| ask_about(claim, run) }
       stats.merge({ "kept" => kept.values.sum(&:size), "kept_still_running" => running.size, "kept_unreadable" => unreadable,
-        "asked" => running.size > MAX_ASKED ? 0 : running.count { |claim| ask_about(claim, run) } }.reject { |_, count| count.zero? })
+        "asked" => new_to_ask.size }.reject { |_, count| count.zero? })
     end
 
     # Whether the page's rows changed.
@@ -641,23 +645,24 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
       nil
     end
 
-    # One review item for a published award that left the answer before it was
-    # over: it may have been cut below the search's smallest amount, or
-    # cancelled. Its kept row means match never finds it dropped. Asked once
-    # for each amount and dates. Returns whether it asked.
-    def ask_about(claim, run)
+    # Whether a published award's amount and dates weren't asked about yet.
+    def ask_about?(claim)
       return false unless claim.subject_id && @directory.published?(type: claim.subject_type, id: claim.subject_id)
 
       values = claim.payload.slice("amount_usd", "starts_on", "ends_on")
       asked = Candidate.where(subject_type: claim.subject_type, subject_id: claim.subject_id, review_origin: "dropped")
         .reject { |flag| flag.status_rejected? && flag.notes.to_s.start_with?(DataQuality::Stages::Match::FLAGGED_BY_MISTAKE) }
-      return false if asked.any? { |flag| flag.payload.slice(*values.keys) == values }
+      asked.none? { |flag| flag.payload.slice(*values.keys) == values }
+    end
 
+    # One review item for a published award that left the answer before it was
+    # over: it may have been cut below the search's smallest amount, or
+    # cancelled. Its kept row means match never finds it dropped.
+    def ask_about(claim, run)
       claim.source.candidates.create!(kind: "deal_term", payload: claim.payload, quote: claim.quote, status: "needs_review", review_origin: "dropped",
         subject_type: claim.subject_type, subject_id: claim.subject_id, crawl_run: run,
         notes: "No longer in USAspending's award search as read on #{Date.current}, though it isn't over yet: it may have been cut or cancelled. " \
           "The company's total still counts it. #{DataQuality::UnlistedPages::KEEP_OR_UNPUBLISH}")
-      true
     end
 
     # "3 awards from the U.S. Department of Energy totaling $2.62 billion

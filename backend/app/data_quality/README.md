@@ -531,8 +531,8 @@ only, the one with its newest claim, so an award that moved to another recipient
 stats count these as `kept`, and as `kept_unreadable` when neither the stored rows nor a claim's quote has its row.
 
 One that isn't over yet is also counted as `kept_still_running`. It may have been cut below the search's smallest
-amount, or cancelled, so each gets one "no longer listed" item for a person (`asked`). If more than `MAX_ASKED` leave
-like that, nobody is asked: the search is probably missing something, as when USAspending added the award type codes
+amount, or cancelled, so each gets one "no longer listed" item for a person (`asked`). If more than `MAX_ASKED` not
+asked about yet have left like that, nobody is asked: the search is probably missing something, as when USAspending added the award type codes
 F001 and F002 in late 2026.
 
 "Similar" means the same leading distinctive word, ignoring unit numbers and

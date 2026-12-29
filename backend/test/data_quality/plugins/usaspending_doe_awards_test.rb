@@ -472,6 +472,16 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_not source.candidates.exists?(review_origin: "dropped")
   end
 
+  test "an award already asked about doesn't use up the night's limit" do
+    running = CENTRUS.map { |award| award.merge("End Date" => 2.years.from_now.to_date.iso8601) }
+    @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => running, "page_metadata" => { "hasNext" => false } }
+    publish_centrus!
+    stub_const(Plugin, :MAX_ASKED, 1) do
+      assert_equal [ 1, 1 ], next_day_answer([ running.last ]).values_at("kept_still_running", "asked")
+      assert_equal [ 2, 1 ], next_day_answer([]).values_at("kept_still_running", "asked")
+    end
+  end
+
   test "an award listed without a usable recipient ID stays on its page, and nobody is asked about it" do
     running = CENTRUS.first.merge("End Date" => 2.years.from_now.to_date.iso8601)
     @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => [ running, CENTRUS.last ], "page_metadata" => { "hasNext" => false } }
