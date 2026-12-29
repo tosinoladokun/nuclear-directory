@@ -106,6 +106,9 @@ module DirectoryHelper
     "mailto:#{CORRECTIONS_EMAIL}?" + { subject: "Correction: #{subject}", body: "Page: #{request.base_url}#{page}\n\nWhat should change:\n" }
       .to_query.gsub("+", "%20")
   end
+  # The key facts that have something to show; a page with none leaves its Glance panel out, not an empty box.
+  def glance_facts(facts) = facts.select { |fact| fact[:value].present? || fact[:list].present? }
+
   def plant_url_for(facility) = plant_path(slug: facility.slug)
 
   def relationship_verb(type) = RELATIONSHIP_VERBS.fetch(type.to_s)

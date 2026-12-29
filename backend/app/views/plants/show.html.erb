@@ -78,7 +78,8 @@
       <%= render "shared/page_head", name: p.name, about:, tags:, status: %>
     </div>
 
-    <div class="nd-company__glance"><%= render "shared/glance", facts: %></div>
+    <%# No key facts, no empty card. %>
+    <% if glance_facts(facts).any? %><div class="nd-company__glance"><%= render "shared/glance", facts: %></div><% end %>
 
     <div class="nd-company__main nd-secs">
       <%= render "shared/latest", items: p.latest if p.latest.any? %>

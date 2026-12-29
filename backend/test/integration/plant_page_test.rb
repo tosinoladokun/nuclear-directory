@@ -328,6 +328,14 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     assert_response :moved_permanently
   end
 
+  test "a plant with no key facts has no empty panel" do
+    bare = Facility.create!(name: "Bare Station", slug: "bare-station", verification_status: "verified", verified_by: "human:tosin")
+    get plant_path(slug: bare.slug)
+    assert_response :success
+    assert_select "h1", "Bare Station"
+    assert_select ".nd-glance, .nd-company__glance", count: 0
+  end
+
   test "key facts: value first, status with its units, capacity with its basis, no checked date or verified badge" do
     get plant_path(slug: "plant-vogtle")
 

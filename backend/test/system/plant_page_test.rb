@@ -99,4 +99,24 @@ class PlantPageSystemTest < ApplicationSystemTestCase
       assert_equal 0, page.evaluate_script("document.documentElement.scrollWidth - document.documentElement.clientWidth"), "no sideways scroll"
     end
   end
+
+  test "the unit a link opened is one shaded band, 8px past its text on the left and in view, with no sideways scroll" do
+    [ 320, 360, 390, 1440 ].each do |width|
+      resize_viewport(width, 800)
+      visit "about:blank"
+      visit plant_path(slug: @vogtle.slug, anchor: "unit-unit-4")
+      assert_selector "tr#unit-unit-4:target"
+      band = page.evaluate_script(<<~JS)
+        (() => {
+          const row = document.querySelector("tr:target"), cells = [...row.children], css = getComputedStyle, box = row.getBoundingClientRect()
+          const clear = (e) => css(e).backgroundColor === "rgba(0, 0, 0, 0)"
+          // Shaded once: by the row where its cells have gaps (phones), by the cells in the table.
+          return { whole: innerWidth < 640 ? !clear(row) && cells.every(clear) : clear(row) && cells.every((cell) => !clear(cell)),
+            reach: css(innerWidth < 640 ? row : cells[0]).boxShadow.includes("-8px 0px 0px"), room: box.left - 8 >= 0, seen: box.top >= 0 && box.bottom <= innerHeight }
+        })()
+      JS
+      assert_equal({ "whole" => true, "reach" => true, "room" => true, "seen" => true }, band, "at #{width}")
+      assert_equal 0, page.evaluate_script("document.documentElement.scrollWidth - document.documentElement.clientWidth"), "no sideways scroll at #{width}"
+    end
+  end
 end
