@@ -1,0 +1,69 @@
+name: deploy-check
+
+# Opens a few pages of the live site right after each deploy (#284), so a
+# deploy that breaks one is caught in minutes. Render tells GitHub when a
+# deploy is live (a deployment status); uptime.yml keeps looking between
+# deploys. The pages and what each must hold: .github/scripts/deploy_check.sh.
+#
+# A failure opens one "deploy-check" issue, assigned to the owner so GitHub
+# tells them (nobody watches the repository). The next good check comments and
+# closes it. The run itself ends green, as uptime.yml's does: a red run would
+# sit on main's commit, and Render deploys only commits whose checks pass. The
+# label isn't uptime's "outage", because that check closes its issue after
+# looking at three pages only.
+# Read-only on the site. No secrets, no accounts.
+
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    # The live site only: a preview deploy has another environment name.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'main - nuclear-directory')
+    # On the job, not the workflow: a "deploy started" event would otherwise
+    # take the waiting place of a real check, then skip. When two deploys wait,
+    # only the newest is checked, which is what is live by then.
+    concurrency:
+      group: deploy-check
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Look at the pages
+        id: pages
+        env:
+          SITE: https://nuclear-directory.org
+        run: .github/scripts/deploy_check.sh
+
+      - name: Open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILURES: ${{ steps.pages.outputs.failures }}
+          COMMIT: ${{ github.event.deployment.sha || github.sha }}
+        run: |
+          set -eu
+          gh label create deploy-check --color B60205 --description "A page failed the check after a deploy" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label deploy-check --state open --json number --jq '.[0].number // empty')
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$FAILURES" ]; then
+            body=$(printf 'After the deploy of %s, these failed 3 tries, 20 s apart:\n\n%s\n\nRun: %s\n\nOwner: Infrastructure. If the deploy caused it, roll back on Render or revert the merge.' "$COMMIT" "$FAILURES" "$run_url")
+            if [ -z "$open" ]; then
+              gh issue create --repo "$GITHUB_REPOSITORY" --label deploy-check --assignee "$GITHUB_REPOSITORY_OWNER" --title "Check after deploy failed: $(date -u +'%d %b %H:%M UTC')" --body "$body"
+            else
+              gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+            fi
+            echo "A page failed (reported in the issue; this run stays green on purpose)"
+          elif [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Every page passed after the deploy of $COMMIT ($run_url)."
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY"
+          fi
