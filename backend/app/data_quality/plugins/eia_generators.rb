@@ -42,6 +42,8 @@ class DataQuality::Plugins::EiaGenerators < DataQuality::Plugin
     end
     # Reported, so a failed fetch that falls back on yesterday's copy still shows on Today.
     index_read = DataQuality::Snapshot.take(index, fetcher: @fetcher).to_s
+    # Kept on the run even if it fails further on (SourceCatalog::HELPERS).
+    run.update!(stats: run.stats.merge("index" => index_read))
     unless index.crawl_ok? && index.content_text.present?
       raise "EIA 860M page: #{index.status_reason || index.crawl_status}"
     end
