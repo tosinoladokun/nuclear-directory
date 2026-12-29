@@ -83,13 +83,14 @@ class Admin::FactsController < Admin::BaseController
 
     # Where this item (the fact, or one claim on it) sits in the Checks list
     # it was opened from: { index:, total:, previous:, next: } with paths, or
-    # nil when it isn't in it.
+    # nil when it isn't in it. A claim with no fact yet has no fact page, so
+    # it's stepped over.
     def list_position
-      rows = DataQuality::Review.check_subjects(category: list_filters["category"].presence_in(Admin::ChecksController::CATEGORIES) || "all",
-        source_kind: list_filters["source"].presence)
+      order = check_order(category: list_filters["category"], source_kind: list_filters["source"], keep: ->(row) { row[1] })
       here = [ params[:type], params[:id].to_i ]
-      index = (params[:claim].present? && rows.index([ *here, params[:claim].to_i ])) || rows.index { |row| row.first(2) == here } or return
-      path = ->(row) { row && admin_fact_path(type: row[0], id: row[1], **context, claim: row[2]) }
-      { index: index + 1, total: rows.size, previous: path.(index.positive? ? rows[index - 1] : nil), next: path.(rows[index + 1]) }
+      row = (order.rows.find { |each| each == [ *here, params[:claim].to_i ] } if params[:claim].present?) || order.rows.find { |each| each.first(2) == here } or return
+      position = order.position(row)
+      path = ->(other) { other && admin_fact_path(type: other[0], id: other[1], **context, claim: other[2], rows: order.page_of(other)) }
+      position.merge(previous: path.(position[:previous]), next: path.(position[:next]))
     end
 end

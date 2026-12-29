@@ -62,6 +62,8 @@ class Admin::ChecksController < Admin::BaseController
       @facts = []
       if @items.size == PAGE
         @next = { after: @items.last.candidate_id }
+        # This page's claims, for its items' Previous and Next (CheckOrder#page_of).
+        @shown_rows = "#{params[:after]}-#{@items.last.candidate_id}"
       elsif with_pending
         @facts = pending_facts(PAGE - @items.size)
         @next = { after: "done", pending_after: "#{@facts.last.kind}:#{@facts.last.id}" } if @facts.any? && @facts.size == PAGE - @items.size

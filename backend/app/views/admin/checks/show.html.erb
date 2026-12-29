@@ -43,13 +43,12 @@
   <p class="type-body text-ink-muted">Nothing waiting.</p>
 <% else %>
   <%# Grouped by what to do (Design's spec on #373), oldest first in each; facts added by hand are the admin's to decide. %>
-  <% grouped = @items.group_by { |item| check_next_step(item, restating: @restating.include?(item.candidate_id)).group } %>
-  <% order = AdminHelper::CHECK_GROUPS.keys.flat_map { |group| Array(grouped[group]).map { |item| "claim-#{item.candidate_id}" } + (group == "decide" ? @facts.map { |fact| "fact-#{fact.type}-#{fact.id}" } : []) } %>
+  <% grouped = check_groups(@items, @facts, restating: @restating) %>
+  <% order = grouped.values.flatten(1).map { |row| @facts.include?(row) ? "fact-#{row.type}-#{row.id}" : "claim-#{row.candidate_id}" } %>
   <%# After a decision the list comes back at the row that followed (or the one before the last). %>
   <% anchor_after = ->(id) { i = order.index(id); order[i + 1] || (order[i - 1] if i.positive?) } %>
   <% AdminHelper::CHECK_GROUPS.each do |group, title| %>
-    <% items = Array(grouped[group]) %>
-    <% facts = group == "decide" ? @facts : [] %>
+    <% facts, items = grouped[group].partition { |row| @facts.include?(row) } %>
     <% next if items.empty? && facts.empty? %>
     <% rows = capture do %>
       <ol class="nd-waits">

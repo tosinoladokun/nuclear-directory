@@ -17,13 +17,25 @@ class Admin::BaseController < ApplicationController
     end
     helper_method :back_path
 
-    # The Checks filters in `back` ({ "category" =>, "source" => }), for
+    # The Checks filters and page in `back` ({ "category" =>, "source" =>, "after" => }), for
     # Previous and Next in the same order as that list.
     def list_filters
       query = URI.parse(back_path("/admin/checks")).query.to_s
-      Rack::Utils.parse_query(query).slice("category", "source")
+      Rack::Utils.parse_query(query).slice("category", "source", "after", "pending_after")
     rescue URI::InvalidURIError
       {}
+    end
+
+    # Checks as it shows (CheckOrder), from the page in `back`, or the one being worked through (rows).
+    def check_order(category:, source_kind:, keep:)
+      rows = DataQuality::Review.check_subjects(category: category.presence_in(Admin::ChecksController::CATEGORIES) || "all", source_kind: source_kind.presence)
+      CheckOrder.new(rows, start: list_filters, held: params[:rows], keep:) do |page|
+        claims, facts = page.partition { |row| row[2] }
+        items = DataQuality::Review.items(claims.map(&:last))
+        by_id = claims.index_by(&:last)
+        restating = DataQuality::Review.restating_ids(by_id.keys, by: actor)
+        helpers.check_groups(items, facts, restating:).values.flatten(1).map { |row| row.is_a?(Array) ? row : by_id[row.candidate_id] }
+      end
     end
 
     # A decision's flash. Made on an item page and on to the next one, it's

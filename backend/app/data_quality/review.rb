@@ -374,14 +374,14 @@ module DataQuality::Review
 
     def check_ids(category: "all", source_kind: nil) = category_scope(category, source_kind:).order(:id).pluck(:id)
 
-    # The claims a Checks filter lists, in its order, as [type, id] of the
-    # fact each is attached to (nil for a claim not attached yet): for Prev
-    # and Next on a fact page opened from Checks.
+    # The rows a Checks filter lists, oldest first, before Checks groups them
+    # (CheckOrder does): for Previous and Next on an item's page. A claim not
+    # attached to a fact yet has no type and id.
     # Pending facts with no open claim follow, kind by kind, as Checks lists
     # them (All and Facts, without a source filter).
     def check_subjects(category: "all", source_kind: nil, directory: DataQuality::DirectoryClient.new)
       # [type, id, claim id] per claim row (one fact can have several), then [type, id, nil] per pending fact.
-      claims = category_scope(category, source_kind:).where.not(subject_id: nil).order(:id).pluck(:subject_type, :subject_id, :id)
+      claims = category_scope(category, source_kind:).order(:id).pluck(:subject_type, :subject_id, :id)
       return claims if source_kind || !%w[all facts].include?(category)
 
       open = Candidate.where(status: %w[new matched needs_review]).where.not(subject_id: nil).pluck(:subject_type, :subject_id).to_set

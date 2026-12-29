@@ -199,6 +199,13 @@ module AdminHelper
     NextStep.new(group: "decide", verb: "Decide", why:)
   end
 
+  # One page of Checks in its groups, in the order shown: { "ready" => [...], … }.
+  # Facts added by hand are the admin's to decide, after the claims.
+  def check_groups(items, facts, restating:)
+    grouped = items.group_by { |item| check_next_step(item, restating: restating.include?(item.candidate_id)).group }
+    CHECK_GROUPS.keys.index_with { |group| Array(grouped[group]) + (group == "decide" ? facts : []) }
+  end
+
   # A claim's number as the admin sees it ("#1234"), so "do 1234" is easy to find (Tosin, 21 Oct).
   def claim_number(*ids) = tag.span(ids.map { |id| "##{id}" }.join(", "), class: "nd-claim-no type-data nd-num")
 
