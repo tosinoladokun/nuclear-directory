@@ -38,7 +38,7 @@ class OwnerInboxCapTest < ActiveSupport::TestCase
     assert_equal 20 + inbox.records.size, inbox.size
 
     3.times { |n| Organization.find_by!(name: "Plain Co #{n}").verify!(by: "human:tosin") }
-    VerificationEvent.where(subject_type: "Organization", to_status: "verified").update_all(created_at: Time.current)
+    VerificationEvent.correct_history { VerificationEvent.where(subject_type: "Organization", to_status: "verified").update_all(created_at: Time.current) }
     assert_equal 17, shown_names.size, "three decided today"
     assert_includes shown_names, best.name
 
@@ -50,7 +50,7 @@ class OwnerInboxCapTest < ActiveSupport::TestCase
   test "the day is Pacific: an evening's decisions don't use up the next day's twenty" do
     pacific = Time.find_zone(Today::ZONE)
     3.times { |n| new_company("Evening Co #{n}").verify!(by: "human:tosin") }
-    decided_at = ->(time) { VerificationEvent.where(subject_type: "Organization", to_status: "verified").update_all(created_at: time) }
+    decided_at = ->(time) { VerificationEvent.correct_history { VerificationEvent.where(subject_type: "Organization", to_status: "verified").update_all(created_at: time) } }
 
     decided_at.call(pacific.local(2026, 12, 27, 20, 30)) # 04:30 UTC on the 28th
     assert_equal 17, OwnerInbox.new.creates_left(now: pacific.local(2026, 12, 27, 23, 59)), "still that evening"

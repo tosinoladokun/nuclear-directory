@@ -219,7 +219,9 @@ write, in order. Each write is audited as usual.
 Every change of a fact's verification is recorded in `verification_events`
 (who, when, from → to, reason, context, and the attribute values the same
 write changed, before → after), append-only: events can't be edited or
-deleted, and they outlive their fact. A human editing values without changing
+deleted, and they outlive their fact. The database refuses it too, raw SQL
+included (`AppendOnlyEvents`, #99); a one-off that must correct history says so
+with `VerificationEvent.correct_history { … }`. A human editing values without changing
 the decision is recorded too. Decisions on one fact are made one at a time
 (the row is locked), so the history is in the order they happened. Read it
 with:

@@ -95,7 +95,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "button", text: /Approve all Joy agrees with/, count: 0 # the company was decided by a person: one at a time
 
     @company.update_columns(verification_status: "pending", verified_by: nil)
-    VerificationEvent.where(subject: @company).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).delete_all }
     get enrich_path
     assert_select "button", /Approve all Joy agrees with \(1\)/
 
@@ -444,7 +444,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "Approve all leaves out a fact Data Quality said no to on any page, also when Joy or Data Quality changed since the page loaded (DQ, Copilot)" do
     @company.update_columns(verification_status: "pending", verified_by: nil)
-    VerificationEvent.where(subject: @company).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).delete_all }
     copy = copy_of(@agreed, "https://www.acmefission.com/news")
     ids = [ @agreed.id, copy.id ].sort
     [ { dq_recommendation: "reject" }, { ai_recommendation: "needs_review", status: "needs_review" } ].each do |change|
@@ -478,7 +478,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "Approve all counts a fact once and settles its copies; a copy Joy questions keeps the fact out of it" do
     @company.update_columns(verification_status: "pending", verified_by: nil)
-    VerificationEvent.where(subject: @company).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).delete_all }
     copy = copy_of(@agreed, "https://www.acmefission.com/news")
     ids = [ @agreed.id, copy.id ].sort
     get enrich_path

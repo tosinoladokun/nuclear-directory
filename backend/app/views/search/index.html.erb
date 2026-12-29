@@ -27,7 +27,7 @@
           <% @plants.each do |plant| %>
             <% meta = ([ facility_type_label(plant.facility_type), location(plant.city, plant.state) ].compact.join(" · ").presence if plant.verified?) %>
             <li>
-              <%= link_to plant_url_for(plant), class: "nd-instant__row", aria: { label: [ plant.name, meta ].compact.join(", ") } do %>
+              <%= link_to plant_url_for(plant, unit: @units[plant.id]), class: "nd-instant__row", data: unit_link_data(@units[plant.id]), aria: { label: [ plant.name, meta ].compact.join(", ") } do %>
                 <span class="nd-catsq" aria-hidden="true"><%= icon(site_icon_name((plant.facility_type if plant.verified? && plant.try(:site_sourced)),
                       reactor_types: [ (plant.reactor_type if plant.verified? && plant.try(:site_sourced)), *plant.try(:units_reactor_types) ],
                       status: (plant.status if plant.verified? && plant.try(:site_sourced))), set: :nd, size: 20) %></span>

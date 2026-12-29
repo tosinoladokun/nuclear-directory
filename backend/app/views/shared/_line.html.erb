@@ -1,6 +1,7 @@
 <%# A Row (nd-line), for every list (#558). Locals:
     name:       the name (required)
     href:       a link target (optional; without it the row is a plain div)
+    data:       data attributes for the link (optional)
     what:       the middle text (optional)
     place:      the end slot text: a location, a number, a source mark (optional)
     status:     a status key: the mark and word go right after the name (plants; optional)
@@ -28,4 +29,4 @@
     </span>
   <% end %>
 <% end %>
-<li><%= local_assigns[:href] ? link_to(inner, href, class: classes) : tag.div(inner, class: classes) %></li>
+<li><%= local_assigns[:href] ? link_to(inner, href, class: classes, data: local_assigns[:data]) : tag.div(inner, class: classes) %></li>

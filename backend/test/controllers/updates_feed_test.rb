@@ -19,7 +19,7 @@ class UpdatesFeedTest < ActionDispatch::IntegrationTest
     @news.news_mentions.create!(subject: @vendor)
     @hidden = Organization.create!(name: "Pending Co", slug: "pending-co", verification_status: "pending")
 
-    VerificationEvent.delete_all # the ones written on create; these tests set their own
+    VerificationEvent.correct_history { VerificationEvent.delete_all } # the ones written on create; these tests set their own
     approve(@vendor, at: 3.days.ago)
     approve(@vendor, at: 1.hour.ago, from: "unpublished") # approved again: listed once, at its first approval
     approve(@link, at: 2.days.ago)
@@ -68,7 +68,7 @@ class UpdatesFeedTest < ActionDispatch::IntegrationTest
   end
 
   test "awards carry amount and date; roles read as a sentence; at most 5 of one kind a day" do
-    VerificationEvent.delete_all
+    VerificationEvent.correct_history { VerificationEvent.delete_all }
     doe = Organization.create!(name: "DOE", slug: "doe", verification_status: "verified", verified_by: BY)
     funds = Relationship.create!(from_organization: doe, to_organization: @vendor, relationship_type: "funds", verification_status: "verified", verified_by: BY)
     award = DealTerm.create!(link: funds, term_type: "award", amount_usd: 12_500_000, starts_on: Date.new(2026, 9, 1), external_id: "A-1",
@@ -77,7 +77,7 @@ class UpdatesFeedTest < ActionDispatch::IntegrationTest
       verification_status: "verified", verified_by: BY)
     plants = 7.times.map { |n| Facility.create!(name: "Feed Plant #{n}", slug: "feed-plant-#{n}", facility_type: "power_reactor", verification_status: "verified", verified_by: BY) }
     links = plants.map { |plant| FacilityRelationship.create!(organization: @vendor, facility: plant, relationship_type: "vendor_for", verification_status: "verified", verified_by: BY) }
-    VerificationEvent.delete_all
+    VerificationEvent.correct_history { VerificationEvent.delete_all }
     [ award, role, *links ].each { |record| approve(record, at: 2.hours.ago) }
 
     titles = Updates.new.entries.map(&:title)

@@ -109,7 +109,7 @@ class DataQuality::SafeClassesTest < ActiveSupport::TestCase
   end
 
   test "G2: a link no person verified isn't safe" do
-    VerificationEvent.where(subject: @link).where("by LIKE 'human:%'").delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @link).where("by LIKE 'human:%'").delete_all }
     @link.update_columns(verified_by: "agent:verifier/test")
 
     assert_equal "no person has verified its link", why(claim({ "description" => SECOND }))
