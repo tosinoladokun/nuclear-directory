@@ -169,6 +169,13 @@ class Directory::LookupTest < ActiveSupport::TestCase
     assert_not_includes Directory::Lookup.plant_names, "advanced"
   end
 
+  test "Institute isn't a plant's name because a reactor's name starts with it: Southwest Research Institute keeps it" do
+    Facility.create!(name: "National Institute of Standards & Technology Nuclear Test reactor")
+
+    assert_nil Directory::Lookup.brand_name("Southwest Research Institute"), "nothing to drop, so the full name is kept"
+    assert_equal "southwest research institute", Directory::Lookup.brand_key("Southwest Research Institute")
+  end
+
   test "a new company is named for its brand, without the operating arm" do
     Facility.create!(name: "Seabrook Station")
     Facility.create!(name: "Point Beach")

@@ -797,7 +797,7 @@ module Directory
     ORDINARY_WORDS = %w[
       advanced white black green red blue gold silver crystal golden
       north south east west new upper lower lake river point fort mount port saint grand great little big old
-      experimental research demonstration training test university central
+      experimental research demonstration training test university college institute laboratory laboratories central
     ].to_set.freeze
 
     # Distinctive names of known plants ("seabrook", "point beach",
