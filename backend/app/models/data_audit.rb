@@ -56,11 +56,14 @@ class DataAudit < ApplicationRecord
 
   def previous = self.class.where(on: ...on).order(on: :desc).first
 
-  def serious? = found.slice(*SERIOUS).any?
+  # The serious findings only: found also has the first few of the rest.
+  def serious = found.slice(*SERIOUS)
+
+  def serious? = serious.any?
 
   # Serious findings that weren't there in an earlier audit.
   def new_since(earlier)
-    found.slice(*SERIOUS).to_h { |key, refs| [ key, refs - earlier.found.fetch(key, []) ] }.compact_blank
+    serious.to_h { |key, refs| [ key, refs - earlier.found.fetch(key, []) ] }.compact_blank
   end
 
   # Every check for Data Quality: its level, count, the count before, and up to LISTED records, as this audit kept them
@@ -117,7 +120,7 @@ class DataAudit < ApplicationRecord
 
     def check_lines(key, earlier)
       before = " (before: #{earlier.counts[key]})" if earlier&.counts&.key?(key)
-      refs = SERIOUS.include?(key) ? found.fetch(key, []) : []
+      refs = serious.fetch(key, [])
       names = self.class.records(refs.first(NAMED)).map { |record| "           #{record.class.name} #{record.id}: #{self.class.name_of(record)}" }
       names << "           and #{refs.size - NAMED} more" if refs.size > NAMED
       [ "    #{counts.fetch(key, 0).to_s.rjust(5)}  #{self.class.label(key)}#{before}", *names ]
