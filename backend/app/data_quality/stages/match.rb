@@ -109,15 +109,14 @@ class DataQuality::Stages::Match < DataQuality::Stage
     def flag_dropped(source)
       return unless source.extracted_sha256.present? && source.extracted_sha256 == source.content_sha256 && source.status_reason.blank?
 
-      from_source = source.candidates.where(review_origin: nil).or(source.candidates.where.not(review_origin: "dropped"))
+      from_source = checked_for_drops(source.candidates)
       latest = from_source.maximum(:crawl_run_id) or return
       read = from_source.where(crawl_run_id: latest)
       return skip_dropped_check if read.where(subject_id: nil).or(read.status_new).find_each.any? { |candidate| plugin.blocks_dropped_check?(candidate) }
 
       listed = read.distinct.pluck(:subject_type, :subject_id).to_set
       # What this source, or an earlier edition of it, supported.
-      history = Candidate.where(source_id: [ source.id, *plugin.earlier_editions(source) ])
-      history = history.where(review_origin: nil).or(history.where.not(review_origin: "dropped"))
+      history = checked_for_drops(Candidate.where(source_id: [ source.id, *plugin.earlier_editions(source) ]))
       # Data Quality's site fields (#916) quote rows a read doesn't extract (EIA's Retired sheet): never "dropped".
       history = history.where.not(id: DqAction.where(action: "propose_site_fields").select(:candidate_id))
       supported = history.where(status: %w[merged confirmed]).where.not(subject_id: nil).distinct.pluck(:subject_type, :subject_id)
@@ -128,6 +127,12 @@ class DataQuality::Stages::Match < DataQuality::Stage
 
       dropped.each { |type, id| flag_one_dropped(source, history, type, id) }
       checked_dropped(source)
+    end
+
+    # The claims the dropped check reads: never its own flags, and only the kinds the plug-in still proposes.
+    def checked_for_drops(claims)
+      claims = claims.where(review_origin: nil).or(claims.where.not(review_origin: "dropped"))
+      plugin.dropped_check_kinds ? claims.where(kind: plugin.dropped_check_kinds) : claims
     end
 
     # Leaves out a fact whose approved quote the stored source still has. A plug-in that holds claims back

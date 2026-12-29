@@ -79,6 +79,11 @@ class DataQuality::Plugin
   # can't hide a dropped fact.
   def blocks_dropped_check?(_candidate) = true
 
+  # The kinds of claim the dropped check looks at (Match#flag_dropped), or nil
+  # for all. A plug-in that no longer proposes a kind it once did names the ones
+  # it still does: no later read can list the others, so each would look dropped.
+  def dropped_check_kinds = nil
+
   # The claims from earlier reads of a source that a new read may repeat
   # (#996), as a query, or nil when the plug-in never holds a claim back
   # (#1038): then extract runs no query for them. Default: nil.

@@ -166,6 +166,8 @@ A nightly crawl doesn't put facts back in the review queue when they haven't cha
     quote is still in the stored source isn't dropped, even if the latest read has no claim for it.
   - A read that would drop more than a quarter of them flags nothing (`plugin.max_dropped_share`; NRC
     decommissioning's site pages, a few facts each, allow any share).
+  - Where a plug-in no longer proposes a kind it once did, only the kinds it still does are checked
+    (`plugin.dropped_check_kinds`; EIA's monthly file: plants and units, not the operators read before #227).
   - `plugin.dropped(kind)` suggests the change. For NRC, a unit gone from the operating
     list is suggested as shut down.
 

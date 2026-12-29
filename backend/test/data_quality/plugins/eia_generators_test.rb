@@ -732,6 +732,59 @@ class DataQuality::Plugins::EiaGeneratorsTest < ActiveSupport::TestCase
     assert_equal [ "confirmed", "Same as candidate ##{farley.id}, already waiting for review" ], [ again.status, again.notes ]
   end
 
+  # A month's stored file: { plant ID => plant name }, one unit each.
+  def month!(name, plants)
+    rows = plants.map { |id, plant| "#{id},#{plant},1,GA,Burke,1150,1215,(OP) Operating,33.142,-81.762,Georgia Power,Operating\n" }
+    text = "#{Workbook::COLUMNS.keys.join(",")},#{Workbook::SHEET_COLUMN}\n#{rows.join}"
+    Source.create!(url: FILE.sub("august", name), source_kind: "eia_generators", crawl_status: "ok", title: "EIA-860M, #{name.capitalize} 2026",
+      content_text: text, content_sha256: Digest::SHA256.hexdigest(text), fetched_at: Time.current)
+  end
+
+  test "a plant or unit a newer month no longer lists is flagged once; operators only old files proposed don't stop the check or count as gone (#242)" do
+    plants = { "9001" => "Alder", "9002" => "Birch", "9003" => "Cedar", "9004" => "Dogwood", "9005" => "Elm" }
+    plants.each_value.with_index { |name, i| nrc_unit("#{name} 1", "0509900#{i}", "GA") }
+    august = month!("august", plants)
+    match_and_verify!
+    assert_equal 10, august.candidates.status_merged.count, "each plant's unit and site"
+
+    # As the files read before #227 left them: published operators, and a claim rejected before it found a record.
+    plants.each_value do |name|
+      operator = Organization.create!(name: "#{name} Power", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+      Candidate.create!(source: august, kind: "organization", quote: "q", payload: { "name" => operator.name }, status: "merged", subject: operator, crawl_run: august.candidates.first.crawl_run)
+    end
+    Candidate.create!(source: august, kind: "facility_relationship", quote: "q", payload: {}, status: "rejected", crawl_run: august.candidates.first.crawl_run)
+
+    september = month!("september", plants.except("9005"))
+    runs = match_and_verify!
+    stats = runs.find { |run| run.stage == "match" }.stats
+    assert_nil stats["dropped_check_skipped"]
+    assert_equal [ august.id, september.id ], stats["dropped_checked_source_ids"].sort
+
+    flags = Candidate.where(review_origin: "dropped")
+    assert_equal [ "Elm", "Elm 1" ], flags.map { |flag| flag.subject.name }.sort
+    assert flags.all?(&:status_needs_review?)
+    assert Facility.find_by!(name: "Elm 1").verified?, "never unpublished automatically"
+
+    month!("october", plants.except("9005"))
+    match_and_verify!
+    assert_equal 2, flags.reload.count, "not flagged again by the next month"
+  end
+
+  test "a month that lists far fewer plants is taken for a broken file, and a unit still to be placed stops the check (#242)" do
+    plants = { "9001" => "Alder", "9002" => "Birch", "9003" => "Cedar", "9004" => "Dogwood", "9005" => "Elm" }
+    plants.each_value.with_index { |name, i| nrc_unit("#{name} 1", "0509900#{i}", "GA") }
+    month!("august", plants)
+    match_and_verify!
+
+    month!("september", plants.first(3).to_h)
+    assert_equal 1, match_and_verify!.find { |run| run.stage == "match" }.stats["dropped_check_skipped"]
+
+    # Elm renamed: its row finds no unit, so nothing says Elm 1 is gone.
+    month!("october", plants.merge("9005" => "Sycamore"))
+    match_and_verify!
+    assert_empty Candidate.where(review_origin: "dropped")
+  end
+
   test "generators without an NRC unit yet wait and are retried" do
     crawl!
     runs = match_and_verify!
