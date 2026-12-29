@@ -15,7 +15,8 @@ module DataQuality::Differences
     # goes to review, never over the stored one.
     "organization" => %w[domain sec_cik eia_utility_id],
     # thermal_power_kw (#721): a research reactor's licensed power, kW thermal, compared as a number.
-    "facility" => %w[nrc_docket eia_plant_id facility_type status city state country_code thermal_power_kw],
+    # reactor_type, capacity_mw and the coordinates (#243): shown whatever the size; verify asks worth_review how much counts.
+    "facility" => %w[nrc_docket eia_plant_id facility_type status city state country_code thermal_power_kw reactor_type capacity_mw latitude longitude],
     # A link's type and ends say which link it is; these are its details.
     "relationship" => %w[description started_on ended_on],
     "facility_relationship" => %w[ownership_pct description started_on ended_on],
@@ -24,6 +25,13 @@ module DataQuality::Differences
     # Its owner, docket and stage say which stage it is; these are its details (#650).
     "licensing_stage" => %w[design_name effective_on expires_on]
   }.freeze
+
+  # The scale these are stored at (db/schema.rb), so 33.142 and 33.142000 are the same.
+  SCALES = { "capacity_mw" => 2, "latitude" => 6, "longitude" => 6 }.freeze
+  COORDINATES = %w[latitude longitude].freeze
+  # A smaller change than this to a facility isn't a disagreement with what a person approved (Data Quality, 28 Dec 2026):
+  # 1 MW, or 0.01 degrees (about 1 km) either way. Always against the published value, so small steps add up.
+  WORTH_REVIEW = { "capacity_mw" => 1, "latitude" => BigDecimal("0.01"), "longitude" => BigDecimal("0.01") }.freeze
 
   # Values stored by key whose history is recorded under their column
   # (FactWriter writes the row it looks up: a facility's technology is
@@ -35,13 +43,41 @@ module DataQuality::Differences
   def self.with_human_verified(candidate, record, directory:)
     return {} unless record && record.verification_status == "verified" && record.verified_by.to_s.start_with?("human:")
 
-    COMPARED.fetch(candidate.kind, []).each_with_object({}) do |name, differences|
+    both = COMPARED.fetch(candidate.kind, []).each_with_object({}) do |name, values|
       stored = comparable(name, record.values ? record.values[name] : record.public_send(name), directory:)
       incoming = comparable(name, incoming_value(candidate, name), directory:)
-      next if stored.blank? || incoming.blank? || stored == incoming
-
-      differences[name] = [ stored, incoming ]
+      values[name] = [ stored, incoming ] unless stored.blank? || incoming.blank?
     end
+    differing = both.reject { |name, (stored, incoming)| stored == incoming || rounds_to?(name, stored, incoming_value(candidate, name)) }.keys
+    # A place is its two coordinates: when one differs, both are shown.
+    differing |= COORDINATES if differing.intersect?(COORDINATES)
+    both.slice(*(both.keys & differing))
+  end
+
+  # The differences big enough to go to a person as a disagreement: a facility's capacity or place that moved
+  # less than WORTH_REVIEW is left to the verifier's recommendation, which still shows both values (#243).
+  def self.worth_review(differences, candidate)
+    return differences unless candidate.kind == "facility"
+
+    small = WORTH_REVIEW.keys.select { |name| differences[name] && small?(name, *differences[name]) }
+    small -= COORDINATES unless (COORDINATES & differences.keys - small).empty?
+    differences.except(*small)
+  end
+
+  # A source that gives fewer decimals than are stored (EIA's 33.142 for 33.142011) agrees when ours rounds to
+  # its precision, as FactWriter#confirm has it. Never for a difference worth a review ("33" for 33.142011).
+  # incoming: as the claim gives it, since "33.000" is more precise than "33".
+  def self.rounds_to?(name, stored, incoming)
+    return false unless SCALES.key?(name) && small?(name, stored, incoming)
+
+    places = incoming.to_s.strip[/\.(\d+)\z/, 1].to_s.length
+    BigDecimal(stored).round(places) == BigDecimal(incoming.to_s)
+  end
+
+  # Whether two values are numbers closer than WORTH_REVIEW. A value that isn't a number ("N/A") never is, so a person sees it.
+  def self.small?(name, stored, incoming)
+    numbers = [ stored, incoming ].map { |value| BigDecimal(value.to_s, exception: false) }
+    numbers.all? && (numbers.first - numbers.last).abs < WORTH_REVIEW.fetch(name)
   end
 
   # The differences, unless every value the candidate would change is one
@@ -67,7 +103,9 @@ module DataQuality::Differences
 
     # A difference may be in a field the payload names another way (a
     # domain from a website), so the differences count too.
-    pipeline_written?(candidate, record, directory:, also: differences.transform_values(&:first)) ? {} : differences
+    # A coordinate shown only beside the other one that changed isn't a change (#243).
+    changed = differences.reject { |_, (stored, incoming)| stored == incoming }
+    pipeline_written?(candidate, record, directory:, also: changed.transform_values(&:first)) ? {} : differences
   end
 
   # Whether every field approving the candidate would change was last
@@ -157,7 +195,11 @@ module DataQuality::Differences
   # to 10 zero-padded digits ("320193" is "0000320193", #402).
   def self.comparable(name, value, directory:)
     if %w[ownership_pct amount_usd amount_offered_usd capacity_mw thermal_power_kw firm_mw term_years].include?(name) && (number = BigDecimal(value.to_s, exception: false))
+      number = number.round(SCALES[name]) if SCALES.key?(name)
       return number.to_s("F").delete_suffix(".0")
+    end
+    if COORDINATES.include?(name) && (number = BigDecimal(value.to_s, exception: false))
+      return number.round(SCALES[name]).to_s("F").delete_suffix(".0")
     end
     return value.to_s.strip.upcase if name == "country_code"
     return directory.normalize_cik(value).to_s if name == "sec_cik"
@@ -170,5 +212,5 @@ module DataQuality::Differences
   rescue URI::InvalidURIError
     text.downcase.delete_prefix("www.")
   end
-  private_class_method :changing, :same?, :pipeline_write?, :incoming_value, :comparable
+  private_class_method :changing, :same?, :pipeline_write?, :incoming_value, :comparable, :rounds_to?, :small?
 end

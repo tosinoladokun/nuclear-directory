@@ -65,6 +65,19 @@ class Admin::ChecksControllerTest < ActionDispatch::IntegrationTest
     assert_select "#claim-#{waiting.id} .type-change", "802.8 MW"
   end
 
+  test "a claim that would change a published unit's capacity or place shows the published value beside it (#243)" do
+    unit = Facility.create!(name: "Alder 1", nrc_docket: "05099001", facility_type: "power_reactor", state: "GA", capacity_mw: 1150, latitude: 33.142, longitude: -81.762,
+      verification_status: "verified", verified_by: "human:tosin")
+    capacity, place = [ { "capacity_mw" => "1160.5" }, { "latitude" => "33.2", "longitude" => "-81.762" } ].map do |values|
+      waiting("facility", { "identify" => { "name" => "Alder", "unit" => "1" } }.merge(values), notes: nil).tap { |claim| claim.update!(subject: unit) }
+    end
+
+    get admin_checks_path
+    assert_select "#claim-#{capacity.id} .type-change", "1,150 → 1,160.5 MW"
+    assert_select "#claim-#{place.id} .type-change", "33.142, -81.762 → 33.2, -81.762"
+    assert_select "#claim-#{place.id}", /Approving replaces the human-verified latitude and longitude/
+  end
+
   test "a source filter narrows the claims and leaves pending facts out" do
     from_nrc = waiting("organization", { "name" => "Alpha Co" }, notes: "unsure")
     waiting("organization", { "name" => "Beta Co" }, notes: "unsure", source: @web)

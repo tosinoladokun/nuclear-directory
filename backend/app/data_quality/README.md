@@ -188,7 +188,9 @@ For each `new` or `matched` candidate:
      unedited approval from the same kind of source (`Differences.written_by_person`): the source is
      updating its own value, so the verifier checks it. A seed, an admin edit, a repair, a merge, an
      edited approval or another source makes a value a person's, and one such value keeps the whole
-     claim a conflict
+     claim a conflict. A facility's capacity that differs by under 1 MW, or coordinates that both differ by
+     under 0.01 degrees, isn't a conflict (`Differences.worth_review`, #243): the verifier checks it, and
+     the admin still shows both values
    - its quote isn't in the source as stored. Each plug-in defines that: `quote_in_source?`, by default
      the page's visible text, and for NRC a whole table row
    - its plug-in holds it for a person (`hold_for_review`), e.g. a unit NRC lists as decommissioning whose
