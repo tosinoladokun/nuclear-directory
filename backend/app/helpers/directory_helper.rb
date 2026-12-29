@@ -512,8 +512,8 @@ module DirectoryHelper
   DESCRIPTION_MIN = 120
   # The longest is for the shortest records ("ARC: Site." is 10 characters).
   CLOSINGS = [
-    "Read more in Nuclear Directory, a reference to the companies, power plants and sites of the US nuclear industry.",
-    "Read more in Nuclear Directory, a reference to the companies and power plants of the US nuclear industry.",
+    "Read more in Nuclear Directory, a reference to the companies, power plants and other facilities of the US nuclear industry.",
+    "Read more in Nuclear Directory, a reference to the companies and facilities of the US nuclear industry.",
     "Read more in Nuclear Directory, a US nuclear industry reference.",
     "Read more in Nuclear Directory."
   ].freeze
@@ -563,7 +563,8 @@ module DirectoryHelper
     end
     # A legal name that ends in its own full stop ("Energy Fuels Inc.") keeps just that one (#999).
     legal = "Legal name: #{profile.legal_name.end_with?('.') ? profile.legal_name : "#{profile.legal_name}."}" if profile.legal_name.present? && profile.legal_name != profile.name
-    place = company_place_fact(profile) if lead
+    # When the role and place stood in for a long description, the place is already said.
+    place = company_place_fact(profile) if lead && head.include?(lead)
     page_description(head, [ counts_sentence(head, counts), place, legal ])
   end
 

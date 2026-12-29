@@ -1855,6 +1855,16 @@
   .nd-breadcrumb li:first-child { flex: none; }
   .nd-breadcrumb li + li::before { content: "\203A"; color: var(--nd-control); margin-right: 6px; flex: none; }
   .nd-breadcrumb li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* A category too long for the phone shows its short name, not an ellipsis (#925). */
+  .nd-breadcrumb__short { display: none; }
+  @media (max-width: 374px) {
+    .nd-breadcrumb__full:has(+ .nd-breadcrumb__short--long) { display: none; }
+    .nd-breadcrumb__short--long { display: inline; }
+  }
+  @media (max-width: 359px) {
+    .nd-breadcrumb__full { display: none; }
+    .nd-breadcrumb__short { display: inline; }
+  }
   /* Touch: the 44px tap target comes from padding, so the link stays a block that can end in an ellipsis. */
   @media (pointer: coarse) { .nd-breadcrumb a { padding-block: 13px; } }
 }

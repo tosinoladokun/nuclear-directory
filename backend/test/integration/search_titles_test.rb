@@ -95,6 +95,16 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
     assert_no_match(/Plants, sites and deals/, meta_description)
   end
 
+  test "a company whose description is too long to fit names its city once" do
+    dominion = cite!(company("Dominion Energy", city: "Richmond", state: "VA", roles: [ role("operator") ],
+      description: "Regulated electricity and natural gas company that generates, transmits and distributes power in Virginia, " \
+        "North Carolina and South Carolina, and runs nuclear plants in three states."))
+    get company_path(slug: dominion.slug)
+    words = css_select("meta[name='description']").sole["content"]
+    assert_equal 1, words.scan("Richmond").size, words
+    assert_includes 120..160, words.length
+  end
+
   test "a long description is cut at a word under 160 characters, and the legal name is added when it fits" do
     long = cite!(company("Holtec", description: "Designs and builds spent fuel storage casks and the SMR-300 small modular reactor, " \
       "and decommissions shut-down plants across the United States and abroad.", legal_name: "Holtec International"))
