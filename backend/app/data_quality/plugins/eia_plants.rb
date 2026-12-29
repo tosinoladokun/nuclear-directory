@@ -58,6 +58,8 @@ class DataQuality::Plugins::EiaPlants < DataQuality::Plugin
     # Reported, so a failed fetch that falls back on an earlier copy still
     # shows on Today (a same-day rerun skips the fetch and keeps that outcome).
     index_read = DataQuality::Snapshot.take(index, fetcher: @fetcher).to_s
+    # Kept on the run even if it fails further on (SourceCatalog::HELPERS).
+    run.update!(stats: run.stats.merge("index" => index_read))
     raise "EIA-860 page: #{index.status_reason || index.crawl_status}" unless index.crawl_ok? && index.content_text.present?
 
     url = self.class.latest_file_url(index.content_text) or raise "EIA-860 page: no yearly zip link found; the page may have changed"

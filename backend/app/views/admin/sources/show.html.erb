@@ -50,6 +50,25 @@
   </div>
 <% end %>
 
+<% if @helper_runs.present? %>
+  <%# A source its crawler reads on the way (#310): the crawler's runs, and what each got from this one. %>
+  <section class="nd-panel" aria-label="Last runs">
+    <p class="type-kicker text-ink-muted">Last run</p>
+    <p class="type-small text-ink-muted">Read by <%= SourceCatalog::HELPERS.dig(@entry.kind, :crawlers).map { |kind| SourceCatalog.label(kind) }.to_sentence %></p>
+    <table class="nd-numtable">
+      <thead><tr><th scope="col">Run</th><th scope="col" class="nd-l">Result</th></tr></thead>
+      <tbody>
+        <% @helper_runs.each do |run| %>
+          <tr>
+            <td class="type-data"><%= run.started_at.strftime("%-d %b %H:%M") %></td>
+            <td class="type-body nd-l"><%= helper_read(@entry.kind, run) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </section>
+<% end %>
+
 <% failure = SourceCatalog.failure(@entry.kind) %>
 <% if @runs.present? || failure %>
   <section class="nd-panel" aria-label="Last runs">

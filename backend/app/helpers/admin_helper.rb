@@ -209,6 +209,18 @@ module AdminHelper
   # A claim's number as the admin sees it ("#1234"), so "do 1234" is easy to find (Tosin, 21 Oct).
   def claim_number(*ids) = tag.span(ids.map { |id| "##{id}" }.join(", "), class: "nd-claim-no type-data nd-num")
 
+  # What a crawl got from a helper source it reads on the way (SourceCatalog::HELPERS), in words.
+  def helper_read(kind, run)
+    case (read = run.stats[SourceCatalog::HELPERS.dig(kind, :read)])
+    when "changed" then "Read, changed"
+    when "unchanged" then "Read, no change"
+    when "ok" then "Read"
+    when *Today::FAILED_READS.keys then "Not read: #{Today::FAILED_READS.fetch(read)}"
+    when nil then "Not read: #{(run.error.presence || run.stats["stopped"].presence || "the crawl stopped first").truncate(200)}"
+    else "Not read: it answered #{read.to_s.truncate(200)}"
+    end
+  end
+
   # A source's crawl status in one wording, wherever it's shown.
   def crawl_status_label(status) = CRAWL_STATUS_LABELS.fetch(status.to_s, status.to_s.humanize)
 
