@@ -5,7 +5,7 @@ module Autopilot
     MAP = {
       "queue-stuck" => "Infra", "db-restarted" => "Infra", "data-deploy-failed" => "Infra", "indexnow-refused" => "Infra",
       "crawl-silent" => "Crawl", "sources-silent" => "Crawl", "finder-silent" => "Crawl", "search-limit" => "Crawl",
-      "company-pages-failing" => "Crawl",
+      "company-pages-failing" => "Crawl", "sources-failing" => "Crawl", "restart-unseen" => "Crawl", "plant-restarted" => "DQ",
       "pending-without-role" => "DQ", "pending-without-website" => "DQ", "unchecked-claims" => "DQ", "stuck-leads" => "DQ", "finds-unconfirmed" => "DQ",
       "no-creates" => "DQ",
       "social-silent" => "Backend", "posts-unknown" => "Backend", "social-queue" => "Infra", "social-sources" => "Infra",

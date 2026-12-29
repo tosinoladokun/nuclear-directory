@@ -1,7 +1,19 @@
 # Reads NRC's PowerReactorStatusForLast365Days.txt: pipe-delimited
-# "ReportDt|Unit|Power" lines, one per unit per day. Used only to
-# cross-check the reactor list page.
+# "ReportDt|Unit|Power" lines, one per unit per day. Used to cross-check the
+# reactor list page, and to see a stopped plant restart (RestartWatch).
 class DataQuality::Plugins::NrcReactorList::StatusFile
+  Row = Data.define(:on, :unit, :power)
+
+  # Every unit's power (percent) on every day; a line that doesn't parse is left out.
+  def self.rows(text)
+    text.to_s.each_line.filter_map do |line|
+      date, unit, power = line.chomp.split("|", 3)
+      power = Integer(power.to_s.strip, 10, exception: false)
+      date = parse_date(date)
+      Row.new(on: date, unit: unit.squish, power:) if date && unit.present? && power
+    end
+  end
+
   # The unit names on the most recent report date, or [] if none parse.
   def self.latest_units(text)
     rows = text.to_s.each_line.filter_map do |line|
