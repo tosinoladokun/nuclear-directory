@@ -25,6 +25,7 @@ class SearchController < ApplicationController
         @plants = close.plants.limit(PLANT_LIMIT).to_a
         @fuzzy = @companies.any? || @plants.any?
       end
+      @units = @fuzzy ? {} : listing.matched_units(@plants)
       @roles = OrganizationRole.published.where(organization_id: @companies.map(&:id)).includes(:role).group_by(&:organization_id)
       # Each company's category square, as on the list pages and its own page.
       @categories = Bucket.firsts(@companies)

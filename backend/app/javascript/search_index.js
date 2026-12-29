@@ -1,5 +1,6 @@
 // Instant search in the browser (#696): the filter for the compact index at /search/index.json.
-// Items also carry x: [ids] (NRC docket, ticker, EIA plant id), matched like aliases. payload.tags: [{ s: key, n: name, a: [words], c: companies, i: icon key }] are topic pages.
+// Items also carry x: [ids] (NRC docket, ticker, EIA plant id), matched like aliases. A plant's u: [[unit slug, ...its names and docket]].
+// payload.tags: [{ s: key, n: name, a: [words], c: companies, i: icon key }] are topic pages.
 // Items: { k: "c"|"p", s: slug, n: name, sn: short name, a: [aliases], d: description, m: meta line, i: icon key, b: bucket class, c: connections }.
 // prepare() normalises once; search() matches every typed word, ranks exact and prefix names above aliases above
 // descriptions, and falls back to close spellings (one letter off, two on long words) only when nothing matches.
@@ -18,7 +19,11 @@ export function prepare(payload) {
   const items = listed.map((item, position) => {
     const names = [item.n, item.sn].filter(Boolean).map(normalise)
     const aliases = [ ...(item.a || []), ...(item.x || []) ].map(normalise).filter(Boolean)
-    return { item, position, names, aliases, name: names[0], nameWords: unique(names.flatMap((n) => n.split(" "))), aliasWords: unique(aliases.flatMap((a) => a.split(" "))), descWords: normalise(item.d).split(" ").filter(Boolean) }
+    const units = (item.u || []).map(([slug, ...words]) => ({ slug, texts: words.map(normalise), words: unique(words.flatMap((w) => normalise(w).split(" "))) }))
+    // The plant's own words, without its units': a search they answer is for the plant, not a unit.
+    const unitTexts = new Set(units.flatMap((unit) => unit.texts))
+    const ownWords = unique([...names, ...aliases.filter((a) => !unitTexts.has(a))].flatMap((n) => n.split(" ")))
+    return { item, position, units, ownWords, names, aliases, name: names[0], nameWords: unique(names.flatMap((n) => n.split(" "))), aliasWords: unique(aliases.flatMap((a) => a.split(" "))), descWords: normalise(item.d).split(" ").filter(Boolean) }
   })
   const tags = (payload.tags || []).map((tag) => ({ tag, names: [tag.n, tag.s, ...(tag.a || [])].map(normalise).filter(Boolean) }))
   return { icons: payload.icons || {}, items, tags }
@@ -76,8 +81,18 @@ function closeScore(entry, tokens) {
   return lowest
 }
 
+// The one unit the typed words mean ("Browns Ferry 2", "vegp-3", a docket), or null: none when the plant's own words answer
+// them all, or when more than one unit does ("Browns Ferry Unit"). A short number must match whole: "1" isn't "10".
+function unitFor(entry, tokens) {
+  const has = (words, token) => words.some((w) => w === token || (!/^\d{1,3}$/.test(token) && w.startsWith(token)))
+  const rest = tokens.filter((token) => !has(entry.ownWords, token))
+  if (rest.length === 0) return null
+  const found = entry.units.filter((unit) => rest.every((token) => has(unit.words, token)))
+  return found.length === 1 ? found[0].slug : null
+}
+
 function rank(found) {
-  return found.sort((a, b) => b.score - a.score || a.position - b.position).map((entry) => entry.item)
+  return found.sort((a, b) => b.score - a.score || a.position - b.position)
 }
 
 // Topic pages (HALEU, fusion, SMR, enrichment...) whose name or words the typed text starts, at most two, biggest first.
@@ -94,7 +109,7 @@ export function search(index, text, { companies = 5, plants = 4 } = {}) {
 
   const pick = (score) => {
     const scored = index.items.map((entry) => ({ ...entry, score: score(entry) })).filter((entry) => entry.score > 0)
-    return { companies: rank(scored.filter((e) => e.item.k === "c")).slice(0, companies), plants: rank(scored.filter((e) => e.item.k === "p")).slice(0, plants) }
+    return { companies: rank(scored.filter((e) => e.item.k === "c")).slice(0, companies).map((e) => e.item), plants: rank(scored.filter((e) => e.item.k === "p")).slice(0, plants) }
   }
 
   const matched = topics(index, query)
@@ -102,9 +117,12 @@ export function search(index, text, { companies = 5, plants = 4 } = {}) {
   const docket = query.match(/^0?50 ?(\d{3,5})$/)
   const alt = docket ? `050${docket[1].padStart(5, "0")}` : null
   const exact = pick((entry) => Math.max(exactScore(entry, query, tokens), alt ? exactScore(entry, alt, [alt]) : 0))
+  // A plant found by one of its units carries that unit's slug, for the link.
+  exact.plants = exact.plants.map((entry) => ({ ...entry.item, unit: unitFor(entry, tokens) || (alt && unitFor(entry, [alt])) }))
   if (exact.companies.length || exact.plants.length) return { ...exact, topics: matched, fuzzy: false }
   // A topic that matches is an exact hit: close names are only for when nothing matched exactly.
   if (matched.length) return { companies: [], plants: [], topics: matched, fuzzy: false }
   const close = pick((entry) => closeScore(entry, tokens))
+  close.plants = close.plants.map((entry) => entry.item)
   return { ...close, topics: matched, fuzzy: close.companies.length + close.plants.length > 0 }
 }
