@@ -259,7 +259,9 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       # A lead a person typed, or from an industry list: the sentence may be on another page of its site (DQ, 20 Nov: Fluor's nuclear page).
       # Any lead whose home page passed: the sentence may be on its investor or about page (#1015: Deep Fission, Hadron).
       if page && ((@look_inside && verdict == :not_nuclear) || (verdict == :ok && !nuclear_sentence?(page, name))) && (inner = nuclear_page(page, name))
-        verdict, page, why = :ok, inner, nil
+        # verify stops at "no nuclear work", before its US check.
+        us = verdict == :ok || @us_shown_elsewhere || us_shown?(page, name)
+        verdict, page, why = us ? [ :ok, inner, nil ] : [ :not_us, page, NOT_US ]
       end
       (found["checked"] ||= []) << { "verdict" => verdict.to_s, "why" => why }.merge(found.key?("searched") ? {} : { "website" => website })
       next unless verdict == :ok
@@ -294,7 +296,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     # for a university, national lab or power buyer the sentence need only name it (Tosin, 20 Nov).
     target = (@directory.organization(id: source.enrich_organization_id) if source.enrich_organization_id)
     sentences = self_naming_sentences(source, name)
-    quote = (proof_first(sentences).find { |sentence| nuclear?(sentence, brand(name)) } || we_sentence(source) || (sentences.first if target && (institution?(source.url.delete_suffix(LEAD_MARK)) || power_buyer?(target.id, target.name)))) or return []
+    quote = (proof_first(sentences).find { |sentence| nuclear_work?(sentence, brand(name)) } || we_sentence(source) || (sentences.first if target && (institution?(source.url.delete_suffix(LEAD_MARK)) || power_buyer?(target.id, target.name)))) or return []
     claimed = target ? target.name : page_name(quote.strip, name, site_names(source))
     [ { kind: "organization", quote: quote.strip, payload: { "name" => claimed, "website" => "https://#{URI(source.url).host}" } } ]
   end
@@ -373,19 +375,22 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     SENTENCE_END = /(?<=[.!?])\s+(?![a-z])|(?<=[.!?])(?<!\bInc\.)(?<!\bCorp\.)(?<!\bCo\.)(?<!\bLtd\.)(?<!\bLLC\.)\s+/
     def naming_sentences(blocks, name) = blocks.flat_map { |block| block.split(SENTENCE_END) }.select { |sentence| names?(sentence, name) }
 
-    def nuclear_sentence?(page, name) = self_naming_sentences(page, name).any? { |sentence| nuclear?(sentence, brand(name)) }
+    def nuclear_sentence?(page, name) = self_naming_sentences(page, name).any? { |sentence| nuclear_work?(sentence, brand(name)) }
 
     # "We provide support to the operating nuclear fleet": the site is the company's own (own_site?), so "we" is the
     # company (Data Quality, 28 Dec 2026). Stricter words than a sentence that names it: a metal shop's "our reactors"
     # are often chemical ones, and "our fusion of design and technology" is no fusion. Never a customer's words.
     WE = /\b(?:we|our)\b/i
     WE_NUCLEAR = /\b(?:nuclear|uranium|fission|fusion (?:energy|power|reactors?|plants?)|microreactors?|HALEU|TRISO)\b/i
-    NOT_WE = /\b(?:not|never|no longer)\b|["\u201C\u201D]|\bnuclear (?:medicine|famil)/i
+    # Someone else's words, or a hospital's kind of nuclear.
+    QUOTED = /["\u201C\u201D]/
+    MEDICAL = /\bnuclear[ -](?:medicine|imaging|cardiology|pharmac\w+)/i
     CUSTOMER_WORDS = "ancestor-or-self::blockquote or ancestor-or-self::*[contains(@class, 'testimonial') or contains(@class, 'quote')]".freeze
     def we_sentence(page)
       Nokogiri::HTML(page.content_text).xpath("//p[not(#{CUSTOMER_WORDS})] | //li[not(#{CUSTOMER_WORDS})]")
         .flat_map { |node| node.xpath(".//text()").map(&:text).join(" ").squish.split(SENTENCE_END) }
-        .select { |sentence| sentence.length.between?(20, 400) && sentence.match?(WE) && (sentence.match?(WE_NUCLEAR) || sentence.match?(CERTIFIED)) && !sentence.match?(NOT_WE) }
+        .select { |sentence| sentence.length.between?(20, 400) && sentence.match?(WE) && !sentence.match?(QUOTED) && !sentence.match?(NO_WORK) }
+        .select { |sentence| certified?(sentence) || sentence.gsub(MEDICAL, " ").gsub(OTHER_NUCLEAR, " ").match?(WE_NUCLEAR) }
         .then { |sentences| proof_first(sentences).first }
     end
 
@@ -602,7 +607,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         background = parts.index { |part| part[:heading]&.match?(BACKGROUND_HEADING) }
         texts += section(parts, background) if background
       end
-      naming_sentences(texts, name).find { |sentence| nuclear?(sentence, brand(name)) }
+      naming_sentences(texts, name).find { |sentence| nuclear_work?(sentence, brand(name)) }
     end
 
     # The page's blocks in order, none inside another (Copilot): { heading:, text:, parent: }. A heading is an h2-h6,
@@ -672,12 +677,27 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     end
 
     # Nuclear work stated beyond the company's own name ("Fresh Fission" alone isn't).
-    def nuclear?(text, name) = text.gsub(/#{Regexp.escape(name)}/i, " ").then { |rest| rest.match?(NUCLEAR) || rest.match?(CERTIFIED) }
+    def nuclear?(text, name) = text.gsub(/#{Regexp.escape(name)}/i, " ").then { |rest| rest.gsub(OTHER_NUCLEAR, " ").match?(NUCLEAR) || certified?(rest) }
+
+    # The same, in one sentence that doesn't deny it or only advertise a job (Data Quality, 28 Dec 2026).
+    def nuclear_work?(sentence, name) = nuclear?(sentence, name) && !sentence.match?(NO_WORK)
+
+    # Words that say nuclear and aren't nuclear industry work: a road builder's gauge, a chemist's scanner.
+    OTHER_NUCLEAR = /\bnon-?\s?nuclear\b|\bnuclear[ -](?:famil\w+|magnetic resonance|(?:moisture[ \/-]*)?densit\w+|gauges?)/i
+    # "Not only", "not merely" and "formerly known as" deny nothing.
+    DENIAL = /\bnot\b(?! (?:only|merely|just|simply|limited))|\bcannot\b|n['\u2019]t\b|\b(?:never|no longer|neither|no nuclear|ceased|discontinued)\b|\bsold (?:our|its|their)\b|\bformerly (?!known|called|named|\w+ (?:as|by|at|in)\b)(?:\w+ed|made|built|sold|ran|did)\b/i
+    HIRING = /\b(?:hiring|recruiting|job openings?|apply now)\b|\b(?:looking for|seeking) [^.;]*\b(?:engineer|operator|technician|welder|manager|inspector)s?\b/i
+    NO_WORK = Regexp.union(DENIAL, HIRING)
 
     # The nuclear quality rules a supplier works to or is certified for: the strongest proof on its own site, so a
-    # sentence stating one is quoted first (Tosin, 28 Dec 2026: "they must show nuclear … certified").
-    CERTIFIED = /\bNQA-?1\b|\bN-?stamp|\bASME (?:B&PV (?:Code,? )?)?(?:Section III|Sec\.? III|III)\b|\b10 ?CFR ?(?:Part )?50,? App(?:endix|\.)? ?B\b/i
-    def proof_first(sentences) = sentences.partition { |sentence| sentence.match?(CERTIFIED) }.flatten(1)
+    # sentence stating one is quoted first (Tosin, 28 Dec 2026: "they must show nuclear … certified"). It is still the
+    # company's own claim, not a certificate.
+    N_STAMP = /N(?:PT|[ASV3])?/
+    CERTIFIED = /\bNQA[ -]?1\b|\b#{N_STAMP}(?:(?:, | and | & |, and )#{N_STAMP})*[ -]?stamps?\b|\bASME III\b|\bASME\b[^.;]{0,60}?\b(?:Section|Sec\.?) ?III\b|\b10 ?CFR ?(?:Part ?)?50[,\s(]*App(?:endix|\.)? ?B\b|\bAppendix B (?:to|of) 10 ?CFR\b/i
+    # One it only plans for, or is waiting for, isn't one it has.
+    PLANNED = /\b(?:working towards?|plan(?:s|ning)?|pursu(?:e|es|ing)|seek(?:s|ing)?|in the process of|will (?:be|become|have|obtain|earn)|intend(?:s|ing)?|expect(?:s|ing)?|aim(?:s|ing)?|on track|prepar(?:e|es|ing)|appl(?:ied|ying) for|goal)\b[^.;]*#{CERTIFIED}|#{CERTIFIED}[^.;]*\b(?:pending|in progress|under ?way|goal)\b/i
+    def certified?(text) = text.gsub(PLANNED, " ").match?(CERTIFIED)
+    def proof_first(sentences) = sentences.partition { |sentence| certified?(sentence) }.flatten(1)
 
     def outcome(kind, name:, found:, website: nil, organization_id: nil, candidate_id: nil, reason: nil)
       Outcome.new(outcome: kind, candidate_id:, organization_id:, name:, website:, reason:, found:)
@@ -930,12 +950,13 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         return [ :not_nuclear, page, "The page states no nuclear work" ]
       end
       unless @us_shown_elsewhere || us_shown?(page, name)
-        return [ :not_us, page, "Neither its own pages nor its own releases show a US headquarters, office or address" ]
+        return [ :not_us, page, NOT_US ]
       end
 
       [ :ok, page, nil ]
     end
 
+    NOT_US = "Neither its own pages nor its own releases show a US headquarters, office or address".freeze
     # Fewer visible characters than this: a page drawn by script (#987).
     SCRIPT_SHELL = 200
     # A subdomain word that marks a copy for testing or review ("staging.", "public-stag.", "dev2.").

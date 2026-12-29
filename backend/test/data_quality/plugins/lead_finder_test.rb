@@ -878,4 +878,42 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_equal :unconfirmed, Plugin.call(listed("blockedvalve.example").id, finder:).outcome
     assert_not_requested :get, %r{www\.blockedvalve}
   end
+
+  test "an industry list's foreign company, its nuclear work on an inner page, is never proposed: NEA's list is international" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works, valves since 1950.</p><a href="/nuclear">Nuclear</a><p>1 Rue de Lyon, Paris, France</p></body></html>),
+      "/nuclear" => "<html><body><p>Acme Valve Works makes nuclear valves.</p></body></html>")
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal :unconfirmed, result.outcome
+    assert_match(/not US/, result.reason)
+    assert_empty Candidate.where(kind: "organization")
+  end
+
+  # The sentence quoted from a page saying only these, or nil.
+  def quoted(*sentences)
+    page = Source.new(url: "https://acmevalve.example", title: "Acme Valve Works", content_text: "<html><body>#{sentences.map { |sentence| "<p>#{sentence}</p>" }.join}</body></html>")
+    page.url += Plugin::LEAD_MARK
+    finder.extract(page, nil).first&.fetch(:quote)
+  end
+
+  test "a denial, a plan, a job advert or another kind of nuclear is no proof (Data Quality, 28 Dec 2026)" do
+    [ "We don't serve the nuclear industry.", "We don\u2019t serve the nuclear industry.", "We cannot supply nuclear parts.", "We formerly supplied nuclear plants.",
+      "We sold our nuclear business in 2019.", "Acme Valve Works does not serve nuclear plants.", "Acme Valve Works no longer holds an N-stamp.",
+      "We are working toward NQA-1 certification.", "We plan to become NQA-1 certified.", "Acme Valve Works is pursuing an ASME Section III certificate.",
+      "Our NQA-1 certification is in progress.", "We rent nuclear density gauges to road crews.", "We service nuclear imaging equipment.", "We deliver to nuclear pharmacy customers.",
+      "We make probes for nuclear magnetic resonance.", "Acme Valve Works serves non-nuclear customers only.", "We are hiring a nuclear engineer in Akron."
+    ].each { |sentence| assert_nil quoted(sentence), sentence }
+  end
+
+  test "the usual ways to write a nuclear certificate count, and come before a plan for one or a general sentence" do
+    [ "We build to the ASME Boiler and Pressure Vessel Code, Section III.", "We build to ASME Code Section III.", "We hold an N stamp for valves.", "We hold N, NPT and NS stamps.",
+      "Our program meets 10 CFR 50 (Appendix B).", "Our program meets 10 CFR Part 50, Appendix B.", "Our program meets Appendix B to 10 CFR Part 50.", "Our shop is NQA-1 compliant.", "We work to NQA-1 on every order."
+    ].each { |sentence| assert_equal sentence, quoted("We serve nuclear plants.", sentence) }
+
+    assert_equal "We serve nuclear plants.", quoted("We serve nuclear plants.", "We plan to be NQA-1 certified for nuclear work.")
+  end
+
+  test "words that only look like a denial still count" do
+    [ "We not only make valves, we serve the nuclear industry.", "Acme Valve Works, formerly known as Acme Iron, makes nuclear valves." ].each { |sentence| assert_equal sentence, quoted(sentence) }
+  end
 end
