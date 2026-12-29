@@ -54,6 +54,31 @@ class Admin::ClosedItemTest < ActionDispatch::IntegrationTest
     assert_select "#proposed", /Rejected by tosin.*Note: Not nuclear/m
   end
 
+  test "a copy closed with the claim it repeats isn't put down to a person" do
+    @claim.update!(status: "confirmed", notes: "Same as candidate #12, approved from another page", reviewed_by: "human:tosin", reviewed_at: Time.current)
+
+    look_up(@claim)
+
+    assert_select "#proposed", /Closed automatically · \d+ \w+ \d\d:\d\d\s+Note: Same as #12, approved from another page/
+    assert_select "#proposed", text: /tosin/, count: 0
+  end
+
+  test "a decided item shows its own values, not a comparison with what the record says now" do
+    @company.update!(hq_city: "Boston")
+    @claim.update!(payload: { "name" => "Closed Fission", "hq_city" => "Austin" }, status: "rejected", reviewed_by: "human:tosin", reviewed_at: Time.current)
+    look_up(@claim)
+    assert_select "#proposed dd", "Austin"
+    assert_select "#proposed", text: /Boston|→/, count: 0
+
+    @claim.update!(payload: { "name" => "Closed Fission" })
+    look_up(@claim)
+    assert_select "#proposed", text: /Approving adds/, count: 0
+
+    @claim.update!(status: "merged")
+    look_up(@claim)
+    assert_select "#proposed", /Values as approved:/
+  end
+
   test "a rejected claim with no record opens to read, not to edit" do
     claim = Candidate.create!(source: @page, kind: "organization", payload: { "name" => "Turned Down Co" }, quote: "Turned Down Co.",
       status: "needs_review", notes: "new company")
@@ -73,5 +98,6 @@ class Admin::ClosedItemTest < ActionDispatch::IntegrationTest
     get admin_fact_path(type: "Organization", id: other.id, from: "checks", claim: @claim.id)
 
     assert_select "#proposed", 0
+    assert_select ".nd-decide__result", 0
   end
 end

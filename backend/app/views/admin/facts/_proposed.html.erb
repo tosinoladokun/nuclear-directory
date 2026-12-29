@@ -7,20 +7,22 @@
 <% source_url = safe_url(item.source.url) %>
 <%# A changed value's rows come from its differences, which can name a field
     worked out from the claim (a website's domain) rather than one it carries. %>
-<% shown = item.differences.any? ? item.differences : item.payload.except(*DataQuality::Review::LINK_ENDS, "identify").compact_blank %>
+<%# A decided claim shows its own stored values: what the record says may have changed since. %>
+<% shown = item.differences.any? && !decided ? item.differences : item.payload.except(*DataQuality::Review::LINK_ENDS, "identify").compact_blank %>
 <section class="nd-panel" id="proposed" aria-label="Proposed by this claim">
   <div class="nd-kick"><span class="type-kicker text-ink-muted"><%= claim_number(item.candidate_id) %></span><p class="type-kicker text-ink-muted m-0"><%= check_kicker(item) %></p></div>
   <% if decided %>
     <p class="type-body-strong m-0"><%= decision_line(decided) %></p>
     <% if (note = decision_note(decided)) %><p class="type-small text-ink-muted m-0">Note: <%= note %></p><% end %>
   <% end %>
-  <p class="type-body"><%= claim_text(item) %></p>
+  <p class="type-body"><%= decided ? item.claim : claim_text(item) %></p>
   <% if shown.any? %>
+    <% if decided && decided[:status] == "merged" %><p class="type-small text-ink-muted m-0">Values as approved:</p><% end %>
     <dl class="nd-kv type-body">
       <% shown.each do |name, value| %>
         <dt class="type-label"><%= field_label(name) %></dt>
         <dd>
-          <% if (difference = item.differences[name]) %>
+          <% if !decided && (difference = item.differences[name]) %>
             <span class="text-ink-muted"><%= difference.first.presence || "Not set" %> →</span> <span class="type-body-strong"><%= difference.last.presence || "Not set" %></span>
           <% else %>
             <%= field_display(name, value) %>
