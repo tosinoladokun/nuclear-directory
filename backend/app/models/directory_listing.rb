@@ -135,7 +135,6 @@ class DirectoryListing
   def searching? = query.present?
   def fuzzy? = @fuzzy
 
-  # The same listing, matching close names instead of exact text.
   # The one unit a search means on each of these plants, as { plant id => unit }, so a result opens at that unit's row (#136).
   # Only a unit the plant's page lists (published and sourced), and only when the words match one unit and not the plant itself:
   # "Browns Ferry 2" means Unit 2; "Browns Ferry" means the plant.
@@ -151,6 +150,7 @@ class DirectoryListing
     units.except(*named.(Facility.where(id: ids)).pluck(:id)).select { |_, matched| matched.one? }.transform_values(&:first)
   end
 
+  # The same listing, matching close names instead of exact text.
   def fuzzy_copy = self.class.new(**@args, fuzzy: true)
   def fuzzy_possible? = query.to_s.length >= FUZZY_MINIMUM_LENGTH && !fuzzy?
   def filtered? = technology.present? || state.present? || role.present? || status.present? || type.present? || reactor.present?
