@@ -13,6 +13,14 @@ class HomePick < ApplicationRecord
 
   NEWS_DAYS = 90
 
+  # One build of the cards at a time: two at once would each read no picks yet, and save different sets for the day.
+  def self.one_at_a_time
+    transaction do
+      connection.execute("SELECT pg_advisory_xact_lock(hashtext('home_picks'))")
+      yield
+    end
+  end
+
   # skip: ids an earlier card shows today.
   def self.for(category, day:, limit: HomeCategories::SHOWN, skip: [])
     picked = where(shown_on: day, category: category.key).order(:id).pluck(:organization_id)
@@ -21,7 +29,8 @@ class HomePick < ApplicationRecord
     return ids.first(limit) if ids.size >= limit
 
     added = in_turn(companies.where.not(id: ids), day).limit(limit - ids.size).ids
-    insert_all(added.map { |id| { shown_on: day, category: category.key, organization_id: id } }) if added.any?
+    # One a later card had today moves here, and that card finds another.
+    upsert_all(added.map { |id| { shown_on: day, category: category.key, organization_id: id } }, unique_by: %i[shown_on organization_id]) if added.any?
     ids + added
   end
 
@@ -40,7 +49,7 @@ class HomePick < ApplicationRecord
 
   # What "Latest" on the company page shows, if recent.
   def self.in_the_news(day)
-    NewsMention.where(subject_type: "Organization", news_item_id: NewsItem.published.where(published_on: (day - NEWS_DAYS)..).select(:id)).select(:subject_id)
+    NewsMention.where(subject_type: "Organization", news_item_id: NewsItem.published.where(published_on: (day - NEWS_DAYS)..day).select(:id)).select(:subject_id)
   end
   private_class_method :in_turn, :described, :in_the_news
 end

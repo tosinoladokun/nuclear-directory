@@ -58,6 +58,7 @@ class HomeCategoriesTest < ActiveSupport::TestCase
     news.("In The News", DAY - 90)
     news.("Old News", DAY - 91)
     news.("Unapproved News", DAY, approved: false)
+    news.("Dated Tomorrow", DAY + 1)
 
     assert_equal [ "In The News", "Ready 0", "Ready 1" ], names("reactor-developers").sort
   end
@@ -74,6 +75,23 @@ class HomeCategoriesTest < ActiveSupport::TestCase
     assert_equal morning.drop(1), after.first(2)
     assert_equal 3, after.uniq.size
     assert_not_includes after, morning.first
+  end
+
+  test "a replacement taken from a later card is saved under its new one, and the later card finds another" do
+    fuel = role("fuel")
+    both = cite!(company("Both Co", roles: [ @vendor, fuel ], **READY))
+    first = developers(3, **READY)
+    HomePick.insert_all([ *first.map { |c| { shown_on: DAY, category: "reactor-developers", organization_id: c.id } }, { shown_on: DAY, category: "fuel", organization_id: both.id } ])
+    4.times { |n| cite!(company("Fuel #{n}", roles: [ fuel ], **READY)) }
+    assert_includes names("fuel"), "Both Co"
+
+    first.first.update_columns(verification_status: "unpublished")
+    assert_includes names("reactor-developers"), "Both Co"
+    assert_equal "reactor-developers", HomePick.find_by!(shown_on: DAY, organization_id: both.id).category
+    developers(1, "Late", **READY)
+    assert_includes names("reactor-developers"), "Both Co", "a company approved later doesn't take its spot today"
+    assert_equal 3, names("fuel").uniq.size
+    assert_not_includes names("fuel"), "Both Co"
   end
 
   test "a company shown under one category waits its turn under its others too" do

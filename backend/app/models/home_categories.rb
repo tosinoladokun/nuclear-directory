@@ -40,16 +40,7 @@ class HomeCategories
     (buckets + [ Category.find("plants") ]).map { |category| Browse.new(category:, count: counts[category.key].to_i) }
   end
 
-  def cards
-    counts = DirectoryListing.category_counts
-    buckets = Category.buckets.select { |category| counts[category.key].to_i.positive? }
-    shown = []
-    (buckets + [ Category.find("plants") ]).map do |category|
-      records = top(category, skip: shown)
-      shown.concat(records.map(&:id)) unless category.plants
-      Card.new(category:, count: counts[category.key].to_i, records:)
-    end
-  end
+  def cards = HomePick.one_at_a_time { build }
 
   # skip: ids of companies an earlier card already shows.
   def top(category, skip: [])
@@ -57,6 +48,17 @@ class HomeCategories
   end
 
   private
+    def build
+      counts = DirectoryListing.category_counts
+      buckets = Category.buckets.select { |category| counts[category.key].to_i.positive? }
+      shown = []
+      (buckets + [ Category.find("plants") ]).map do |category|
+        records = top(category, skip: shown)
+        shown.concat(records.map(&:id)) unless category.plants
+        Card.new(category:, count: counts[category.key].to_i, records:)
+      end
+    end
+
     def top_companies(category, skip)
       ids = HomePick.for(category, day: @day, skip:)
       Organization.where(id: ids).in_order_of(:id, ids).to_a
