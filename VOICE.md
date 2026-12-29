@@ -31,7 +31,7 @@ The database says "organization", "facility" and "role". Visitors don't. On scre
 | In the data | On screen |
 |---|---|
 | organization | company (or the specific kind: fuel supplier, power buyer) |
-| facility | power plant, or plant and site when it includes test reactors and fuel plants |
+| facility | power plant, or plant and site when it includes test reactors and fuel plants. The one line that says what the site is, on Home and About, says "facilities" (Tosin, 28 Dec) |
 | reactor_vendor | reactor designer (the role label and chip; prose may say "reactor developer" where a claim's wording needs it, e.g. "is the reactor developer for") |
 | project_developer | project developer (builds and develops plants; with reactor_vendor it makes the Reactor developers category, a company with both shows both) |
 | project_developer | project developer |

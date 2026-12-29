@@ -334,6 +334,26 @@ class CompanyPageTest < ActionDispatch::IntegrationTest
     assert_select ".nd-glance dd a[href=?]", company_path(slug: venture.slug), text: "Converter Partners"
   end
 
+  test "a plant the company stopped running isn't listed as one it operates" do
+    former = cite!(company("Former Operator"))
+    cite!(link(former, "operates", cite!(plant("Old Station")))).update!(ended_on: Date.current)
+    cite!(link(former, "owns", cite!(plant("Kept Station"))))
+    cite!(link(former, "owns", cite!(plant("Next Station")))).update!(started_on: Date.current + 1.year)
+
+    get company_path(slug: former.slug)
+    assert_select "#plants-heading .nd-sechead__note", text: "as owner"
+    assert_select "#plants", text: /Kept Station/
+    assert_select "#plants", text: /Next Station/
+    assert_select "main", text: /Old Station/, count: 0
+
+    gone = cite!(company("Gone Operator"))
+    cite!(link(gone, "operates", cite!(plant("Older Station")))).update!(ended_on: 1.year.ago.to_date)
+    get company_path(slug: gone.slug)
+    assert_response :success
+    assert_select "#plants", count: 0
+    assert_no_match(/plants|sites/, css_select("head > title").text)
+  end
+
   test "a co-owner that has sold its share, or doesn't hold it yet, isn't a key fact on either page" do
     venture = cite!(company("Converter Partners"))
     past, future = [ "Past Owner", "Future Owner" ].map { |name| cite!(company(name)) }
