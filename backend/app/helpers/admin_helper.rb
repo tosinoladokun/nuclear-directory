@@ -126,6 +126,12 @@ module AdminHelper
     end
   end
 
+  # A record the nightly data check named (DataAudit), opened as Live opens it.
+  def audit_record_path(record)
+    page = record.is_a?(Organization) || (record.is_a?(Facility) && record.parent_id.nil?)
+    page ? admin_record_path(type: record.class.name, id: record.id, back: admin_health_path) : admin_fact_path(type: record.class.name, id: record.id, from: "live", back: admin_health_path)
+  end
+
   # The flash after a decision made on an item page, on the next one:
   # "Approved. 4 of 6." (the count as the list is now).
   def admin_notice

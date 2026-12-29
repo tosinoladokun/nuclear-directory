@@ -5,7 +5,7 @@ require "fugit"
 # and the link check, both at 6am Pacific, got it killed.
 class HeavyJobScheduleTest < ActiveSupport::TestCase
   # The same list as the note at the top of config/recurring.yml.
-  HEAVY = %w[lead_find daily_crawl dq_checker dq_pass dataset_monthly_draft link_check].freeze
+  HEAVY = %w[lead_find daily_crawl dq_checker dq_pass dataset_monthly_draft link_check data_audit].freeze
   APART = 30.minutes
 
   def tasks = YAML.load_file(Rails.root.join("config/recurring.yml")).fetch("production")

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -116,6 +116,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
     t.index ["stage", "started_at"], name: "index_crawl_runs_on_stage_and_started_at"
     t.check_constraint "stage::text = ANY (ARRAY['crawl'::character varying::text, 'extract'::character varying::text, 'match'::character varying::text, 'verify'::character varying::text])", name: "crawl_runs_stage_check"
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying::text, 'succeeded'::character varying::text, 'failed'::character varying::text])", name: "crawl_runs_status_check"
+  end
+
+  create_table "data_audits", force: :cascade do |t|
+    t.date "on", null: false
+    t.jsonb "counts", default: {}, null: false
+    t.jsonb "found", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["on"], name: "index_data_audits_on_on", unique: true
   end
 
   create_table "data_deploys", force: :cascade do |t|
