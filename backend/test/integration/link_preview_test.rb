@@ -66,6 +66,8 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
 
       meta = css_select("meta[name='description']").sole["content"]
       assert_includes 120..160, meta.length, "#{path}: #{meta}"
+      # Only the data page says "free", about the downloads (Tosin, 28 Dec).
+      assert_no_match(/\bfree\b/i, meta, path) unless path == data_path
       assert_select "meta[property='og:description'][content=?]", meta
     end
   end

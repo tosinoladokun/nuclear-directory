@@ -512,10 +512,10 @@ module DirectoryHelper
   DESCRIPTION_MIN = 120
   # The longest is for the shortest records ("ARC: Site." is 10 characters).
   CLOSINGS = [
-    "Free to read in Nuclear Directory, a reference to the companies, power plants and sites of the US nuclear industry.",
-    "Free to read in Nuclear Directory, a reference to the companies and power plants of the US nuclear industry.",
-    "Free to read in Nuclear Directory, a US nuclear industry reference.",
-    "Free to read in Nuclear Directory."
+    "Read more in Nuclear Directory, a reference to the companies, power plants and sites of the US nuclear industry.",
+    "Read more in Nuclear Directory, a reference to the companies and power plants of the US nuclear industry.",
+    "Read more in Nuclear Directory, a US nuclear industry reference.",
+    "Read more in Nuclear Directory."
   ].freeze
 
   def page_description(head, facts = [])

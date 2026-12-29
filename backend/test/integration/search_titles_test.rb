@@ -9,7 +9,7 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
 
   # A short description ends in a line about the directory; these tests compare the facts before it (lengths are
   # checked in link_preview_test, directory_helper_test and seeds_test).
-  def facts(text) = text.sub(/ Free to read in Nuclear Directory.*\z/, "")
+  def facts(text) = text.sub(/ Read more in Nuclear Directory.*\z/, "")
 
   def meta_description = facts(css_select("meta[name='description']").first["content"])
   def og_description = facts(css_select("meta[property='og:description']").first["content"])
