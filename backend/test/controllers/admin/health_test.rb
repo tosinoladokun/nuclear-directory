@@ -45,6 +45,21 @@ class Admin::HealthTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal PipelineHealth.new.counts["pending_without_role"], response.parsed_body.dig("counts", "pending_without_role")
     assert(response.parsed_body["problems"].any? { |problem| problem.include?("no role") })
+    assert_nil response.parsed_body.fetch("data_check"), "no check yet"
+
+    travel_to(1.day.ago) { DataAudit.record! }
+    twins = [ "Twin Fuel Inc", "Twin Fuel Holdings" ].map { |name| Organization.create!(name:, verification_status: "verified", verified_by: "human:tosin") }
+    DataAudit.record!
+    get api_dq_health_path, headers: { "Authorization" => "Bearer #{TOKEN}" }
+    check = response.parsed_body["data_check"]
+    assert_equal DataAudit.latest.updated_at.as_json, check["ran_at"]
+    assert_equal DataAudit::LEVELS.values.flatten, check["checks"].pluck("key")
+    twice = check["checks"].find { |row| row["key"] == "duplicate-company" }
+    assert_equal({ "level" => "high", "count" => 2, "before" => 0, "records_from" => "check" }, twice.slice("level", "count", "before", "records_from"))
+    assert_equal twins.map { |company| { "type" => "Organization", "id" => company.id, "name" => company.name, "new" => true } }, twice["records"]
+
+    get api_dq_health_path
+    assert_response :unauthorized
   ensure
     ENV.delete("DQ_AGENT_TOKEN_DIGEST")
   end

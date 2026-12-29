@@ -40,6 +40,21 @@ class DataAuditTest < ActiveSupport::TestCase
     assert_empty audit.new_since(audit)
   end
 
+  test "the details list up to 20 records a check, new ones first, and look up those the audit only counted" do
+    old = twins
+    travel_to(1.day.ago) { DataAudit.record! }
+    added = Array.new(21) { |n| Organization.create!(name: "Newer Co #{n}", **VERIFIED) }
+    more = [ "Other Fuel Inc", "Other Fuel Holdings" ].map { |name| Organization.create!(name:, **VERIFIED) }
+    checks = DataAudit.record!.details[:checks].index_by { |check| check[:key] }
+
+    assert_equal (more + old).map(&:id), checks["duplicate-company"][:records].pluck(:id)
+    assert_equal [ true, true, false, false ], checks["duplicate-company"][:records].pluck(:new)
+    counted = checks["no-category"]
+    assert_operator counted[:count], :>, added.size
+    assert_equal [ DataAudit::LISTED, "now" ], [ counted[:records].size, counted[:records_from] ]
+    assert_not counted[:records].first.key?(:new)
+  end
+
   test "the report names the serious ones, with the count before" do
     travel_to(1.day.ago) { DataAudit.record! }
     first, second = twins
