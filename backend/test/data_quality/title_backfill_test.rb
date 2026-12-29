@@ -90,6 +90,63 @@ class DataQuality::TitleBackfillTest < ActiveSupport::TestCase
     assert_not_requested :get, @article.url
   end
 
+  test "a title given meanwhile is never overwritten" do
+    stale = Source.find(@article.id)
+    @article.update!(title: "Given by a person")
+
+    assert_equal [ :skipped, "already has a title" ], DataQuality::TitleBackfill.send(:title_for, stale, @fetcher)
+    assert_equal "Given by a person", @article.reload.title
+    assert_not_requested :get, @article.url
+  end
+
+  test "a page that raises is reported and counts as asked today, and the rest still get titles" do
+    stub_request(:get, @article.url).to_raise(Zlib::DataError)
+
+    assert_error_reported(Zlib::DataError) { run_backfill }
+
+    assert_equal [ nil, Date.current ], [ @article.reload.title, @article.fetched_at.to_date ]
+    assert_equal "Hermes reactor update", @second.reload.title
+  end
+
+  # What the hourly job may ask (#279).
+  def due = DataQuality::TitleBackfill.due.to_a
+
+  test "due: untitled pages cited by hand, once whoever added them has had an hour to read them" do
+    assert_empty due, "just added"
+
+    Source.update_all(created_at: 2.hours.ago)
+    assert_equal [ @article, @second, @pdf, @blocked ], due
+
+    @second.update!(source_kind: "company_pages") # a crawler's page is its to fetch
+    @pdf.update!(crawl_status: "needs_human")
+    Candidate.create!(source: @blocked, kind: "organization", quote: "q", payload: { "name" => "Acme" }) # its page is being stored for it
+    assert_equal [ @article ], due
+  end
+
+  test "due: a page that gave no title waits a week, one stored without a title until tomorrow, and new ones go first" do
+    Source.update_all(created_at: 1.month.ago)
+    @article.update!(fetched_at: 6.days.ago)
+    @second.update!(fetched_at: 8.days.ago)
+    @pdf.update!(fetched_at: 1.day.ago, crawl_status: "ok")
+    assert_equal [ @blocked, @second, @pdf ], due
+
+    @pdf.update!(fetched_at: Time.current)
+    assert_equal [ @blocked, @second ], due
+  end
+
+  test "the job reads at most PER_RUN pages, however many were added at once" do
+    Source.update_all(created_at: 2.hours.ago)
+    stub_request(:get, "https://many.example/robots.txt").to_return(status: 404)
+    stub_request(:get, %r{\Ahttps://many\.example/\d+\z}).to_return(body: "<title>One of many</title>", headers: { "Content-Type" => "text/html" })
+    30.times { |n| Source.create!(url: "https://many.example/#{n}", source_kind: "web_page", created_at: 2.hours.ago) }
+
+    stats = DataQuality::TitleJob.new.perform(fetcher: @fetcher)
+
+    assert_equal DataQuality::TitleJob::PER_RUN, stats.values.sum
+    assert_operator @sleeps.sum, :>=, 15 * DataQuality::Fetcher::HOST_INTERVAL, "one site's pages keep their pause"
+    assert_equal 34 - DataQuality::TitleJob::PER_RUN, due.size, "the rest wait for the next hour"
+  end
+
   test "reads at most the top of a page" do
     huge = "<html><head><title>Big page</title></head><body>#{'x' * 2.megabytes}</body></html>"
     stub_request(:get, @article.url).to_return(body: huge, headers: { "Content-Type" => "text/html" })
