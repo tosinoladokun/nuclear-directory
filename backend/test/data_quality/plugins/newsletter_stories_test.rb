@@ -70,4 +70,12 @@ class DataQuality::Plugins::NewsletterStoriesTest < ActiveSupport::TestCase
     assert plugin.quote_in_source?(source, claim[:quote]), "the head-only title counts as in the source"
     assert_includes plugin.verification_context(source, claim[:quote]), "Page title: TVA Files Reactor Permit"
   end
+
+  test "a story about SCE&G isn't linked to SCE" do
+    Organization.create!(name: "SCE", verification_status: "verified", verified_by: "human:tosin").aliases.create!(alias: "SCE")
+    @plugin = nil
+    story = ->(title) { Source.create!(url: "https://www.energy.gov/x/#{SecureRandom.hex(3)}", source_kind: "newsletter_stories", crawl_status: "ok", content_text: page(title, "2026-11-18", "A reactor settlement.")) }
+    assert_empty plugin.extract(story.("SCE&amp;G Reactor Settlement Reached"), nil)
+    assert_equal [ "SCE" ], plugin.extract(story.("SCE Reactor Settlement Reached"), nil).sole[:payload]["about"].map { |hit| hit["name"] }
+  end
 end

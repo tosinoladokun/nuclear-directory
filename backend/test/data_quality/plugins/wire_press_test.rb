@@ -72,6 +72,19 @@ class DataQuality::Plugins::WirePressTest < ActiveSupport::TestCase
     assert_equal [ "TVA" ], claims.sole.payload["about"].map { |a| a["name"] }
   end
 
+  test "a short name isn't found inside a longer name joined by an ampersand: SCE&G isn't SCE" do
+    sce = Organization.create!(name: "Southern California Edison")
+    sce.aliases.find_or_create_by!(alias: "SCE")
+    sce.verify!(by: "human:tosin")
+    names = ->(text) { plugin.send(:named_in, text).map { |hit| hit["name"] } }
+
+    assert_empty names.("Settlement reached for SCE&G customers over the V.C. Summer reactors")
+    assert_empty names.("A&SCE plans a reactor")
+    assert_equal [ "SCE" ], names.("SCE, which owns San Onofre, moves spent fuel")
+    assert_equal [ "SCE" ], names.("SCE & partners move spent fuel (SCE)")
+    assert_equal [ "SCE" ], names.("SCE&G and SCE are different utilities"), "named on its own too"
+  end
+
   test "an on-time read three hours later isn't skipped" do
     DataQuality::Stages::Crawl.call(plugin:)
     assert_equal({ "PR Newswire (energy)" => "unchanged" }, DataQuality::Stages::Crawl.call(plugin: plugin(now: Time.zone.local(2026, 11, 3, 16))).stats)

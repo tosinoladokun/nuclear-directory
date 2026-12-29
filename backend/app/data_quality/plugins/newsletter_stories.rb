@@ -130,7 +130,7 @@ class DataQuality::Plugins::NewsletterStories < DataQuality::Plugin
         names.select { |name| name.length < MIN_NAME && name.match?(/\A[A-Z0-9&]{2,3}\z/) }.map { |name| [ type, name ] }
       end
       long = @patterns.filter_map { |type, name, pattern| { "name" => name, "type" => type } if text.match?(pattern) }
-      short = @acronyms.filter_map { |type, name| { "name" => name, "type" => type } if text.match?(/(?<![[:alnum:]])#{Regexp.escape(name)}(?![[:alnum:]])/) }
+      short = @acronyms.filter_map { |type, name| { "name" => name, "type" => type } if text.match?(DataQuality::Plugins::WirePress.short_name(name)) }
       (long + short).uniq { |hit| hit["name"].downcase }
     end
 end
