@@ -39,6 +39,41 @@ class Admin::InboxTest < ActionDispatch::IntegrationTest
     assert_select "nav a[href=?]", admin_inbox_path, text: /Today\s*#{total}/
   end
 
+  test "Today says how many facts wait for Data Quality, each once, even when nothing is left to decide" do
+    get admin_inbox_path
+    assert_select "#with-data-quality", "1 fact is waiting for Data Quality."
+
+    # The same company fact from two pages is one; a trade-press lead isn't counted.
+    held = Organization.create!(name: "Held Power", verification_status: "verified", verified_by: "human:tosin")
+    other = Source.create!(url: "https://www.nrc.gov/test/other.html", source_kind: "dummy", crawl_status: "ok", content_sha256: "sha", content_text: "q")
+    copy = claim({ "name" => "Held Power", "description" => "Makes nuclear pumps." }, subject: held) # Joy hasn't answered about it yet
+    copy.dup.update!(source: other)
+    Candidate.create!(source: @page, crawl_run: @run, kind: "organization", payload: { "name" => "Lead Co", "lead" => true }, quote: "q", status: "needs_review")
+    # Never his to see, so not counted: no value changes, Data Quality said no, or the same fact was turned down before.
+    claim({ "name" => "Rockville Nuclear", "hq_city" => "Bethesda" }, subject: @decided)
+    unmatched = lambda do |name, **options|
+      Candidate.create!(source: @page, crawl_run: @run, kind: "organization", payload: { "name" => name }, quote: "q", status: "needs_review", **options)
+    end
+    DataQuality::Recommendations.record("#{unmatched.call("Refused Co").id} reject: out of scope", by: "human:dq")
+    unmatched.call("Repeated Co", status: "rejected")
+    unmatched.call("Repeated Co")
+    # One with no record yet, stated two nights running, is one.
+    2.times { unmatched.call("Twice Told Co") }
+    # So is a field split from two pages' claims, though each names its own (Copilot).
+    [ @create, @change ].each { |from| Candidate.create!(source: @page, crawl_run: @run, kind: "organization", quote: "q", status: "needs_review",
+      payload: { "name" => "Split Co", "hq_city" => "Reno", "field_of" => from.id.to_s }) }
+    Candidate.where(id: [ @create.id, @change.id ]).update_all(status: "rejected")
+    OwnerInbox.new.records.each { |fact| fact.type.constantize.find(fact.id).update_columns(verification_status: "rejected") }
+
+    get admin_inbox_path
+    assert_select "p", "Nothing to decide today."
+    assert_select "#with-data-quality", "4 facts are waiting for Data Quality."
+
+    Candidate.where(status: %w[new matched needs_review]).update_all(status: "rejected")
+    get admin_inbox_path
+    assert_select "#with-data-quality", 0
+  end
+
   test "a refused Yes says why on its own row, in plain words, not only at the top (PM, 25 Nov)" do
     # A record that refuses the write: its own validation error, as a docketed plant refused an EIA plant ID.
     plant = Facility.create!(name: "Callaway", nrc_docket: "05000483", facility_type: "power_reactor",

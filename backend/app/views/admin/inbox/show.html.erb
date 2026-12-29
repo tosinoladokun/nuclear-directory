@@ -16,6 +16,9 @@
 <div>
   <h1 class="type-admin-h1">Today</h1>
   <p class="type-body m-0"><%= total.zero? ? "Nothing to decide today." : "#{total} to decide. Nothing goes live until you say yes." %></p>
+  <% if (held = @inbox.with_data_quality).positive? %>
+    <p class="type-small text-ink-muted m-0" id="with-data-quality"><%= pluralize(number_with_delimiter(held), "fact") %> <%= held == 1 ? "is" : "are" %> waiting for Data Quality.</p>
+  <% end %>
 </div>
 
 <%# The social agent switched itself off (#769): said here, where he looks every day. %>

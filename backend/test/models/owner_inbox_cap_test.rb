@@ -47,6 +47,19 @@ class OwnerInboxCapTest < ActiveSupport::TestCase
     end
   end
 
+  test "the day is Pacific: an evening's decisions don't use up the next day's twenty" do
+    pacific = Time.find_zone(Today::ZONE)
+    3.times { |n| new_company("Evening Co #{n}").verify!(by: "human:tosin") }
+    decided_at = ->(time) { VerificationEvent.where(subject_type: "Organization", to_status: "verified").update_all(created_at: time) }
+
+    decided_at.call(pacific.local(2026, 12, 27, 20, 30)) # 04:30 UTC on the 28th
+    assert_equal 17, OwnerInbox.new.creates_left(now: pacific.local(2026, 12, 27, 23, 59)), "still that evening"
+    assert_equal 20, OwnerInbox.new.creates_left(now: pacific.local(2026, 12, 28, 0, 1)), "past midnight Pacific"
+
+    decided_at.call(pacific.local(2026, 12, 28, 9, 0))
+    assert_equal 17, OwnerInbox.new.creates_left(now: pacific.local(2026, 12, 28, 16, 30)), "4 pm, midnight UTC, is the same day"
+  end
+
   test "a company is one slot however many fields its pages give, ranked by distinct pages" do
     spread = give_sourced_role(Organization.create!(name: "Spread Co", verification_status: "pending"))
     4.times do |n|
