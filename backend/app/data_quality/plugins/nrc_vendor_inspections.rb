@@ -128,7 +128,8 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
     "This is the U.S. Nuclear Regulatory Commission's list of its quality assurance inspections of vendors: companies that " \
       "supply parts or services to NRC-regulated nuclear facilities. Each row names the company inspected, then the place " \
       "inspected (not necessarily its headquarters), then what the inspection covered. A row that says the inspection " \
-      "covered fabricating or manufacturing equipment states that the company makes that equipment for nuclear facilities. " \
+      "covered fabricating or manufacturing equipment (its scope) states that the company makes that equipment for nuclear " \
+      "facilities: the NRC inspects what a vendor does there. That makes it a nuclear equipment manufacturer. " \
       "An inspection is not an NRC endorsement."
   end
 
