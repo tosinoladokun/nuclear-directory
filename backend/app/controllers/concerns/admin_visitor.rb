@@ -25,6 +25,9 @@ module AdminVisitor
     end
 
     def live_admin_session?
+      # No cookie, nothing to read (and a page PageWarmJob draws has no signing key to read one with).
+      return false if cookies[:session_id].blank?
+
       id = cookies.signed[:session_id]
       id.present? && Session.where(created_at: 30.days.ago..).exists?(id:)
     end

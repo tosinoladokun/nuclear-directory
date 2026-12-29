@@ -1,3 +1,4 @@
+<%= render "shared/view_in_admin", record: @organization %>
 <%= page_cache("company", @organization.id, version: PageStamps.version(:company, @organization.id)) do %>
 <%
   p = (@profile ||= @load_profile.call)
