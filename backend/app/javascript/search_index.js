@@ -85,11 +85,21 @@ function closeScore(entry, tokens) {
 // must match whole: "1" isn't "10".
 function unitFor(entry, tokens) {
   const has = (words, token) => words.some((w) => w === token || (!/^\d{1,3}$/.test(token) && w.startsWith(token)))
-  if (entry.ownNames.some((words) => tokens.every((token) => has(words, token)))) return null
+  if (entry.ownNames.some((words) => !severalUnits(words) && tokens.every((token) => has(words, token)))) return null
   const rest = tokens.filter((token) => /^\d+$/.test(token) || !has(entry.ownNames.flat(), token))
   if (rest.length === 0) return null
   const found = entry.units.filter((unit) => rest.every((token) => has(unit.words, token)))
   return found.length === 1 ? found[0].slug : null
+}
+
+// "Plant Vogtle Units 3 & 4" covers several units, so it doesn't answer a search for one of them.
+function severalUnits(words) { return words.filter((w) => /^\d{1,3}$/.test(w)).length > 1 }
+
+// Units are stored without the word ("Browns Ferry 2"), so "unit" before a number says nothing, unless nothing else is typed.
+function searchWords(query) {
+  const words = query.split(" ").filter(Boolean)
+  const rest = words.filter((w, i) => !(/^units?$/.test(w) && /^\d/.test(words[i + 1] || "")))
+  return rest.some((w) => !/^\d+$/.test(w)) ? rest : words
 }
 
 function rank(found) {
@@ -105,7 +115,7 @@ function topics(index, query) {
 // => { topics, companies, plants, fuzzy }. fuzzy: nothing matched exactly, these are close names.
 export function search(index, text, { companies = 5, plants = 4 } = {}) {
   const query = normalise(text)
-  const tokens = query.split(" ").filter(Boolean)
+  const tokens = searchWords(query)
   if (tokens.length === 0) return { topics: [], companies: [], plants: [], fuzzy: false }
 
   const pick = (score) => {

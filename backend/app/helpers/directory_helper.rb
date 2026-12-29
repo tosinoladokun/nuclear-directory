@@ -106,6 +106,10 @@ module DirectoryHelper
     "mailto:#{CORRECTIONS_EMAIL}?" + { subject: "Correction: #{subject}", body: "Page: #{request.base_url}#{page}\n\nWhat should change:\n" }
       .to_query.gsub("+", "%20")
   end
+
+  # The key facts that have something to show; a page with none leaves its Glance panel out, not an empty box.
+  def glance_facts(facts) = facts.select { |fact| fact[:value].present? || fact[:list].present? }
+
   # unit: one of its reactor units, to open the page at that unit's row in the units table (#136).
   def plant_url_for(facility, unit: nil) = plant_path(slug: facility.slug, anchor: ("unit-#{unit.slug}" if unit))
   # A link to a unit's row loads the page in full: after a Turbo visit the browser doesn't mark the row as the target, so it wouldn't be shaded.

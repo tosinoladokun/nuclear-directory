@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_050000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
@@ -117,6 +117,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
     t.index ["stage", "started_at"], name: "index_crawl_runs_on_stage_and_started_at"
     t.check_constraint "stage::text = ANY (ARRAY['crawl'::character varying::text, 'extract'::character varying::text, 'match'::character varying::text, 'verify'::character varying::text])", name: "crawl_runs_stage_check"
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying::text, 'succeeded'::character varying::text, 'failed'::character varying::text])", name: "crawl_runs_status_check"
+  end
+
+  create_table "data_audits", force: :cascade do |t|
+    t.date "on", null: false
+    t.jsonb "counts", default: {}, null: false
+    t.jsonb "found", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["on"], name: "index_data_audits_on_on", unique: true
   end
 
   create_table "data_deploys", force: :cascade do |t|
@@ -348,6 +357,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
     t.datetime "updated_at", null: false
     t.index ["sluggable_type", "slug"], name: "index_former_slugs_on_sluggable_type_and_slug", unique: true
     t.index ["sluggable_type", "sluggable_id"], name: "index_former_slugs_on_sluggable"
+  end
+
+  create_table "home_picks", force: :cascade do |t|
+    t.date "shown_on", null: false
+    t.string "category", null: false
+    t.bigint "organization_id", null: false
+    t.index ["organization_id"], name: "index_home_picks_on_organization_id"
+    t.index ["shown_on", "organization_id"], name: "index_home_picks_on_shown_on_and_organization_id", unique: true
   end
 
   create_table "index_now_submissions", force: :cascade do |t|
@@ -981,6 +998,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
   add_foreign_key "facility_aliases", "facilities"
   add_foreign_key "facility_relationships", "facilities"
   add_foreign_key "facility_relationships", "organizations"
+  add_foreign_key "home_picks", "organizations", on_delete: :cascade
   add_foreign_key "leads", "candidates", on_delete: :nullify
   add_foreign_key "licensing_stages", "facilities"
   add_foreign_key "licensing_stages", "organizations"

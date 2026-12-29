@@ -85,6 +85,9 @@ jobs:
       - name: Test who holds the preview slot
         run: .github/scripts/preview_slot_test.sh
 
+      - name: Test the check after a deploy
+        run: .github/scripts/deploy_check_test.sh
+
   # The unit tests. Skipped when scope says there's nothing to test; the
   # required "test" job below still reports.
   unit-tests:

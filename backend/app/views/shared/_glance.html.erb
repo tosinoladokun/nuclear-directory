@@ -1,8 +1,9 @@
 <%# The Glance panel (nd-glance): the key facts (#558). Locals:
-    facts: [{ label: "Headquarters", value: "Bethesda, MD", note: "a line under the label (optional)", wide: (true for a long value on phones) }]. Facts with no value are left out.
+    facts: [{ label: "Headquarters", value: "Bethesda, MD", note: "a line under the label (optional)", wide: (true for a long value on phones) }]. Facts with no value are left out
+    (DirectoryHelper#glance_facts); a page with none leaves the whole panel out.
     A fact with list: [name, ...] instead of value puts each name on its own line, so none is hidden behind another. %>
 <dl class="nd-glance">
-  <% facts.select { |fact| fact[:value].present? || fact[:list].present? }.each do |fact| %>
+  <% glance_facts(facts).each do |fact| %>
     <% if fact[:list].present? %>
       <%# One long name drops the whole list to 13px, so the names in it stay one size. %>
       <% long = fact[:list].any? { |item| strip_tags(item.to_s).length > 24 } %>

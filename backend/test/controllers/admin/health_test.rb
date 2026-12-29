@@ -15,6 +15,30 @@ class Admin::HealthTest < ActionDispatch::IntegrationTest
     assert_select "#health-pending-without-role", PipelineHealth.new.counts["pending_without_role"].to_s
   end
 
+  test "the data check: not run yet, then what's serious by name and each check beside the time before (#277)" do
+    get admin_health_path
+    assert_select "#health-audit-none", /6:30 Pacific/
+
+    verified = { verification_status: "verified", verified_by: "human:tosin" }
+    owner = Organization.create!(name: "Whole Owner", **verified)
+    plant = Facility.create!(name: "Shared Plant", **verified)
+    first = Organization.create!(name: "Twin Fuel Inc", **verified)
+    travel_to(1.day.ago) { DataAudit.record! }
+    second = Organization.create!(name: "Twin Fuel Company LLC Group", **verified)
+    [ owner, first ].each { |company| FacilityRelationship.create!(organization: company, facility: plant, relationship_type: "owns", ownership_pct: 60, **verified) }
+    DataAudit.record!
+
+    get admin_health_path
+    assert_select "#health-audit-serious li", text: "Twin Fuel Company LLC Group (new)"
+    assert_select "#health-audit-serious li", text: "Shared Plant (new)"
+    assert_select "#health-audit-serious a[href*='/#{second.id}']", minimum: 1
+    assert_select "#health-audit-serious li", text: "Whole Owner owns Shared Plant (new)"
+    assert_select "#health-audit-duplicate-company", "2"
+    assert_select "#health-audit-duplicate-company + td", "0"
+    get css_select("#health-audit-serious a").find { |link| link.text == "Whole Owner owns Shared Plant" }["href"]
+    assert_response :success
+  end
+
   test "Data Quality's endpoint returns the same, with the token" do
     ENV["DQ_AGENT_TOKEN_DIGEST"] = Digest::SHA256.hexdigest(TOKEN)
     get api_dq_health_path, headers: { "Authorization" => "Bearer #{TOKEN}" }

@@ -11,7 +11,7 @@
 
 # Heavy jobs (#1053): everything here runs in the 512 MB web process, so two memory-hungry jobs at once can get it killed (1 Dec 2026:
 # the dataset draft and the link check started together at 6am Pacific). These must start at least 30 minutes apart, winter and summer:
-#   lead_find, daily_crawl, dq_checker, dq_pass, dataset_monthly_draft, link_check
+#   lead_find, daily_crawl, dq_checker, dq_pass, dataset_monthly_draft, link_check, data_audit
 # test/jobs/heavy_job_schedule_test.rb checks it over a whole year. A new heavy job goes on both lists. Mind the zones: Eastern and
 # Pacific change their clocks on the same days, but a time in UTC doesn't move with them.
 
@@ -108,6 +108,12 @@ production:
   link_check:
     class: DataQuality::LinkCheckJob
     schedule: every day at 9am America/New_York
+
+  # Checks the whole directory for records that can't be right (#277): two of one company, owners over 100%, a fact
+  # with no quote. After the night's crawl, 30 minutes after the link check (heavy jobs, above). Changes nothing.
+  data_audit:
+    class: DataAuditJob
+    schedule: "30 6 * * * America/Los_Angeles"
 
   # Says so when a job was killed with its process (out of memory, a hard restart): its own rescue never ran (#1052).
   killed_jobs_watch:
