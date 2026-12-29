@@ -114,6 +114,30 @@ class Directory::MergeFacilityTest < ActiveSupport::TestCase
     assert_equal unit.id, Directory::Lookup.facility(name: "Palisades").id
   end
 
+  # Every site here is named so the merge leaves no alias, and only its own record says where it went.
+  test "a merge is followed only to one live plant of the kind asked for (#239)" do
+    find = ->(**by) { Directory::Lookup.facility(**by).id }
+    rejected = Facility.create!(id: 1, name: "Plant-Vogtle", verification_status: "rejected", verified_by: BY)
+    @from.update!(name: "Plant-Vogtle")
+    assert merge.ok?
+    assert_equal @into.id, find.(name: "Plant-Vogtle"), "an older rejected record doesn't hide the merge"
+
+    # The kept plant becomes a unit: it isn't the site a site's name asks for.
+    @unit.update!(parent: nil)
+    @into.reload.update!(eia_plant_id: nil, parent: Facility.create!(name: "Waynesboro", **VERIFIED))
+    assert_equal rejected.id, find.(site_name: "Plant-Vogtle")
+    assert_equal @into.id, find.(name: "Plant-Vogtle")
+
+    # Two plants of one name, merged into different ones: a person decides.
+    salem = [ "Salem Station", "Salem, Station" ].map do |kept|
+      gone = Facility.create!(name: "Salem-Station", **VERIFIED)
+      into = Facility.create!(name: kept, **VERIFIED)
+      assert Directory::FactWriter.merge_facility(from_id: gone.id, into_id: into.id, by: BY).ok?
+      gone
+    end
+    assert_equal salem.first.id, find.(name: "Salem-Station")
+  end
+
   test "a merge of a merge is followed, and a merged site that's put back answers to its own name (#239)" do
     assert merge.ok?
     last = Facility.create!(name: "Vogtle Electric Generating Plant", **VERIFIED)

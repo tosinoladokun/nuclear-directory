@@ -865,10 +865,12 @@ module Directory
         live = own.where.not(closed).pick(:id) || other.where.not(closed).pick(:id)
         return live if live
 
-        found = own.first || other.first or return
+        found = own.ids | other.ids
         # A merge can't always leave the old name as an alias: not one that differs from the kept
         # plant's only in punctuation, or that's also a unit's. The merge itself says where it went.
-        (kept_after_merges(type: "Facility", id: found.id) if found.unpublished?) || found.id
+        # Only one live plant, still among these: with two, or none, the closed record goes to a person.
+        kept = among.where.not(closed).where(id: found.filter_map { |id| kept_after_merges(type: "Facility", id:) }).ids
+        kept.one? ? kept.first : found.first
       end
 
       # The fact's FactWriter attributes as stored (role and technology as
