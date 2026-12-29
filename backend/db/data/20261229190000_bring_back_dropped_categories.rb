@@ -31,6 +31,7 @@ class BringBackDroppedCategories < DeployData::Migration
       skip = if claim.nil? then "it's gone"
       elsif role.nil? then "its role is gone"
       elsif role.organization_id != company_id || role.role.key != ROLE then "it isn't #{name}'s #{ROLE}"
+      elsif role.organization.closed? then "the company is #{role.organization.verification_status}"
       elsif !claim.status_rejected? || claim.notes != CompanyCard::LEFT_OUT then "it was decided since (#{claim.status})"
       elsif !role.rejected? then "the role is #{role.verification_status}"
       elsif claim.dq_recommendation != "approve" || !DataQuality::Recommendations.current?(claim) then "Data Quality's yes isn't current"
@@ -44,7 +45,8 @@ class BringBackDroppedCategories < DeployData::Migration
       raise "role #{role.id}: #{result.errors.to_sentence}" unless result.ok?
 
       reopening = { "by" => by, "at" => Time.current.iso8601(6), "reason" => WHY, "rejected_by" => claim.reviewed_by, "rejection" => claim.notes }
-      claim.update!(status: "matched", notes: "Reopened: #{WHY}", reviewed_by: nil, reviewed_at: nil, reopenings: claim.reopenings + [ reopening ])
+      # needs_review, not matched: the checker reads every matched claim again, and could close it before Tosin decides (Database).
+      claim.update!(status: "needs_review", notes: "Reopened: #{WHY}", reviewed_by: nil, reviewed_at: nil, reopenings: claim.reopenings + [ reopening ])
       # A reopening asks Data Quality for a fresh call. It asked for this one, and its yes was current just above, so the
       # yes is stamped again as it stands: same words, same date.
       claim.reload.update!(dq_payload_sha256: DataQuality::Recommendations.digest(claim))

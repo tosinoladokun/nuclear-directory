@@ -1,5 +1,5 @@
 require "test_helper"
-load Rails.root.join("db/data/20261229180000_bring_back_dropped_categories.rb")
+load Rails.root.join("db/data/20261229190000_bring_back_dropped_categories.rb")
 
 # Three categories Data Quality approved, left out by the new company card's default: pending again, for Tosin to decide.
 class BringBackDroppedCategoriesTest < ActionDispatch::IntegrationTest
@@ -35,7 +35,7 @@ class BringBackDroppedCategoriesTest < ActionDispatch::IntegrationTest
   test "each role is pending again and its claim open with Data Quality's yes; Today lists it, and a yes publishes it" do
     run_it
     @claims.each(&:reload)
-    assert_equal [ "matched" ], @claims.map(&:status).uniq
+    assert_equal [ "needs_review" ], @claims.map(&:status).uniq, "never the checker's to read again"
     assert_equal [ "pending" ], @claims.map { |claim| claim.subject.verification_status }.uniq
     assert_equal [ [ "approve", "It inspects reactors" ] ], @claims.map { |claim| [ claim.dq_recommendation, claim.dq_reason ] }.uniq
     assert(@claims.all? { |claim| DataQuality::Recommendations.current?(claim) }, "still Data Quality's yes")
@@ -58,6 +58,13 @@ class BringBackDroppedCategoriesTest < ActionDispatch::IntegrationTest
     assert @claims.first.subject.reload.rejected?, "not touched"
     assert @claims.last.subject.reload.pending?
     assert_no_difference("VerificationEvent.count") { assert(run_it.output.none? { |line| line.start_with?("Reopened claim") }) }
+  end
+
+  test "a company turned down or taken off since keeps its category closed" do
+    @claims.first.subject.organization.unpublish!(by: BY, reason: "Not nuclear")
+    run_it
+    assert_equal %w[rejected needs_review needs_review], @claims.map { |claim| claim.reload.status }
+    assert @claims.first.subject.reload.rejected?
   end
 
   test "another one left out over Data Quality's yes is named, not changed" do
