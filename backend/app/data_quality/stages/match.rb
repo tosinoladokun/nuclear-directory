@@ -515,16 +515,22 @@ class DataQuality::Stages::Match < DataQuality::Stage
       cited = directory.evidence(type: existing.type, id: existing.id).map(&:source_id)
       # An earlier edition of this document is superseded by it, not another page.
       # (Research pages and other plug-in-less kinds have no editions.)
-      earlier = begin
-        DataQuality::Plugin.for(candidate.source.source_kind).earlier_editions(candidate.source)
+      plugin = begin
+        DataQuality::Plugin.for(candidate.source.source_kind)
       rescue DataQuality::Plugin::UnknownSourceKind
-        []
+        nil
       end
-      other = ::Source.where(id: cited - earlier, source_kind: candidate.source.source_kind).where.not(id: candidate.source_id).order(:id).first
-      return unless other
+      earlier = plugin ? plugin.earlier_editions(candidate.source) : []
+      others = ::Source.where(id: cited - earlier, source_kind: candidate.source.source_kind).where.not(id: candidate.source_id).order(:id).to_a
+      # And any page the claim itself counts, cited yet or not: it may have changed since.
+      others |= plugin.pages_counted(candidate) if plugin
+      return if others.empty?
 
       changes = DataQuality::Differences.changes(candidate, existing, directory:)
-      other if changes.nil? || changes.any?
+      return unless changes.nil? || changes.any?
+
+      # A page the claim already includes in full loses nothing (one total for a company's several recipients).
+      others.find { |page| !plugin&.includes_page?(candidate, page) }
     end
 
     # Found, Review or nil (nothing like it exists). A closed record, one that

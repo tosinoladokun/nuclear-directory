@@ -415,6 +415,22 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_equal awards.map { |claim| claim[:payload]["external_id"] }, open.map { |claim| claim.reload.payload["external_id"] }
   end
 
+  test "a crawl's pages count as its latest answer until a later search leaves one out or fails (#390)" do
+    company = Organization.create!(name: "One Company", verification_status: "verified", verified_by: "human:tosin")
+    [ XENERGY, NUSCALE ].each { |award| company.aliases.create!(alias: award["Recipient Name"]) }
+    crawl!
+    pages = [ XENERGY, NUSCALE ].map { |award| recipient(award["recipient_id"]) }
+    claim = Candidate.new(source: pages.first, **plugin.extract(pages.first, nil).find { |item| item[:kind] == "relationship" })
+    assert plugin.includes_page?(claim, pages.last)
+
+    travel 10.minutes do
+      Source.find_by!(url: Plugin::API_URL).update!(fetched_at: 1.day.ago)
+      @answers[[ "nuclear_energy_rd", 2 ]] = { "results" => [], "page_metadata" => { "hasNext" => false } }
+      crawl!
+      refute plugin.includes_page?(claim.tap { |each| each.source.reload }, pages.last.reload), "left out of the later answer"
+    end
+  end
+
   test "any DOE nuclear contract or grant to a business, kept only when its description states nuclear work (10 Nov)" do
     award = ->(n, description) { XENERGY.merge("Award ID" => "NC#{n}", "Recipient Name" => "NUCLEAR CO #{n}", "Description" => description,
       "generated_internal_id" => "CONT_AWD_NC#{n}", "recipient_id" => "00000000-0000-0000-0000-#{(n + 80).to_s.rjust(12, '0')}-C") }

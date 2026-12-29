@@ -520,6 +520,11 @@ goes to review instead of attaching ("… already cites …, another page of thi
 approving it would replace what that page says: two USAspending recipients that are one company each
 describe only their own awards (#390). A page that only restates the link isn't held.
 
+A plug-in can say a claim already includes everything another page says (`Plugin#includes_page?`, off by
+default); only `usaspending_doe_awards` does. Its link claim gives one total for every recipient that is the
+same company, and passes only while it matches all of those pages as the latest crawl read them. One such
+claim per company goes to a person; the others wait, then close themselves and add their pages as evidence.
+
 "Similar" means the same leading distinctive word, ignoring unit numbers and
 generic words ("Vogtle 3" vs "Plant Vogtle Units 3 & 4", "Southern Nuclear
 Operating Co." vs "Southern Company"). Facilities with different NRC dockets
