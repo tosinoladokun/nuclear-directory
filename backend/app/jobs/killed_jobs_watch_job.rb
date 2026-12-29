@@ -14,6 +14,9 @@ class KilledJobsWatchJob < ApplicationJob
   # Kills this recent are raised: long enough to outlast an outage, and under a day, because Solid Queue forgets a
   # finished run after one and a job that has worked since would look as if it hadn't.
   WINDOW = 12.hours
+  # An alert opens within minutes of the failed row it is about, so rows from longer than this before it opened belong
+  # to an earlier kill, already settled, whose finished run Solid Queue may have forgotten.
+  LAG = 1.hour
 
   # nil: Autopilot::Alert; tests set a stand-in.
   class_attribute :alerts, default: nil
@@ -24,11 +27,11 @@ class KilledJobsWatchJob < ApplicationJob
     helper = alerts || Autopilot::Alert
     # Oldest first, so the last of each class is its latest kill.
     killed(now - WINDOW).group_by { |row| row.job.class_name }.each do |class_name, rows|
-      next if finished_since?(class_name, rows.last.created_at)
+      next if worked_since?(class_name, rows.last)
 
       helper.raise!(self.class.key(class_name), title: "#{class_name} was killed while it ran", body: body(class_name, rows))
     end
-    settle(helper)
+    settle(helper, now)
   end
 
   private
@@ -38,15 +41,24 @@ class KilledJobsWatchJob < ApplicationJob
 
     def killed?(row) = row.error.is_a?(Hash) && ERRORS.include?(row.exception_class)
 
-    def finished_since?(class_name, at) = SolidQueue::Job.where(class_name:, finished_at: at..).exists?
+    def worked_since?(class_name, row) = SolidQueue::Job.where(class_name:, finished_at: died_by(row)..).exists?
+
+    # The latest the process can have died. Solid Queue finds out about five minutes later (created_at), and the class
+    # may have run again by then; its error names the last heartbeat, and a live process sends one every minute.
+    def died_by(row)
+      heartbeat = Time.zone.parse(row.message.to_s[/last heartbeat at: ([^)]+)/, 1].to_s)
+      heartbeat ? [ heartbeat + SolidQueue.process_heartbeat_interval, row.created_at ].min : row.created_at
+    rescue ArgumentError
+      row.created_at
+    end
 
     # An open alert is over when its class has worked since, or no killed run of it is left waiting for a person.
-    def settle(helper)
+    def settle(helper, now)
       AutopilotAlert.open.where("key LIKE ?", "#{KEY}:%").find_each do |alert|
         class_name = alert.key.delete_prefix("#{KEY}:")
-        last = SolidQueue::FailedExecution.joins(:job).where(solid_queue_jobs: { class_name: }).order(created_at: :desc, id: :desc).find { |row| killed?(row) }
+        last = killed([ alert.opened_at - LAG, now - WINDOW ].min).select { |row| row.job.class_name == class_name }.last
         if last.nil? then helper.resolve!(alert.key, note: "The killed run of #{class_name} was retried or discarded.")
-        elsif finished_since?(class_name, last.created_at) then helper.resolve!(alert.key, note: "#{class_name} has finished a run since.")
+        elsif worked_since?(class_name, last) then helper.resolve!(alert.key, note: "#{class_name} has finished a run since.")
         end
       end
     end

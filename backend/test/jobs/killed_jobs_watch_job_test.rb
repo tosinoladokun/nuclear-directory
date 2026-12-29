@@ -33,7 +33,7 @@ class KilledJobsWatchJobTest < ActiveSupport::TestCase
   end
 
   def pruned = SolidQueue::Processes::ProcessPrunedError.new(NOW - 10.minutes)
-  def open_alert(class_name) = AutopilotAlert.create!(key: "job-killed:#{class_name}", title: "x", opened_at: NOW - 1.hour)
+  def open_alert(class_name, opened_at: NOW - 1.hour) = AutopilotAlert.create!(key: "job-killed:#{class_name}", title: "x", opened_at:)
   def run_job(now: NOW) = KilledJobsWatchJob.perform_now(now:)
 
   test "a job whose process was found dead raises an alert with its class and times, never its arguments" do
@@ -85,6 +85,16 @@ class KilledJobsWatchJobTest < ActiveSupport::TestCase
     assert_equal [ "job-killed:DqPassJob" ], @alerts.raised.map(&:first)
   end
 
+  test "a run that finished after the kill but before Solid Queue noticed it counts; one that finished as the process died doesn't" do
+    failed("PageWarmJob", pruned)
+    queued("PageWarmJob", at: NOW - 8.minutes, finished_at: NOW - 7.minutes)
+    failed("DqPassJob", pruned)
+    queued("DqPassJob", at: NOW - 11.minutes, finished_at: NOW - 9.minutes - 30.seconds)
+    run_job
+
+    assert_equal [ "job-killed:DqPassJob" ], @alerts.raised.map(&:first)
+  end
+
   test "a kill from before the window isn't raised, so an old one never comes back" do
     failed("DqPassJob", pruned, at: NOW - 13.hours)
     run_job
@@ -108,8 +118,16 @@ class KilledJobsWatchJobTest < ActiveSupport::TestCase
     assert_equal [ [ "job-killed:DatasetMonthlyDraftJob", "The killed run of DatasetMonthlyDraftJob was retried or discarded." ] ], @alerts.resolved
   end
 
+  test "an earlier kill the class recovered from doesn't hold open an alert whose own run was discarded" do
+    failed("DqPassJob", pruned, at: NOW - 3.days)
+    open_alert("DqPassJob", opened_at: NOW - 1.day)
+    run_job
+
+    assert_equal [ [ "job-killed:DqPassJob", "The killed run of DqPassJob was retried or discarded." ] ], @alerts.resolved
+  end
+
   test "an open alert stays open past the window while the class hasn't worked, and other alerts are left alone" do
-    open_alert("DatasetMonthlyDraftJob")
+    open_alert("DatasetMonthlyDraftJob", opened_at: NOW - 3.days + 5.minutes)
     AutopilotAlert.create!(key: "queue-stuck", title: "x", opened_at: NOW - 1.hour)
     failed("DatasetMonthlyDraftJob", pruned, at: NOW - 3.days)
     run_job
