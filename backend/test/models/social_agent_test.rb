@@ -723,6 +723,22 @@ class SocialAgentTest < ActiveSupport::TestCase
     assert_includes SocialAgent::Picker.new(platform: "x", now: MONDAY).candidates.map(&:subject), full
   end
 
+  test "a spotlight can repeat on its own platform eight weeks after it went out, not after it was written, and never after an uncertain send (#895)" do
+    ENV.delete("SOCIAL_POST_KINDS")
+    full = spotlight_company("Full Reactors", "full-reactors")
+    picked = -> { SocialAgent::Picker.new(platform: "x", now: MONDAY).candidates.map(&:subject) }
+    post = SocialPost.create!(platform: "x", status: "posted", subject: full, text: "Meet Full Reactors.", created_at: MONDAY - 12.weeks, sent_on: MONDAY.to_date - 55)
+    assert_empty picked.call, "written 12 weeks ago but sent 55 days ago"
+
+    post.update!(sent_on: MONDAY.to_date - 56)
+    assert_equal [ full ], picked.call
+
+    %w[unknown queued sending].each do |status|
+      post.update!(status:, sent_on: MONDAY.to_date - 300)
+      assert_empty picked.call, "#{status}: it may have gone out"
+    end
+  end
+
   test "a spotlight post links our company page with tracking and passes the same checks" do
     ENV.delete("SOCIAL_POST_KINDS")
     full = spotlight_company("Full Reactors", "full-reactors")
@@ -890,7 +906,7 @@ class SocialAgentTest < ActiveSupport::TestCase
     assert_nil SocialAgent.recheck(draft, MONDAY, OK_FETCHER.new(200)), "the draft passes its own recheck"
   end
 
-  test "spotlight picker (Copilot, #884): both ends of a told deal are reserved, an HQ field without a backing quote isn't trusted, a gov-page description isn't 'its website', a company this platform already sent is not picked, no founding year without a quote" do
+  test "spotlight picker (Copilot, #884): both ends of a told deal are reserved, an HQ field without a backing quote isn't trusted, a gov-page description isn't 'its website', a company with an uncertain send on this platform is not picked, no founding year without a quote" do
     ENV.delete("SOCIAL_POST_KINDS")
     full = spotlight_company("Full Reactors", "full-reactors")
     deal = Relationship.where(from_organization: full).first
@@ -913,8 +929,8 @@ class SocialAgentTest < ActiveSupport::TestCase
     assert_equal "a page on nrc.gov", gov.facts["description comes from"]
     assert_equal "https://full-reactors.example", gov.source_url, "the company's website, not the NRC page"
 
-    # A send already on this platform (any age): never picked, the one-send index would refuse it.
-    SocialPost.create!(platform: "x", status: "posted", subject: full, text: "Old.", created_at: MONDAY - 20.weeks)
+    # A send that may have gone out, however old: not picked on this platform (the database would refuse it), fine on another.
+    SocialPost.create!(platform: "x", status: "unknown", subject: full, text: "Old.", created_at: MONDAY - 20.weeks)
     assert_empty SocialAgent::Picker.new(platform: "x", now: MONDAY).candidates
     assert_equal 1, SocialAgent::Picker.new(platform: "linkedin", now: MONDAY).candidates.size, "another platform is fine"
   end

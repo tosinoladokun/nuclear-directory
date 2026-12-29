@@ -21,6 +21,8 @@ class SocialQueueWatchJob < ApplicationJob
     /\Atoday's slot for this platform is already taken/,
     /\Athe same item was posted or tried within the last [\w ]+/,
     /\Aa post about the same company was posted or tried today/,
+    /\Aa post about the same company went out on this platform within the last [\w ]+, or may have/,
+    /\Athis platform already sent it/,
     /\Aits (?:item|news item|link|company|dataset release) is no longer published/,
     /\Aits source page no longer answers(?: \(\d{3}\))?/,
     /\Aits checks no longer pass/,
@@ -35,7 +37,7 @@ class SocialQueueWatchJob < ApplicationJob
     /\Ait is already being sent, or was sent/,
     /\Athis month's \d+ posts are done/,
     /\Athis month's cap of \$[\d.]+ is reached/,
-    /\Aalready sent once, or another post for this platform went out today/
+    /\Aalready sent once, or another post for this platform went out today(?:, or its company's pause isn't over)?/
   ].freeze
   GENERIC = "see Admin > Posts for why".freeze
 
