@@ -248,7 +248,8 @@ class SocialAgent::ApprovedDraft
         end
         return [ [ "already_sent", "this platform already sent a post about #{subject.name} (#{why})" ] ]
       end
-      return [ [ "already_sent", "this platform already sent this exact text: a repeat needs new words" ] ] if SocialPost.text_sent?(@platform, @text)
+      same_words = SocialPost.same_words(platform: @platform, text: @text, link: @link)
+      return [ [ "already_sent", "this platform already sent this exact text: a repeat needs new words" ] ] if same_words.where(status: SocialPost::SENT).exists?
 
       found = []
       if send_on && SocialPost.waiting.where(platform: @platform, send_on:).exists?
@@ -260,6 +261,10 @@ class SocialAgent::ApprovedDraft
         ((post.send_on || post.created_at.in_time_zone(SocialAgent::ZONE).to_date) - target).abs < apart(post).in_days
       end
       found << [ "cooldown", "a post about #{subject.name} already exists on this platform (post #{near.id}, #{near.status}) within #{apart(near).inspect} of #{target}" ] if near
+      # Once that one goes out, this one never could.
+      if found.empty? && (waiting = same_words.waiting.where(send_on: @now.in_time_zone(SocialAgent::ZONE).to_date..).first)
+        found << [ "text_taken", "post #{waiting.id}, waiting for #{waiting.send_on}, has this exact text: a repeat needs new words" ]
+      end
       found
     end
 

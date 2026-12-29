@@ -13,8 +13,14 @@ class SocialPost < ApplicationRecord
   # A company can be posted about again on a platform this long after its last post there went out (#895). News items, links and dataset
   # releases never are. The database holds the same rule (social_posts_company_pause, with these 56 days written in): change both.
   COMPANY_PAUSE = 8.weeks
-  # The day a sent post went out, as that constraint reads it (rows from before sent_on have none).
-  SENT_DAY = "COALESCE(social_posts.sent_on, social_posts.posted_at::date, social_posts.created_at::date)".freeze
+  # The day a sent post went out, as that constraint reads it: the day it was published (Buffer's due time, maybe past midnight) or
+  # claimed, whichever is later; the day it was made for rows from before either was kept.
+  LOCAL_DAY = ->(column) { "(social_posts.#{column} AT TIME ZONE 'UTC' AT TIME ZONE 'America/Los_Angeles')::date" }
+  PUBLISHED_DAY = "GREATEST(social_posts.sent_on, #{LOCAL_DAY.('posted_at')})".freeze
+  SENT_DAY = "COALESCE(#{PUBLISHED_DAY}, #{LOCAL_DAY.('created_at')})".freeze
+  # A post's words: its text without our own link, spaces evened out. The link may stand in the text or be added when it's sent, so the
+  # same words count as the same post either way (index_social_posts_one_send_per_text compares the same).
+  def self.words_sql(text, link) = "NULLIF(btrim(regexp_replace(replace(#{text}, COALESCE(#{link}, ''), ''), '\\s+', ' ', 'g')), '')"
 
   # What a reviewer's verdict quotes, so it is checkable that the text hasn't changed since (DQ, #880).
   def text_hash = Digest::SHA256.hexdigest(text.to_s).first(12)
@@ -58,14 +64,18 @@ class SocialPost < ApplicationRecord
     sent.unsettled.or(sent.where("#{SENT_DAY} > ?", day.to_date - COMPANY_PAUSE))
   end
 
-  # The same words already sent on this platform, however long ago.
-  def self.text_sent?(platform, text)
-    text.present? && text != BY_HAND_TEXT && where(platform:, status: SENT, text:).exists?
+  # The posts on this platform with the same words, whenever they were made.
+  def self.same_words(platform:, text:, link:)
+    return none if text.blank? || text == BY_HAND_TEXT
+
+    where(platform:).where("#{words_sql('social_posts.text', 'social_posts.link')} = #{words_sql(':text', ':link')}", text:, link: link.to_s)
   end
 
   # The first day its company may be posted about again on its platform; nil while that isn't known.
   def repeat_from
-    (sent_on || (posted_at || created_at).utc.to_date) + COMPANY_PAUSE if status == "posted" && subject_type == "Organization"
+    return unless status == "posted" && subject_type == "Organization"
+
+    ([ sent_on, posted_at&.in_time_zone(SocialAgent::ZONE)&.to_date ].compact.max || created_at.in_time_zone(SocialAgent::ZONE).to_date) + COMPANY_PAUSE
   end
 
   belongs_to :subject, polymorphic: true

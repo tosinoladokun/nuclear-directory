@@ -48,6 +48,25 @@ class SocialPostTest < ActiveSupport::TestCase
     refused { sent(status: "sending", sent_on: DAY + 55, platform: "linkedin") }
   end
 
+  test "a post claimed just before midnight counts from the day it was published" do
+    late = Time.find_zone("America/Los_Angeles").local(DAY.year, DAY.month, DAY.day, 23, 50) + 15.minutes
+    post = sent(posted_at: late)
+    refused { sent(status: "sending", sent_on: DAY + 56) }
+    assert_equal DAY + 57, post.repeat_from
+    assert SocialPost.holding(subject: @company, platform: "x", day: DAY + 56).exists?
+    assert sent(status: "sending", sent_on: DAY + 57)
+  end
+
+  test "the same words count as the same whether our link stands in the text or is added when it's sent" do
+    link = "https://nuclear-directory.org/companies/acme-fission?utm_source=x"
+    sent(text: "Meet Acme.", link:, sent_on: DAY - 400)
+    same = "Meet  Acme.\n\n#{link}"
+    refused(ActiveRecord::RecordNotUnique) { sent(text: same, link:) }
+    assert SocialPost.same_words(platform: "x", text: same, link:).exists?
+    assert_not SocialPost.same_words(platform: "x", text: "Meet Acme again.", link:).exists?
+    assert sent(text: "Meet Acme again.", link:)
+  end
+
   test "a news item is still sent once ever" do
     news = NewsItem.create!(url: "https://www.energy.gov/a", title: "A", published_on: DAY, verification_status: "verified", verified_by: "human:tosin", verified_at: 1.day.ago)
     sent(news, sent_on: DAY - 400)

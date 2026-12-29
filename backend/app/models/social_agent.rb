@@ -313,7 +313,7 @@ module SocialAgent
     if SocialPost.where.not(id: post.id).holding(subject: post.subject, platform: post.platform, day: day.to_date).exists?
       return post.subject.is_a?(Organization) ? COMPANY_PAUSED : ALREADY_SENT
     end
-    return ALREADY_SENT if SocialPost.where.not(id: post.id).text_sent?(post.platform, post.text)
+    return ALREADY_SENT if SocialPost.where.not(id: post.id).where(status: SocialPost::SENT).same_words(platform: post.platform, text: post.text, link: post.link).exists?
 
     nil
   end

@@ -142,6 +142,9 @@ class Api::SocialApprovedDraftsTest < ActionDispatch::IntegrationTest
 
       load_row(platform: "x", send_on: "2027-02-16", text: "#{OTHER_TEXT} It runs nuclear plants.")
       assert_equal [ "cooldown" ], response.parsed_body["codes"], "two approved rows keep the pause between them too"
+
+      load_row(platform: "x", send_on: "2027-03-09", text: OTHER_TEXT)
+      assert_equal [ "text_taken" ], response.parsed_body["codes"], "eight weeks apart, but the first one's words"
     end
   end
 

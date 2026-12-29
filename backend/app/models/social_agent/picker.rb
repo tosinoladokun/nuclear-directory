@@ -132,7 +132,7 @@ class SocialAgent::Picker
       # By the day each goes or went out, on any platform: a post loaded in December for late January counts from January (#895).
       companies = SocialPost.where.not(id: @except).where(subject_type: "Organization")
       day = @now.in_time_zone(SocialAgent::ZONE).to_date
-      recent = companies.where.not(status: %w[cancelled blocked failed]).where("COALESCE(sent_on, send_on, posted_at::date, created_at::date) > ?", day - SocialPost::COMPANY_PAUSE).select(:subject_id)
+      recent = companies.where.not(status: %w[cancelled blocked failed]).where("COALESCE(#{SocialPost::PUBLISHED_DAY}, social_posts.send_on, #{SocialPost::LOCAL_DAY.('created_at')}) > ?", day - SocialPost::COMPANY_PAUSE).select(:subject_id)
       # And never one with a post on this platform that may have gone out, however old: the database would refuse the next (social_posts_company_pause).
       unsettled = companies.unsettled.where(platform: @platform).select(:subject_id)
       # Nothing open on it (DQ): no candidate waiting for review and no pending take-off proposal.
