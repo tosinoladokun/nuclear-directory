@@ -2,6 +2,7 @@
 # - sources that need attention (blocked, needs_human), with the reason
 # - the last run of each stage per source kind, and anything running now
 # - the review queue, grouped by reason
+# - the last nightly check of the whole directory, against the one before
 # - model calls, tokens and cost this month against the budget
 # The values come from DataQuality::Status, which the admin shows too.
 module DataQuality::StatusReport
@@ -14,6 +15,8 @@ module DataQuality::StatusReport
       *runs,
       "",
       *review_queue,
+      "",
+      *DataQuality::DirectoryClient.new.last_audit_report,
       "",
       spend(now, budget)
     ].join("\n")

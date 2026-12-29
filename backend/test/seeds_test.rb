@@ -94,6 +94,15 @@ class SeedsTest < ActiveSupport::TestCase
     assert_empty rows.grep(/…|\.\.(?!\.)|Under construction \w+ plant/)
   end
 
+  # The nightly data check's most serious checks (#277), so a seed change can't add a duplicate, owners over 100% or a
+  # fact with no quote.
+  test "the seed data has nothing the nightly check calls serious" do
+    load_seeds
+
+    found = DataAudit.look.found.transform_values { |refs| refs.map { |type, id| type.constantize.find(id) } }
+    assert_empty found.transform_values { |records| records.map { |record| "#{record.class} #{record.try(:name) || record.id}" } }
+  end
+
   test "seeds roles and technologies" do
     load_seeds
 

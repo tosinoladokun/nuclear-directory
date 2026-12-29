@@ -1,0 +1,39 @@
+<%# The nightly check of the whole directory (#277): what's wrong by name, then every check's count beside the night before's. %>
+<section class="nd-stack" aria-labelledby="health-audit">
+  <h2 id="health-audit" class="type-admin-h2 m-0">Data check</h2>
+  <% if audit.nil? %>
+    <p class="type-body m-0" id="health-audit-none">No check yet. It runs each morning at 6:30 Pacific.</p>
+  <% else %>
+    <p class="type-body m-0">Every live record, checked each morning at 6:30 Pacific. Last checked <span class="type-data"><%= audit.updated_at.in_time_zone(DataAudit::ZONE).strftime("%-d %b %H:%M") %></span>. It changes nothing.</p>
+    <% if audit.serious? %>
+      <% added = before ? audit.new_since(before) : {} %>
+      <div class="nd-stack" id="health-audit-serious">
+        <% DataAudit::SERIOUS.select { |key| audit.found.key?(key) }.each do |key| %>
+          <% refs = audit.found.fetch(key).sort_by { |ref| added.fetch(key, []).include?(ref) ? 0 : 1 } %>
+          <div>
+            <h3 class="type-ui m-0"><%= DataAudit.label(key) %> <span class="type-data"><%= refs.size %></span></h3>
+            <ul class="m-0">
+              <% DataAudit.records(refs.first(DataAudit::NAMED)).each do |record| %>
+                <li class="type-body"><%= link_to DataAudit.name_of(record), audit_record_path(record), class: "nd-link" %><%= " (new)" if added.fetch(key, []).include?([ record.class.name, record.id ]) %></li>
+              <% end %>
+              <% if refs.size > DataAudit::NAMED %><li class="type-body">and <%= refs.size - DataAudit::NAMED %> more</li><% end %>
+            </ul>
+          </div>
+        <% end %>
+      </div>
+    <% else %>
+      <p class="type-body m-0" id="health-audit-ok">Nothing serious found.</p>
+    <% end %>
+    <div class="overflow-x-auto"><table class="nd-numtable" id="health-audit-counts">
+      <thead><tr><th scope="col">Check</th><th scope="col">Severity</th><th scope="col">Found</th><th scope="col">Time before</th></tr></thead>
+      <tbody>
+        <% DataAudit::LEVELS.each do |level, keys| %>
+          <% keys.each do |key| %>
+            <tr><th scope="row" class="type-body" title="<%= Directory::Checks.find(key)&.hint %>"><%= DataAudit.label(key) %></th><td class="type-body"><%= level.capitalize %></td>
+              <td class="type-data" id="health-audit-<%= key %>"><%= audit.counts[key] || "not checked" %></td><td class="type-data"><%= before&.counts&.fetch(key, nil) || "not checked" %></td></tr>
+          <% end %>
+        <% end %>
+      </tbody>
+    </table></div>
+  <% end %>
+</section>
