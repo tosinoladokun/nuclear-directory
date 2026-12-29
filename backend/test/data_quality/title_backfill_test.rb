@@ -123,15 +123,57 @@ class DataQuality::TitleBackfillTest < ActiveSupport::TestCase
     assert_equal [ @article ], due
   end
 
-  test "due: a page that gave no title waits a week, one stored without a title until tomorrow, and new ones go first" do
+  test "due: a page that gave no title waits a week, stored or not, and new ones go first" do
     Source.update_all(created_at: 1.month.ago)
     @article.update!(fetched_at: 6.days.ago)
     @second.update!(fetched_at: 8.days.ago)
     @pdf.update!(fetched_at: 1.day.ago, crawl_status: "ok")
-    assert_equal [ @blocked, @second, @pdf ], due
-
-    @pdf.update!(fetched_at: Time.current)
     assert_equal [ @blocked, @second ], due
+
+    @pdf.update!(fetched_at: 8.days.ago)
+    assert_includes due, @pdf
+  end
+
+  test "a page a crawler took over, or a person has to look at, just before its turn isn't fetched" do
+    Source.update_all(created_at: 2.hours.ago)
+    claim = DataQuality::Snapshot.method(:claim)
+    changes = { @article.id => { source_kind: "company_pages" }, @second.id => { crawl_status: "needs_human" } }
+    # Changed after the job read the row and before it holds the lock.
+    DataQuality::Snapshot.define_singleton_method(:claim) do |source, &block|
+      Source.where(id: source.id).update_all(changes[source.id]) if changes[source.id]
+      claim.call(source, &block)
+    end
+
+    DataQuality::TitleJob.new.perform(fetcher: @fetcher)
+
+    assert_not_requested :get, @article.url
+    assert_not_requested :get, @second.url
+    assert_equal [ nil, nil ], [ @article.reload.fetched_at, @second.reload.fetched_at ], "today's fetch is left for others"
+  ensure
+    DataQuality::Snapshot.define_singleton_method(:claim, claim) if claim
+  end
+
+  test "a fetch that raises is recorded before the page's lock is let go" do
+    stub_request(:get, @article.url).to_raise(Zlib::DataError)
+
+    assert_raises(Zlib::DataError) do
+      DataQuality::Snapshot.claim(@article) { DataQuality::TitleBackfill.send(:fetch_title, @article, @fetcher) }
+    end
+
+    assert_equal Date.current, @article.reload.fetched_at.to_date
+  end
+
+  test "the job leaves the pages for the next hour while a deploy writes data" do
+    Source.update_all(created_at: 2.hours.ago)
+    shared = DataQuality::WriteLock.method(:shared)
+    DataQuality::WriteLock.define_singleton_method(:shared) { |&| raise DataQuality::WriteLock::Busy, "deploying" }
+
+    assert_nothing_raised { DataQuality::TitleJob.new.perform(fetcher: @fetcher) }
+
+    assert_not_requested :get, @article.url
+    assert_equal 4, due.size
+  ensure
+    DataQuality::WriteLock.define_singleton_method(:shared, shared) if shared
   end
 
   test "the job reads at most PER_RUN pages, however many were added at once" do

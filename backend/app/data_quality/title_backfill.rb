@@ -22,7 +22,7 @@ class DataQuality::TitleBackfill
   # title fetch is the page's fetch for the day, so going first would keep
   # Data Quality's proposal (ProposalPages) or the lead finder from storing it.
   SETTLE = DataQuality::ProposalPages::WAIT
-  # A page that gave no title (blocked, gone, down) is asked again this much later.
+  # A page fetched without giving a title (blocked, gone, down, or stored with none, as a PDF is) is asked this much later.
   RETRY_AFTER = 7.days
 
   # The untitled pages TitleJob may ask now, never-fetched ones first. Only
@@ -31,7 +31,7 @@ class DataQuality::TitleBackfill
   def self.due(now: Time.current)
     claimed = Candidate.where(created_at: (now - SETTLE)..).select(:source_id)
     Source.where(title: [ nil, "" ], source_kind: "web_page", created_at: ...(now - SETTLE)).where.not(crawl_status: "needs_human").where.not(id: claimed)
-      .where("fetched_at IS NULL OR fetched_at < :retry OR (crawl_status = 'ok' AND fetched_at < :today)", retry: now - RETRY_AFTER, today: now.beginning_of_day)
+      .where("fetched_at IS NULL OR fetched_at < ?", now - RETRY_AFTER)
       .order(Arel.sql("fetched_at ASC NULLS FIRST"), :id)
   end
 
@@ -42,7 +42,7 @@ class DataQuality::TitleBackfill
     # one of these: a crawler may have taken it over since the list was read.
     sources.pluck(:id).each do |id|
       source = sources.find_by(id:) or next
-      outcome, detail = title_for(source, fetcher)
+      outcome, detail = title_for(source, fetcher, sources:)
       stats[outcome.to_s] += 1
       log.call("#{outcome.to_s.ljust(8)} #{source.url}  #{detail}")
     end
@@ -50,11 +50,14 @@ class DataQuality::TitleBackfill
     stats
   end
 
-  def self.title_for(source, fetcher)
+  def self.title_for(source, fetcher, sources: Source)
     return [ :skipped, "not a web URL" ] unless source.url.match?(%r{\Ahttps?://}i)
 
     # The same once-a-day rule as Snapshot, under the same per-source claim.
     DataQuality::Snapshot.claim(source) do
+      # Asked again under the lock: a crawler may have taken it over, or a person may have to look at it now.
+      next [ :skipped, "no longer one of these" ] unless sources.exists?(source.id)
+
       fetch_title(source, fetcher).tap { |outcome, title| source.update!(title:) if %i[titled fallback].include?(outcome) }
     end
   rescue StandardError => error
@@ -68,7 +71,13 @@ class DataQuality::TitleBackfill
     return [ :skipped, "already has a title" ] if source.title.present?
     return [ :skipped, "already fetched today" ] if source.fetched_at&.to_date == Date.current
 
-    response = fetcher.get(source.url, etag: source.etag, last_modified: source.last_modified, max_bytes: MAX_BYTES)
+    response = begin
+      fetcher.get(source.url, etag: source.etag, last_modified: source.last_modified, max_bytes: MAX_BYTES)
+    rescue StandardError
+      # Recorded before the lock is let go, so a fetch waiting for it doesn't ask again today.
+      source.update!(fetched_at: Time.current)
+      raise
+    end
     # Today's fetch, whatever came back. Validators aren't stored: only part
     # of the page was read, so they mustn't stand for a stored snapshot.
     source.update!(fetched_at: Time.current, http_status: response.status)
