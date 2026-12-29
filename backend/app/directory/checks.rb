@@ -68,8 +68,6 @@ module Directory::Checks
       end
 
       def flag_tags
-        # A quote of only spaces or newlines is no quote.
-        quoted = ->(model) { evidence(model).where("evidence.quote ~ '[^[:space:]]'").select(:subject_id) }
         fresh = lambda do |model|
           checked = "COALESCE(evidence.last_confirmed_at, evidence.created_at)"
           evidence(model).joins(:source).where(
@@ -89,7 +87,7 @@ module Directory::Checks
         end
         [
           Tag.new("no-quote", "No quote", "flags", 1, "Live, with no quote",
-            each_model { |model| model.published.where.not(id: quoted.call(model)) }),
+            each_model { |model| Directory::Checks::Quotes.missing(model) }),
           Tag.new("source-disagrees", "Source disagrees", "flags", 2, "A source says something else than a person decided",
             each_model { |model| model.where(id: open_claims(model).where("candidates.notes ILIKE 'human-verified %'").select(:subject_id)).or(model.where(id: overruled.call(model))) }),
           Tag.new("dropped-by-source", "Dropped by source", "flags", 3, "Its source no longer lists it",
@@ -108,6 +106,8 @@ module Directory::Checks
                 .where("#{model.table_name}.confidence < 0.7")
             end),
           *unquoted_tags,
+          Tag.new("quote-on-role-only", "Quote on role only", "flags", 11, "No quote on the company, but a role, technology or link of its own has one",
+            { "Organization" => -> { Directory::Checks::Quotes.on_role_only } }),
           *conflict_tags
         ]
       end

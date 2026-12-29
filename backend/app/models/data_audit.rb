@@ -13,7 +13,7 @@ class DataAudit < ApplicationRecord
     "highest" => %w[no-quote ineligible-source],
     "high" => %w[source-disagrees dropped-by-source idle-all-year ownership-over-100 duplicate-site duplicate-company state-mismatch],
     "medium" => %w[stale possible-duplicate no-operator no-capacity no-location no-site],
-    "low" => %w[single-source unquoted-docket-place unquoted-hq unquoted-legal-name no-owner no-share no-category no-links]
+    "low" => %w[single-source unquoted-docket-place unquoted-hq unquoted-legal-name quote-on-role-only no-owner no-share no-category no-links]
   }.freeze
   NOT_AUDITED = %w[in-review low-confidence].freeze
   # Each serious finding is a mistake to fix, so its records are kept by name; the rest are counts.

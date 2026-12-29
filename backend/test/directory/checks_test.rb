@@ -13,7 +13,7 @@ class Directory::ChecksTest < ActiveSupport::TestCase
     assert_equal Directory::Checks.all.map(&:key).uniq, Directory::Checks.all.map(&:key), "a key names one tag, whatever its group"
     assert Directory::Checks.all.all? { |tag| tag.key.present? && tag.label.present? && Directory::Checks::GROUPS.key?(tag.group) }
     assert_equal %w[no-quote ineligible-source source-disagrees dropped-by-source idle-all-year ownership-over-100 duplicate-site
-      duplicate-company state-mismatch stale possible-duplicate single-source in-review low-confidence unquoted-docket-place unquoted-hq unquoted-legal-name], Directory::Checks.in_group("flags").map(&:key)
+      duplicate-company state-mismatch stale possible-duplicate single-source in-review low-confidence unquoted-docket-place unquoted-hq unquoted-legal-name quote-on-role-only], Directory::Checks.in_group("flags").map(&:key)
   end
 
   test "flags: a docket, place, headquarters or legal name no own quote states" do
