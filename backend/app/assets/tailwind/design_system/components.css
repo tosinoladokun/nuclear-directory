@@ -1054,7 +1054,7 @@
   .nd-filtersheet:is(:popover-open, [open]) .nd-filtersheet__head h2 { margin: 0; }
   .nd-filtersheet:is(:popover-open, [open]) .nd-filters { flex: 1; flex-direction: column; align-items: stretch; gap: var(--nd-space-4); }
   .nd-filtersheet:is(:popover-open, [open]) .nd-select { justify-content: space-between; }
-  .nd-filtersheet:is(:popover-open, [open]) .nd-select select { max-width: 60%; }
+  .nd-filtersheet:is(:popover-open, [open]) .nd-select select { max-width: none; min-width: 0; } /* what the short label leaves, so a long choice isn't cut */
   .nd-filters[data-live] [type=submit] { display: none; }
   .nd-filtersheet:is(:popover-open, [open]) .nd-filters[data-live] [type=submit] { display: inline-flex; }
   .nd-filtersheet:is(:popover-open, [open]) .nd-filters [type=submit] { margin-top: auto; width: 100%; justify-content: center; height: 48px; background: var(--nd-inverse); border-color: var(--nd-inverse); color: var(--nd-on-inverse); }
@@ -1705,7 +1705,9 @@
   .nd-utable td, .nd-utable tbody th { padding: var(--nd-space-3) var(--nd-space-3) var(--nd-space-3) 0; font: 400 15px/22px var(--font-text); text-transform: none; letter-spacing: normal; color: var(--nd-ink); vertical-align: middle; white-space: nowrap; }
   .nd-utable tbody th { font-weight: 600; }
   .nd-utable td.type-data { font: 400 13px/20px var(--font-mono); font-variant-numeric: tabular-nums; }
-  .nd-utable tr:target th, .nd-utable tr:target td { background: var(--nd-paper-sunken); }
+  /* The unit a link opened: its row is shaded, 8px past the text on the left. */
+  .nd-utable tr:target :is(th, td) { background: var(--nd-paper-sunken); }
+  .nd-utable tr:target th { box-shadow: calc(-1 * var(--nd-space-2)) 0 0 var(--nd-paper-sunken); }
   .nd-utable__src { text-align: right; padding-right: 0; }
   .nd-utable__src .nd-mark { position: static; height: auto; min-width: 0; }
   /* The small glyph stays; on touch screens its link keeps a 44px box. */
@@ -1715,6 +1717,9 @@
     .nd-utable, .nd-utable tbody { display: block; }
     .nd-utable tr { display: flex; flex-wrap: wrap; column-gap: var(--nd-space-3); row-gap: 2px; padding: var(--nd-space-3) 0; align-items: center; }
     .nd-utable td, .nd-utable tbody th { padding: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* The row is one band here: its cells have gaps between them. */
+    .nd-utable tr:target { background: var(--nd-paper-sunken); box-shadow: calc(-1 * var(--nd-space-2)) 0 0 var(--nd-paper-sunken); }
+    .nd-utable tr:target :is(th, td) { background: none; box-shadow: none; }
     .nd-utable__unit { order: 1; flex: 1 0 calc(100% - 150px); min-width: 0; }
     .nd-utable__status { order: 2; flex: 0 0 auto; }
     .nd-utable td[data-col="reactor"], .nd-utable td[data-col="capacity"], .nd-utable td[data-col="nrc-docket"] { order: 3; font: 400 14px/20px var(--font-text); color: var(--nd-ink-muted); display: block; flex: 0 0 auto; }

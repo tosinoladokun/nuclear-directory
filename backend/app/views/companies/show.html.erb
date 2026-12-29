@@ -62,7 +62,7 @@
     </div>
 
     <%# No key facts, no empty card. %>
-    <% if facts.any? { |fact| fact[:value].present? || fact[:list].present? } %>
+    <% if glance_facts(facts).any? %>
       <div class="nd-company__glance"><%= render "shared/glance", facts: %></div>
     <% end %>
 

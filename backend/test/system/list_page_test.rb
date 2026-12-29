@@ -114,4 +114,25 @@ class ListPageSystemTest < ApplicationSystemTestCase
     assert problems.any? { |problem| problem.start_with?("wraps: nd-line__name") }, problems.inspect
     assert problems.any? { |problem| problem.start_with?("cut short with no full text in title: nd-line__end") }, problems.inspect
   end
+
+  # AP1000's name is 14px longer than a 320px phone has room for beside its label, so it's checked from 360 up.
+  test "in the phone filter sheet a chosen reactor type shows in full" do
+    plants = { "PWR" => "Pressurized water (PWR)", "AP1000" => "Pressurized water (AP1000)" }.map do |type, label|
+      cite!(plant("#{type} Station", facility_type: "power_reactor", status: "operating", reactor_type: type))
+      [ type, label ]
+    end
+    [ 320, 360, 390 ].each do |width|
+      resize_viewport(width, 800)
+      plants.each do |type, label|
+        next if type == "AP1000" && width < 360
+
+        visit companies_path(category: "plants", reactor: type)
+        find(".nd-filterwrap__open").click
+        select = find(".nd-filtersheet select[name=reactor]")
+        assert_equal label, select.evaluate_script("this.selectedOptions[0].text")
+        wide = select.evaluate_script("(() => { const now = this.getBoundingClientRect().width; this.style.cssText = 'max-width: none; flex: none; width: max-content'; const full = this.getBoundingClientRect().width; this.style.cssText = ''; return [now, full] })()")
+        assert_operator wide.first, :>=, wide.last - 1, "#{label} is cut at #{width}: #{wide}"
+      end
+    end
+  end
 end
