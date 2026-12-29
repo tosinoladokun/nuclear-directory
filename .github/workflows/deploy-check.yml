@@ -21,10 +21,6 @@ permissions:
   contents: read
   issues: write
 
-concurrency:
-  group: deploy-check
-  cancel-in-progress: false
-
 jobs:
   check:
     # The live site only: a preview deploy has another environment name.
@@ -32,6 +28,12 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.deployment_status.state == 'success' &&
       github.event.deployment.environment == 'main - nuclear-directory')
+    # On the job, not the workflow: a "deploy started" event would otherwise
+    # take the waiting place of a real check, then skip. When two deploys wait,
+    # only the newest is checked, which is what is live by then.
+    concurrency:
+      group: deploy-check
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

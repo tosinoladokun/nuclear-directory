@@ -9,7 +9,8 @@ check() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expect
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
-# A page is the file named after its path, with / as _. No file is a 502.
+# A page is the file named after its path, with / as _. No file is a 502. A
+# file of the same name and .cut makes it time out part-way, as curl does.
 cat > "$work/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac; shift; done
@@ -17,6 +18,7 @@ path="${url#https://site.test}"
 echo "$path" >> "$PAGES/../asked"
 page="$PAGES/${path//\//_}"
 if [ -f "$page" ]; then cat "$page" > "$out"; printf 200; else printf 502; fi
+[ ! -f "$page.cut" ] || exit 28
 CURL
 chmod +x "$work/bin/curl"
 
@@ -49,6 +51,10 @@ check "it asks for eight pages, once each" "$(wc -l < "$work/asked" | tr -d ' ')
 good_site; rm "$work/pages/_plants_one"
 check "a page that is down is named with its address" "$(run)" "- a plant page: HTTP 502 (https://site.test/plants/one)"
 check "it is tried again before it counts" "$(grep -c '^/plants/one$' "$work/asked")" "2"
+
+good_site; touch "$work/pages/_plants_one.cut"
+check "a page cut off part-way fails, though it answered 200" "$(run)" \
+  "- a plant page: answered 200 but the page didn't finish loading (curl exit 28) (https://site.test/plants/one)"
 
 good_site; sed -i 's/og:image/og:other/' "$work/pages/_companies_acme"
 check "a company page without its preview picture fails" "$(run)" \

@@ -20,14 +20,17 @@ fail() { echo "FAIL $1: $2 ($3)"; failures+="- $1: $2 ($3)"$'\n'; }
 # check NAME PATH MARKER...: every marker (a basic regex) must be in the page.
 # The page stays in $body for the caller.
 check() {
-  local name="$1" url="$SITE$2" try code marker problem=""
+  local name="$1" url="$SITE$2" try code ended marker problem=""
   shift 2
   for ((try = 1; try <= TRIES; try++)); do
     : > "$body"
-    code=$(curl -s -o "$body" -w '%{http_code}' --max-time 20 -A 'nd-deploy-check/1' "$url") || true
+    ended=0
+    code=$(curl -s -o "$body" -w '%{http_code}' --max-time 20 -A 'nd-deploy-check/1' "$url") || ended=$?
     problem=""
     if [ "$code" != 200 ]; then
       problem="HTTP $code"
+    elif [ "$ended" != 0 ]; then
+      problem="answered 200 but the page didn't finish loading (curl exit $ended)"
     else
       for marker in "$@"; do
         grep -q -- "$marker" "$body" || { problem="answered 200 without \"$marker\""; break; }
