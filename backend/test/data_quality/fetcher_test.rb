@@ -336,4 +336,57 @@ class DataQuality::FetcherTest < ActiveSupport::TestCase
     assert_equal :blocked, DataQuality::Fetcher.new(sleeper: ->(_) { }).get("https://www.walled.example/").kind
     assert_not_requested :get, "https://walled.example/robots.txt"
   end
+
+  # A public test chain: root, intermediate, and the site's own certificate.
+  def certificate(name, issuer: nil, ca: true, host: nil, expires: 1.day.from_now)
+    key = OpenSSL::PKey::RSA.new(2048)
+    cert = OpenSSL::X509::Certificate.new
+    cert.version = 2
+    cert.serial = SecureRandom.random_number(1 << 64)
+    cert.subject = OpenSSL::X509::Name.parse("/CN=#{name}")
+    cert.issuer = issuer ? issuer.first.subject : cert.subject
+    cert.public_key = key.public_key
+    cert.not_before = 2.days.ago
+    cert.not_after = expires
+    factory = OpenSSL::X509::ExtensionFactory.new(issuer&.first || cert, cert)
+    cert.add_extension(factory.create_extension("basicConstraints", "CA:#{ca.to_s.upcase}", true))
+    cert.add_extension(factory.create_extension("subjectAltName", "DNS:#{host}")) if host
+    cert.sign(issuer&.last || key, "SHA256")
+    [ cert, key ]
+  end
+
+  test "an intermediate a site forgot to send completes its chain, but never replaces the trusted root" do
+    root = certificate("Test Root")
+    intermediate = certificate("Test Intermediate", issuer: root)
+    site = certificate("example.gov", issuer: intermediate, ca: false).first
+    expired = certificate("example.gov", issuer: intermediate, ca: false, expires: 1.day.ago).first
+
+    Tempfile.create([ "intermediate", ".pem" ]) do |file|
+      file.write(intermediate.first.to_pem)
+      file.flush
+      store = DataQuality::Fetcher.certificate_store(intermediates: [ file.path ])
+      refute store.verify(site), "the intermediate alone isn't trusted: its root isn't known"
+
+      store.add_cert(root.first)
+      assert store.verify(site), store.error_string
+      refute store.verify(expired), "dates are still checked"
+    end
+
+    without = DataQuality::Fetcher.certificate_store(intermediates: []).tap { |store| store.add_cert(root.first) }
+    refute without.verify(site), "as ARPA-E's site failed: no intermediate"
+    assert_match "unable to get local issuer certificate", without.error_string
+  end
+
+  test "every fetch checks certificates with that store, and each one we add is an intermediate, never a root" do
+    http = @fetcher.send(:connection, URI("https://example.gov/"))
+    assert_same DataQuality::Fetcher::CERTIFICATES, http.cert_store
+    refute_equal OpenSSL::SSL::VERIFY_NONE, http.verify_mode
+
+    assert DataQuality::Fetcher::INTERMEDIATES.any?
+    DataQuality::Fetcher::INTERMEDIATES.each do |path|
+      added = OpenSSL::X509::Certificate.load_file(path)
+      assert_equal 1, added.size, "one certificate per file"
+      assert_not_equal added.first.subject.to_s, added.first.issuer.to_s, "#{path} is a root"
+    end
+  end
 end
