@@ -1,16 +1,16 @@
 <%# The trail above a company or plant page (#708): Nuclear Directory › category. The page's own name is the heading right
     below, so it isn't repeated (#700); the structured data keeps the full trail. A trail of one (a company with no category)
     says nothing next to the wordmark, so there is no nav. One line, never wrapping: the category shortens (full text in
-    title) before anything wraps. On phones a long category shows its short name, so it isn't cut (#925): below 375px one
-    over 28 letters, below 360px one over 24. Locals: trail (DirectoryHelper#page_trail), category (optional). %>
+    title) before anything wraps. On phones a long category shows its short name, so it isn't cut (#925): below 360px,
+    one over 25 letters. Locals: trail (DirectoryHelper#page_trail), category (optional). %>
 <% crumbs = trail[0...-1] %>
 <% if crumbs.size > 1 %>
   <nav class="nd-breadcrumb" aria-label="Breadcrumb">
     <ol>
       <% crumbs.each do |label, path| %>
-        <% short = local_assigns[:category]&.short_name if local_assigns[:category]&.name == label && label.length > 24
+        <% short = local_assigns[:category]&.short_name if local_assigns[:category]&.name == label && label.length > 25
            short = nil if short == label %>
-        <li><%= link_to path, class: "nd-link nd-link--muted", title: label, aria: { label: (label if short) } do %><% if short %><span class="nd-breadcrumb__full"><%= label %></span><span class="nd-breadcrumb__short <%= "nd-breadcrumb__short--long" if label.length > 28 %>"><%= short %></span><% else %><%= label %><% end %><% end %></li>
+        <li><%= link_to path, class: "nd-link nd-link--muted", title: label, aria: { label: (label if short) } do %><% if short %><span class="nd-breadcrumb__full"><%= label %></span><span class="nd-breadcrumb__short"><%= short %></span><% else %><%= label %><% end %><% end %></li>
       <% end %>
     </ol>
   </nav>

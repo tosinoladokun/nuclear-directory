@@ -1857,10 +1857,6 @@
   .nd-breadcrumb li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* A category too long for the phone shows its short name, not an ellipsis (#925). */
   .nd-breadcrumb__short { display: none; }
-  @media (max-width: 374px) {
-    .nd-breadcrumb__full:has(+ .nd-breadcrumb__short--long) { display: none; }
-    .nd-breadcrumb__short--long { display: inline; }
-  }
   @media (max-width: 359px) {
     .nd-breadcrumb__full { display: none; }
     .nd-breadcrumb__short { display: inline; }
