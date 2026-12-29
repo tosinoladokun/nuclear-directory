@@ -26,10 +26,10 @@ class Admin::BaseController < ApplicationController
       {}
     end
 
-    # Checks as it shows (CheckOrder), from the page in `back`.
+    # Checks as it shows (CheckOrder), from the page in `back`, or the one being worked through (rows).
     def check_order(category:, source_kind:, keep:)
       rows = DataQuality::Review.check_subjects(category: category.presence_in(Admin::ChecksController::CATEGORIES) || "all", source_kind: source_kind.presence)
-      CheckOrder.new(rows, start: list_filters, keep:) do |page|
+      CheckOrder.new(rows, start: list_filters, held: params[:rows], keep:) do |page|
         claims, facts = page.partition { |row| row[2] }
         items = DataQuality::Review.items(claims.map(&:last))
         by_id = claims.index_by(&:last)

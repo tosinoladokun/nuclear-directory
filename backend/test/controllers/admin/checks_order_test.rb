@@ -25,18 +25,20 @@ class Admin::ChecksOrderTest < ActionDispatch::IntegrationTest
 
   def fact_page(claim, back: @back) = admin_fact_path(type: "Organization", id: claim.subject_id, from: "checks", back:, claim: claim.id)
 
+  def claim_in(path) = path[%r{(?:claim=|candidates/)(\d+)}, 1].to_i
+
   # Every page Next goes through from this one, by claim id, with "2 of 4" checked on the way.
   def walk(path, total:)
     ids = []
     while path
       get path
-      ids << path[%r{(?:claim=|candidates/)(\d+)}, 1].to_i
+      ids << claim_in(path)
       assert_select ".nd-itemnav", /#{ids.size} of #{total}/
-      before, path = path, css_select(".nd-itemnav a[rel=next]").first&.[]("href")
+      path = css_select(".nd-itemnav a[rel=next]").first&.[]("href")
       next unless path
 
       get path
-      assert_equal before, css_select(".nd-itemnav a[rel=prev]").first["href"], "Previous leads back"
+      assert_equal ids.last, claim_in(css_select(".nd-itemnav a[rel=prev]").first["href"]), "Previous leads back"
     end
     ids
   end
@@ -74,8 +76,59 @@ class Admin::ChecksOrderTest < ActionDispatch::IntegrationTest
       assert_equal [ @ready1, @ready2, @decide2 ].map(&:id), shown(back)
       get fact_page(@ready1, back:)
       assert_select ".nd-itemnav", /2 of 4/
-      assert_select ".nd-itemnav a[rel=prev][href=?]", fact_page(@decide1, back:)
-      assert_select ".nd-itemnav a[rel=next][href=?]", fact_page(@ready2, back:)
+      assert_equal [ @decide1.id, @ready2.id ], css_select(".nd-itemnav a").map { |link| claim_in(link["href"]) }
+    end
+  end
+
+  test "deciding through a page reaches the next page's rows after it, not pulled in behind" do
+    stub_const(Admin::ChecksController, :PAGE, 3) do
+      rows = shown(@back) + [ @ready2.id ]
+      # Opened as Checks links it, then wherever each decision goes.
+      seen = []
+      path = css_select("#claim-#{rows.first} .type-subject a").first["href"]
+      while path != @back
+        get path
+        seen << claim_in(path)
+        post reject_admin_candidates_path, params: { candidate_id: seen.last, back: @back, next: css_select(".nd-decide input[name=next]").first&.[]("value") }
+        path = response.location.delete_prefix("http://www.example.com")
+      end
+      assert_equal rows, seen
+    end
+  end
+
+  test "approving through a page from Edit goes on the same way" do
+    stub_const(Admin::ChecksController, :PAGE, 3) do
+      rows = shown(@back) + [ @ready2.id ]
+      seen = []
+      path = css_select("#claim-#{rows.first} a").find { |link| link.text == "Edit" }["href"]
+      until path.start_with?(@back)
+        seen << claim_in(path)
+        get path
+        patch css_select("form[action*='candidates/#{seen.last}']").first["action"], params: { values: { name: Candidate.find(seen.last).payload["name"] } }
+        path = response.location.delete_prefix("http://www.example.com")
+      end
+      assert_equal rows, seen
+    end
+  end
+
+  test "a page of added facts keeps its place after the fact it started from is decided" do
+    facts = [ [ "Organization", 5, nil ], [ "Organization", 9, nil ], [ "Facility", 2, nil ] ].sort_by { |type, id, _| [ DataQuality::Review.fact_kinds.index(type.underscore), id ] }
+    rows = [ [ "Organization", 1, 11 ], *facts ]
+    order = CheckOrder.new(rows, start: { "after" => "done", "pending_after" => "organization:7" }) { |page| page.reverse }
+
+    # Before the page: the claim and organization 5; organization 9 starts it.
+    before = rows.index([ "Organization", 9, nil ])
+    assert_equal rows.first(before).first, order.position(rows.drop(before).last)[:previous]
+  end
+
+  test "pages with nothing to open aren't grouped" do
+    stub_const(Admin::ChecksController, :PAGE, 1) do
+      grouped = []
+      rows = [ [ "Organization", 1, 11 ], [ "Organization", 5, nil ], [ "Organization", 9, nil ] ]
+      order = CheckOrder.new(rows, keep: ->(row) { row[2] }) { |page| grouped.concat(page) }
+
+      assert_nil order.position(rows.first)[:next]
+      assert_equal rows.first(1), grouped
     end
   end
 

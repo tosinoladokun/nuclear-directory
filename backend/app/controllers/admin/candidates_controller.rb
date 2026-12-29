@@ -85,7 +85,8 @@ class Admin::CandidatesController < Admin::BaseController
     scalars = editable_fields(item).reject { |name| item.payload[name].is_a?(Array) || item.payload[name].is_a?(Hash) }
     values = params.fetch(:values, {}).permit(*scalars).to_h.transform_values(&:presence)
     # Where it goes next, as the list shows it now: approving takes this claim off the list.
-    following = item_order.following(item_row(item)) unless from_fact
+    # The next one is found before approving, so it's the one Next showed.
+    following = item_order.following(item_row(item)).tap(&:first) unless from_fact
     result = DataQuality::Review.edit_and_approve(item.candidate_id, attributes: values, by: actor,
       reason: params[:note].presence)
     if result.ok?
@@ -98,7 +99,7 @@ class Admin::CandidatesController < Admin::BaseController
       # waiting (approving can settle copies too); back to the list after the last.
       waiting = DataQuality::Review.check_ids.to_set
       row = following.find { |other| waiting.include?(other[2]) }
-      redirect_after(row ? edit_admin_candidate_path(row[2], **item_context) : queue_path)
+      redirect_after(row ? edit_admin_candidate_path(row[2], **item_context, rows: item_order.page_of(row)) : queue_path)
     else
       @item = item
       @fields = editable_fields(item)
@@ -128,7 +129,7 @@ class Admin::CandidatesController < Admin::BaseController
 
     def item_row(item) = [ item.subject_type, item.subject_id, item.candidate_id ]
 
-    def item_context = { back: params[:back].presence, next: from_fact, done: done_path, **filters.slice("category", "source").symbolize_keys }.compact
+    def item_context = { back: params[:back].presence, next: from_fact, done: done_path, rows: params[:rows].presence, **filters.slice("category", "source").symbolize_keys }.compact
     helper_method :item_context
 
     # The fact page this edit was opened from in Live (next), if any. Its
@@ -146,7 +147,7 @@ class Admin::CandidatesController < Admin::BaseController
 
     def list_position(item)
       position = item_order.position(item_row(item)) or return
-      path = ->(row) { row && edit_admin_candidate_path(row[2], **item_context) }
+      path = ->(row) { row && edit_admin_candidate_path(row[2], **item_context, rows: item_order.page_of(row)) }
       position.merge(previous: path.(position[:previous]), next: path.(position[:next]))
     end
 

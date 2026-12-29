@@ -90,7 +90,7 @@ class Admin::FactsController < Admin::BaseController
       here = [ params[:type], params[:id].to_i ]
       row = (order.rows.find { |each| each == [ *here, params[:claim].to_i ] } if params[:claim].present?) || order.rows.find { |each| each.first(2) == here } or return
       position = order.position(row)
-      path = ->(other) { other && admin_fact_path(type: other[0], id: other[1], **context, claim: other[2]) }
+      path = ->(other) { other && admin_fact_path(type: other[0], id: other[1], **context, claim: other[2], rows: order.page_of(other)) }
       position.merge(previous: path.(position[:previous]), next: path.(position[:next]))
     end
 end
