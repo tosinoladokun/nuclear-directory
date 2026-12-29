@@ -77,7 +77,7 @@ class Admin::SocialController < Admin::BaseController
       raise ActiveRecord::Rollback if pending.any?
 
       (platforms - already).each do |platform|
-        SocialPost.create!(platform:, status: "posted", subject: news, text: "Posted by hand.", reason: SocialPost::BY_HAND, source_url: news.url,
+        SocialPost.create!(platform:, status: "posted", subject: news, text: SocialPost::BY_HAND_TEXT, reason: SocialPost::BY_HAND, source_url: news.url,
           organization_ids: orgs, permalink:, posted_at: Time.current)
         saved << platform
       end
@@ -114,7 +114,7 @@ class Admin::SocialController < Admin::BaseController
     end
     case result
     when :settled then redirect_to admin_social_path, alert: "Only a post marked unknown needs this."
-    when :sent then redirect_to admin_social_path, notice: "Kept as posted: the agent won't post this item again."
+    when :sent then redirect_to admin_social_path, notice: "Kept as posted: this post won't be sent again."
     else redirect_to admin_social_path, notice: "Taken back: it never went out, so the item can be recorded or sent again."
     end
   end

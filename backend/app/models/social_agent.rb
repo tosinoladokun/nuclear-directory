@@ -141,7 +141,7 @@ module SocialAgent
   end
 
   # Sends once: under the channel's lock, checks the month's spend, writes the post as sending (one per item and
-  # platform, ever), then calls the platform. No retry.
+  # platform, ever; for a company, one per SocialPost::COMPANY_PAUSE), then calls the platform. No retry.
   def self.send_post(post, now: Time.current)
     claimed = SocialChannel.transaction do
       SocialChannel.lock.find_by!(platform: post.platform)
@@ -173,8 +173,8 @@ module SocialAgent
     else
       post.tap { |queued| queued.update!(status: "queued", external_id: sent[:id], posted_at: sent[:due_at]) }
     end
-  rescue ActiveRecord::RecordNotUnique
-    post.tap { |again| again.update!(status: "blocked", reason: "already sent once, or another post for this platform went out today") }
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::ExclusionViolation
+    post.tap { |again| again.update!(status: "blocked", reason: "already sent once, or another post for this platform went out today, or its company's pause isn't over") }
   rescue Uncertain => error
     post.tap { |unknown| unknown.update!(status: "unknown", reason: "may have gone out (#{error.message}); check the account, never resent".truncate(250)) }
       .tap { pause_after_errors(post.platform) }
@@ -187,6 +187,8 @@ module SocialAgent
   # agent's, after every guard the agent has. Returns [post, nil] when it was handed on, or [post, why] when something refused it
   # (nothing is sent then). The platform's switch may be Drafts only (his click is the approval) but never Off.
   APPROVED = "approved by hand".freeze
+  ALREADY_SENT = "this platform already sent it".freeze
+  COMPANY_PAUSED = "a post about the same company went out on this platform within the last #{SocialPost::COMPANY_PAUSE.inspect}, or may have".freeze
   def self.draft_fetcher = @draft_fetcher ||= DataQuality::Fetcher.new
   class << self
     attr_writer :draft_fetcher
@@ -205,8 +207,10 @@ module SocialAgent
         next draft_refusal(post.reload, now) ||
           (SocialPost.where(id: post.id, status: "drafted").update_all(status: "sending", reason: (post.graded? ? post.reason : APPROVED), sent_on: now.in_time_zone(ZONE).to_date, updated_at: Time.current) == 1 ? nil : "it is already being sent, or was sent")
       end
-    rescue ActiveRecord::RecordNotUnique
-      "today's slot for this platform is already taken (one send per platform per day)"
+    rescue ActiveRecord::RecordNotUnique => error
+      error.message.include?("one_send_per_platform_day") ? "today's slot for this platform is already taken (one send per platform per day)" : ALREADY_SENT
+    rescue ActiveRecord::ExclusionViolation
+      COMPANY_PAUSED
     end
     return [ post.reload, why ] if why
 
@@ -305,6 +309,11 @@ module SocialAgent
     return "the same item was posted or tried within the last #{SocialPost::COOLDOWN.inspect}" if window.(SocialPost.where.not(status: "cancelled").where(subject: post.subject, created_at: (now - SocialPost::COOLDOWN)..)).exists?
     return "a post about the same company was posted or tried today" if window.(SocialPost.where.not(status: "cancelled").where(created_at: day.all_day)).where("organization_ids && ARRAY[?]::bigint[]", post.organization_ids).exists?
     return "its item is no longer published" unless still_published?(post.subject.reload)
+    # The database refuses these too (social_posts_company_pause, index_social_posts_one_send_ever and _per_text); asked here to say why.
+    if SocialPost.where.not(id: post.id).holding(subject: post.subject, platform: post.platform, day: day.to_date).exists?
+      return post.subject.is_a?(Organization) ? COMPANY_PAUSED : ALREADY_SENT
+    end
+    return ALREADY_SENT if SocialPost.where.not(id: post.id).text_sent?(post.platform, post.text)
 
     nil
   end

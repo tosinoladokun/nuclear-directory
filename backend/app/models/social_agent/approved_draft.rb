@@ -236,22 +236,37 @@ class SocialAgent::ApprovedDraft
       nil
     end
 
-    # One send ever per company (or release) and platform; one approved row per platform per day; and 14 days between a company's posts on a platform
-    # counted around the day this one goes out (a row waiting for its day counts on that day, not on the day it was loaded).
+    # Eight weeks between a company's posts on a platform (SocialPost::COMPANY_PAUSE), and one send ever for a release or the same words; one approved
+    # row per platform per day; and 14 days from any other draft about it. All counted around the day this one goes out (a row waiting for its day
+    # counts on that day, not on the day it was loaded).
     def used_by_another(subject, send_on)
-      sent = SocialPost.where(subject:, platform: @platform, status: SocialPost::SENT)
-      return [ [ "already_sent", "this platform already sent a post about #{subject.name} (one send per company and platform)" ] ] if sent.exists?
-
       target = send_on || @now.in_time_zone(SocialAgent::ZONE).to_date
+      if (sent = SocialPost.holding(subject:, platform: @platform, day: target).order(:id).last)
+        why = if sent.repeat_from then "it can have another from #{sent.repeat_from}"
+        elsif subject.is_a?(Organization) then "post #{sent.id} is #{sent.status}: it must be settled first"
+        else "one send per release and platform"
+        end
+        return [ [ "already_sent", "this platform already sent a post about #{subject.name} (#{why})" ] ]
+      end
+      return [ [ "already_sent", "this platform already sent this exact text: a repeat needs new words" ] ] if SocialPost.text_sent?(@platform, @text)
+
       found = []
       if send_on && SocialPost.waiting.where(platform: @platform, send_on:).exists?
         found << [ "send_on_taken", "an approved post for #{@platform} is already queued for #{send_on} (one per platform per day)" ]
       end
       near = SocialPost.where(subject:, platform: @platform).where.not(status: %w[cancelled blocked failed]).detect do |post|
-        ((post.send_on || post.created_at.in_time_zone(SocialAgent::ZONE).to_date) - target).abs < SocialPost::COOLDOWN.in_days
+        next if post.status == "posted" # settled above
+
+        ((post.send_on || post.created_at.in_time_zone(SocialAgent::ZONE).to_date) - target).abs < apart(post).in_days
       end
-      found << [ "cooldown", "a post about #{subject.name} already exists on this platform (post #{near.id}, #{near.status}) within #{SocialPost::COOLDOWN.inspect} of #{target}" ] if near
+      found << [ "cooldown", "a post about #{subject.name} already exists on this platform (post #{near.id}, #{near.status}) within #{apart(near).inspect} of #{target}" ] if near
       found
+    end
+
+    # An approved row still to go out keeps the whole pause from the company's next one. A plain draft, or a row that missed its day, may never go out.
+    def apart(post)
+      to_come = post.send_on && post.send_on >= @now.in_time_zone(SocialAgent::ZONE).to_date
+      to_come && post.subject_type == "Organization" ? SocialPost::COMPANY_PAUSE : SocialPost::COOLDOWN
     end
 
     # The agent's own content checks against what our page for the company says (and its source page when given).

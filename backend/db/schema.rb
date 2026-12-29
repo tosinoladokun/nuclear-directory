@@ -10,8 +10,9 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
   # These are extensions that must be enabled in order to support this database
+  enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
 
@@ -677,13 +678,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
     t.string "image_asset_id"
     t.string "utm_format"
     t.jsonb "source_changes", default: [], null: false
+    t.index "platform, md5(text)", name: "index_social_posts_one_send_per_text", unique: true, where: "((text <> 'Posted by hand.'::text) AND ((status)::text = ANY ((ARRAY['sending'::character varying, 'queued'::character varying, 'posted'::character varying, 'unknown'::character varying])::text[])))"
     t.index ["platform", "created_at"], name: "index_social_posts_on_platform_and_created_at"
     t.index ["platform", "send_on"], name: "index_social_posts_on_platform_and_send_on", where: "(send_on IS NOT NULL)"
     t.index ["platform", "sent_on"], name: "index_social_posts_one_send_per_platform_day", unique: true, where: "((sent_on IS NOT NULL) AND ((status)::text = ANY (ARRAY[('sending'::character varying)::text, ('queued'::character varying)::text, ('posted'::character varying)::text, ('unknown'::character varying)::text])))"
-    t.index ["platform", "subject_type", "subject_id"], name: "index_social_posts_one_send", unique: true, where: "((status)::text = ANY (ARRAY[('sending'::character varying)::text, ('queued'::character varying)::text, ('posted'::character varying)::text, ('unknown'::character varying)::text]))"
+    t.index ["platform", "subject_type", "subject_id"], name: "index_social_posts_one_send_ever", unique: true, where: "(((subject_type)::text <> 'Organization'::text) AND ((status)::text = ANY ((ARRAY['sending'::character varying, 'queued'::character varying, 'posted'::character varying, 'unknown'::character varying])::text[])))"
     t.index ["subject_type", "subject_id"], name: "index_social_posts_on_subject_type_and_subject_id"
     t.check_constraint "platform::text = ANY (ARRAY['x'::character varying::text, 'linkedin'::character varying::text])", name: "social_posts_platform_check"
     t.check_constraint "status::text = ANY (ARRAY['drafted'::character varying::text, 'sending'::character varying::text, 'queued'::character varying::text, 'posted'::character varying::text, 'unknown'::character varying::text, 'cancelled'::character varying::text, 'blocked'::character varying::text, 'failed'::character varying::text])", name: "social_posts_status_check"
+    t.exclusion_constraint "platform WITH =, subject_id WITH =, daterange(COALESCE(sent_on, (posted_at)::date, (created_at)::date),\nCASE\n    WHEN ((status)::text = 'posted'::text) THEN (COALESCE(sent_on, (posted_at)::date, (created_at)::date) + 56)\n    ELSE NULL::date\nEND) WITH &&", where: "((subject_type)::text = 'Organization'::text) AND ((status)::text = ANY ((ARRAY['sending'::character varying, 'queued'::character varying, 'posted'::character varying, 'unknown'::character varying])::text[]))", using: :gist, name: "social_posts_company_pause"
   end
 
   create_table "solid_cable_messages", force: :cascade do |t|
