@@ -162,14 +162,16 @@ class PipelineHealth
       "#{silent.size} sources haven't run in three days: #{silent.sort.join(', ')}" if silent.any?
     end
 
-    # Nightly sources whose last two crawls failed, leaving out reruns that only skipped what was read that day.
+    # Nightly sources not read on their last two nights (the crawl's own dates, Eastern): a night counts by its last
+    # run that tried to read something, so a rerun that read it clears the night and one that only skipped doesn't.
     # company_pages has its own check.
     def sources_failing
       runs = CrawlRun.where(stage: "crawl", source_kind: DataQuality::DailyCrawlJob::SOURCE_KINDS - %w[company_pages], started_at: (@now - SOURCE_SILENT_AFTER)..@now)
-        .where.not(status: "running").order(started_at: :desc, id: :desc).group_by(&:source_kind)
-      failing = runs.select do |_, crawls|
-        read = crawls.reject { |run| run.status == "succeeded" && run.stats.to_h.value?(Today::SKIPPED) && !run.stats.values.intersect?(Today::READ) }
-        read.size >= FAILED_NIGHTS && read.first(FAILED_NIGHTS).all? { |run| run.status == "failed" }
+        .where.not(status: "running").order(started_at: :desc, id: :desc)
+        .reject { |run| run.status == "succeeded" && DataQuality::CrawlOutcome.of(run.stats) == :skipped }
+      failing = runs.group_by(&:source_kind).select do |_, crawls|
+        nights = crawls.uniq { |run| run.started_at.in_time_zone("America/New_York").to_date }.first(FAILED_NIGHTS)
+        nights.size == FAILED_NIGHTS && nights.all? { |run| run.status == "failed" }
       end.keys.sort
       "#{failing.size} #{failing.one? ? "source hasn't" : "sources haven't"} been read two nights in a row: #{failing.join(', ')}" if failing.any?
     end

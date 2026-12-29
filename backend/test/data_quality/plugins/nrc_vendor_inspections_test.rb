@@ -28,14 +28,14 @@ class DataQuality::Plugins::NrcVendorInspectionsTest < ActiveSupport::TestCase
   test "crawls each year's page from 2018 on, once, at one address" do
     stats = crawl.stats
 
-    assert_equal({ "index" => "changed", "changed" => 3 }, stats)
+    assert_equal({ "index" => "changed", "pages" => { "changed" => 3 } }, stats)
     assert_equal [ url(2024), url(2023), url(2022) ], Source.where(source_kind: "nrc_vendor_inspections").order(:id).pluck(:url)
   end
 
   test "older years are read again only after 30 days; the two newest every day" do
     crawl
     travel 1.day
-    assert_equal 1, crawl.stats["not_due"]
+    assert_equal 1, crawl.stats["pages"]["not_due"]
     assert_requested @years[2022], times: 1
     assert_requested @years[2023], times: 2
 
@@ -53,14 +53,14 @@ class DataQuality::Plugins::NrcVendorInspectionsTest < ActiveSupport::TestCase
 
   test "an index with no years, or a page with no inspections, needs a person" do
     stub_request(:get, url(2024)).to_return(body: "<html><body><p>We moved things around.</p></body></html>")
-    crawl
+    assert_equal({ "needs_human" => 1, "changed" => 2 }, crawl.stats["pages"])
     page = Source.find_by!(url: url(2024))
     assert page.crawl_needs_human?
     assert_raises(Plugin::RowsMissing) { plugin.extract(page, nil) }
 
     travel 1.day
     stub_request(:get, Plugin::INDEX_URL).to_return(body: "<html><body><p>Moved.</p></body></html>")
-    crawl
+    assert_equal [ "failed", { "index" => "needs_human" } ], crawl.then { |run| [ run.status, run.stats ] }
     assert Source.find_by!(url: Plugin::INDEX_URL).crawl_needs_human?
   end
 

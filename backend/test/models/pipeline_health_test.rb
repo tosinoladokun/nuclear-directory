@@ -138,11 +138,15 @@ class PipelineHealthTest < ActiveSupport::TestCase
     run.("failed", NOW - 1.day - 7.hours)
     assert_nil failing.call
 
+    run.("failed", NOW - 1.day - 6.hours)
+    assert_nil failing.call, "twice in one night is one night"
+
     run.("failed", NOW - 7.hours)
     run.("succeeded", NOW - 1.hour, { "index" => "skipped_recent" })
+    run.("succeeded", NOW - 50.minutes, { "pages" => { "skipped_recent" => 2 } })
     assert_equal "1 source hasn't been read two nights in a row: arpa_e_projects", failing.call
 
-    run.("succeeded", NOW - 30.minutes, { "index" => "ok" })
+    run.("succeeded", NOW - 30.minutes, { "list" => "skipped_recent", "pages" => { "changed" => 1 } })
     assert_nil failing.call
   end
 

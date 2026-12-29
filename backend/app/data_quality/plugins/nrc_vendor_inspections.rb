@@ -72,7 +72,7 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
     years = year_urls(index.content_text)
     if years.empty?
       index.update!(crawl_status: "needs_human", status_reason: NO_YEARS)
-      return stats
+      return { "index" => "needs_human" }
     end
 
     pages = Hash.new(0)
@@ -81,13 +81,14 @@ class DataQuality::Plugins::NrcVendorInspections < DataQuality::Plugin
       next pages["not_due"] += 1 if position >= RECENT_YEARS && settled?(page)
 
       result = DataQuality::Snapshot.take(page, fetcher: @fetcher).to_s
+      if page.crawl_ok? && page.content_text.present? && descriptions(page.content_text).empty?
+        page.update!(crawl_status: "needs_human", status_reason: NO_ROWS)
+        result = "needs_human"
+      end
       pages[result] += 1
-      return stats.merge(pages).merge("stopped" => "#{year} page blocked") if result == "blocked" || page.blocked_streak.positive?
-      next unless page.crawl_ok? && page.content_text.present?
-
-      page.update!(crawl_status: "needs_human", status_reason: NO_ROWS) if descriptions(page.content_text).empty?
+      return stats.merge("pages" => pages, "stopped" => "#{year} page blocked") if result == "blocked" || page.blocked_streak.positive?
     end
-    stats.merge(pages)
+    stats.merge("pages" => pages)
   end
 
   def extract(source, _run)
