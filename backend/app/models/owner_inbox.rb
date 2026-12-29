@@ -40,6 +40,7 @@ class OwnerInbox
       # those pages at a time, each slice's text let go after (Copilot); the rest without reading any page.
       kinds = DataQuality::QuoteCheck.map_with_holds(waiting, &kind)
       @kinds = kinds.transform_keys(&:id)
+      @with_data_quality = waiting.select { |candidate| kinds[candidate] == "dq" }
       mine = without_declined(waiting.select { |candidate| SECTIONS.include?(kinds[candidate]) })
       # A new company's field claims (#760) are decided with its Create, not on their own.
       fields = DataQuality::FieldEvidence.fields_of(mine.select { |c| kinds[c] == "new_record" && c.kind_organization? }.map(&:id))
@@ -56,6 +57,24 @@ class OwnerInbox
         copies + copies.flat_map { |copy| fields.fetch(copy.id, []).select { |f| DataQuality::FieldEvidence.rides_with_create?(f, copy.subject_id) } }
       end
       one_create_per_company(grouped)
+    end
+  end
+
+  # How many facts wait for Data Quality before he can decide them, each once however many pages or nights state it:
+  # said on the page, so an empty Today explains itself. Only what may still reach him (Data Quality, 28 Dec): not one
+  # it said no to, one that changes no value, or one saying what was already turned down. Trade-press leads and his own
+  # Enrich findings aren't among the claims read.
+  def with_data_quality
+    @facts_with_data_quality ||= begin
+      groups
+      open = @with_data_quality.reject do |claim|
+        DataQuality::Recommendations.says_no?(claim) || (claim.subject_id && DataQuality::Review.no_value_change?(claim, directory: @directory))
+      end
+      turned_down = Candidate.where(id: open.map(&:id)).where(<<~SQL.squish).pluck(:id).to_set
+        EXISTS (SELECT 1 FROM candidates said_no WHERE said_no.status = 'rejected' AND said_no.kind = candidates.kind AND said_no.payload = candidates.payload)
+      SQL
+      open.reject { |claim| turned_down.include?(claim.id) }
+        .uniq { |claim| [ claim.kind, claim.subject_type, claim.subject_id, claim.payload.to_h.except(*DataQuality::FieldEvidence::KEYS).sort ] }.size
     end
   end
 
@@ -103,10 +122,11 @@ class OwnerInbox
   end
 
   # New companies he can still create today: CREATES_A_DAY less the ones he decided (created or said no) today.
+  # The day is his, Pacific, as on the rest of Today: in UTC an evening's decisions used up the next day's share.
   def creates_left(now: Time.current)
     @creates_left ||= begin
       decided = VerificationEvent.where(subject_type: "Organization", from_status: "pending", to_status: %w[verified rejected],
-        created_at: now.all_day).where("verification_events.by LIKE 'human:%'").distinct.count(:subject_id)
+        created_at: now.in_time_zone(Today::ZONE).all_day).where("verification_events.by LIKE 'human:%'").distinct.count(:subject_id)
       [ CREATES_A_DAY - decided, 0 ].max
     end
   end
