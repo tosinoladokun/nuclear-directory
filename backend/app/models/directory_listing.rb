@@ -418,16 +418,17 @@ class DirectoryListing
 
     # A name matches the search as typed, or with spacing and punctuation
     # ignored ("next era" finds NextEra), or with every word of it somewhere
-    # in the name ("brown ferry" finds Browns Ferry) (#431).
+    # in the name ("brown ferry" finds Browns Ferry) (#431). Units are stored
+    # without the word, so "browns ferry unit 2" also reads as "browns ferry 2" (#136).
     def loose_name(column)
-      compact = query.downcase.gsub(/[^a-z0-9]/, "")
+      compacts = [ query, query.gsub(/\bunits?\W*(?=\d)/i, "") ].map { |text| text.downcase.gsub(/[^a-z0-9]/, "") }.uniq
       tokens = query.downcase.scan(/[a-z0-9]+/)
       # A short token ("5" in "Vogtle Unit 5") would match anywhere, so the
       # every-word match isn't used then: it would find Unit 3.
       words = tokens.any? { |word| word.length < 2 } ? [] : tokens
       sql = [ "#{column} ILIKE ?" ]
       binds = [ like(query) ]
-      if compact.length >= 3
+      compacts.select { |compact| compact.length >= 3 }.each do |compact|
         sql << "regexp_replace(lower(#{column}), '[^a-z0-9]', '', 'g') LIKE ?"
         binds << like(compact)
       end
