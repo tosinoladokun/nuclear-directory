@@ -22,7 +22,11 @@ class Admin::FactsController < Admin::BaseController
     # Opened by Decide on a Record's row (claims=1): Previous and Next through this item's waiting claims.
     @list = waiting_position(waiting) if params[:claims].present? && params[:from] == "record"
     if asked && @claim.nil?
-      @decided = DataQuality::Review.decision_of(asked)
+      # The decided claim itself, to read, and how it was decided (#538); never another record's.
+      item = DataQuality::Review.candidate(asked)
+      if item && [ item.subject_type, item.subject_id ] == [ @fact.type, @fact.id ] && (@decided = DataQuality::Review.decision_of(asked))
+        @closed = item
+      end
       @following = @list&.dig(:next)
       return
     end

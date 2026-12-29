@@ -74,6 +74,6 @@
   <% end %>
 <% elsif @decided %>
   <p class="nd-decide__result type-ui">
-    <%= { "merged" => "Approved", "rejected" => "Rejected" }.fetch(@decided[:status]) %> by <%= who(@decided[:by]) %> · <span class="type-data"><%= @decided[:at].strftime("%-d %b %H:%M") %></span>
+    <%= decision_line(@decided) %>
   </p>
 <% end %>

@@ -70,6 +70,8 @@ module DataQuality::Review
     def initialize(dq_recommendation: nil, dq_reason: nil, **) = super
   end
   Source = Data.define(:id, :url, :title, :source_kind)
+  # How the note of a copy closed with the claim it repeats begins (settle_copies).
+  COPY_NOTE = "Same as candidate #"
   EvidenceItem = Data.define(:source, :quote, :found_by, :confidence)
   PendingFact = Data.define(:type, :id, :kind, :attributes, :evidence, :created_at, :last_event)
   # One directory fact as the admin shows it. values: its stored values;
@@ -353,10 +355,16 @@ module DataQuality::Review
       candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at }
     end
 
-    # How one claim was decided, for its page's result line: { status:, by:, at: }, or nil.
+    # How one claim was decided, for its page (#538): { status:, by:, at:, note: },
+    # or nil while it's open. status "confirmed" is a claim closed because the
+    # site already said it; by and at are nil when no one person decided it.
     def decision_of(candidate_id)
-      candidate = Candidate.where(id: candidate_id, status: %w[merged rejected]).where.not(reviewed_at: nil).first
-      candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at }
+      candidate = Candidate.find_by(id: candidate_id, status: %w[merged rejected confirmed])
+      return unless candidate
+
+      # A copy names who approved the other page's claim; nobody closed the copy itself.
+      copy = candidate.status_confirmed? && candidate.notes.to_s.start_with?(COPY_NOTE)
+      { status: candidate.status, by: (candidate.reviewed_by unless copy), at: candidate.reviewed_at, note: candidate.notes }
     end
 
     # Whether a fact has any source, so it can be approved.
@@ -462,7 +470,7 @@ module DataQuality::Review
           next unless copy.subject_id.nil? || [ copy.subject_type, copy.subject_id ] == [ approved.subject_type, approved.subject_id ]
 
           copy.update!(status: "confirmed", subject_type: approved.subject_type, subject_id: approved.subject_id,
-            notes: "Same as candidate ##{approved.id}, approved from another page", reviewed_by: by, reviewed_at: Time.current)
+            notes: "#{COPY_NOTE}#{approved.id}, approved from another page", reviewed_by: by, reviewed_at: Time.current)
           copy.id
         end
       end
