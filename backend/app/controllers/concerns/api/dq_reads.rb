@@ -30,16 +30,16 @@ module Api::DqReads
     def id(name) = text(name)&.then { |value| whole_number(name, value) }
 
     def ids(name)
-      list = text(name)&.split(",")&.map { |value| whole_number(name, value.strip) } or return
+      list = text(name)&.split(",", -1)&.map { |value| whole_number(name, value.strip) } or return
       raise BadFilter, "send at most #{PAGE} #{name}" if list.size > PAGE
 
       list
     end
 
     def choices(name, allowed)
-      list = text(name)&.split(",")&.map(&:strip) or return
+      list = text(name)&.split(",", -1)&.map(&:strip) or return
       wrong = list - allowed
-      raise BadFilter, "#{name} must be among #{allowed.join(', ')}" if wrong.any? || list.empty?
+      raise BadFilter, "#{name} must be among #{allowed.join(', ')}" if wrong.any?
 
       list
     end
@@ -47,7 +47,8 @@ module Api::DqReads
     # A day (its start, UTC) or a time with its zone.
     def time(name)
       value = text(name) or return
-      return Date.iso8601(value).in_time_zone("UTC") if value.match?(/\A\d{4}-\d\d-\d\d\z/)
+      day = Date.iso8601(value[0, 10]) # refuses 30 February, which Time.iso8601 would read as 2 March
+      return day.in_time_zone("UTC") if value.match?(/\A\d{4}-\d\d-\d\d\z/)
       raise ArgumentError unless value.match?(/(?:Z|[+-]\d\d:?\d\d)\z/)
 
       Time.iso8601(value)

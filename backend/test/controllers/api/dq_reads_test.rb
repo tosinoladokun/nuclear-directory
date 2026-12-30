@@ -54,8 +54,8 @@ class Api::DqReadsTest < ActionDispatch::IntegrationTest
   end
 
   test "a filter that is missing, unknown or unreadable is refused, not ignored" do
-    [ {}, { after: 3 }, { compnay: 4 }, { ids: "" }, { ids: "1,x" }, { ids: "0" }, { ids: "9" * 30 }, { ids: [ 1 ] }, { status: "open" }, { kind: "," },
-      { since: "yesterday" }, { since: "2026-12-29T08:00:00" }, { since: "2026-13-40" }, { subject_id: 3 }, { subject_type: "User" } ].each do |filters|
+    [ {}, { after: 3 }, { compnay: 4 }, { ids: "" }, { ids: "1,x" }, { ids: "," }, { ids: "1," }, { status: "matched," }, { ids: "0" }, { ids: "9" * 30 }, { ids: [ 1 ] }, { status: "open" }, { kind: "," },
+      { since: "yesterday" }, { since: "2026-12-29T08:00:00" }, { since: "2026-13-40" }, { since: "2026-02-30T08:00:00Z" }, { subject_id: 3 }, { subject_type: "User" } ].each do |filters|
       get api_dq_claims_path(filters), headers: auth
       assert_response :unprocessable_content, filters.inspect
       assert_predicate response.parsed_body["error"], :present?
