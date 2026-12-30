@@ -188,12 +188,12 @@ module Directory::Checks
           Tag.new("no-owner", "No owner", "gaps", nil, "An operating power plant with no live owner",
             { "Facility" => -> { without.call("owns").operating.where(parent_id: nil, facility_type: "power_reactor") } }),
           # Reactors only: a fuel plant has an NRC docket too, but no megawatts. A research reactor's size is its
-          # thermal power, never a capacity (DATA.md, Units).
+          # thermal power, never a capacity (DATA.md, section 4); NRC's page for one states no status, so a blank one counts.
           Tag.new("no-capacity", "No capacity", "gaps", nil, "An operating reactor with no capacity, or a research reactor with no thermal power",
             { "Facility" => lambda {
-              reactors = Facility.operating.where.not(nrc_docket: nil)
-              reactors.where(facility_type: "power_reactor", capacity_mw: nil)
-                .or(reactors.where(facility_type: "research_reactor", thermal_power_kw: nil))
+              docketed = Facility.where.not(nrc_docket: nil)
+              docketed.where(facility_type: "power_reactor", status: "operating", capacity_mw: nil)
+                .or(docketed.where(facility_type: "research_reactor", status: [ "operating", nil ], thermal_power_kw: nil))
             } }),
           Tag.new("no-location", "No location", "gaps", nil, "A plant or reactor with no coordinates or state",
             { "Facility" => -> { Facility.where(latitude: nil).or(Facility.where(longitude: nil)).or(Facility.where(state: nil)) } }),
