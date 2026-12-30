@@ -16,17 +16,20 @@ class DataAudit < ApplicationRecord
     "low" => %w[single-source unquoted-docket-place unquoted-hq unquoted-legal-name quote-on-role-only no-owner no-share no-category no-links]
   }.freeze
   NOT_AUDITED = %w[in-review low-confidence].freeze
-  # Each serious finding is a mistake to fix, so its records are kept by name; the rest are counts.
+  # Each serious finding is a mistake to fix, so all its records are kept; the rest are counts with their first LISTED.
   SERIOUS = LEVELS.values_at("highest", "high").flatten.freeze
   # Records named per check in a printed report.
   NAMED = 5
+  # And per check for Data Quality's morning read (#details).
+  LISTED = 20
 
   validates :on, presence: true, uniqueness: true
 
   class << self
     def look(now: Time.current)
       found = LEVELS.values.flatten.index_with { |key| live_refs(Directory::Checks.find(key)) }
-      new(on: now.in_time_zone(ZONE).to_date, counts: found.transform_values(&:size), found: found.slice(*SERIOUS).compact_blank)
+      new(on: now.in_time_zone(ZONE).to_date, counts: found.transform_values(&:size),
+        found: found.to_h { |key, refs| [ key, SERIOUS.include?(key) ? refs : refs.first(LISTED) ] }.compact_blank)
     end
 
     # A second run the same day replaces the first.
@@ -53,11 +56,28 @@ class DataAudit < ApplicationRecord
 
   def previous = self.class.where(on: ...on).order(on: :desc).first
 
-  def serious? = found.any?
+  # The serious findings only: found also has the first few of the rest.
+  def serious = found.slice(*SERIOUS)
+
+  def serious? = serious.any?
 
   # Serious findings that weren't there in an earlier audit.
   def new_since(earlier)
-    found.to_h { |key, refs| [ key, refs - earlier.found.fetch(key, []) ] }.compact_blank
+    serious.to_h { |key, refs| [ key, refs - earlier.found.fetch(key, []) ] }.compact_blank
+  end
+
+  # Every check for Data Quality: its level, count, the count before, and up to LISTED records, as this audit kept them
+  # (a serious check's new ones first, and marked). nil records: an audit from before the others' were kept.
+  def details
+    earlier = previous
+    added = earlier ? new_since(earlier) : {}
+    checks = LEVELS.flat_map do |level, keys|
+      keys.map do |key|
+        { key:, label: self.class.label(key), level:, count: counts[key], before: earlier&.counts&.fetch(key, nil),
+          records: listed(key, added.fetch(key, []), marked: earlier && SERIOUS.include?(key)) }
+      end
+    end
+    { on:, ran_at: updated_at, before_on: earlier&.on, checks: }
   end
 
   # Plain text: each check's count, the earlier night's beside it, and the first few records of the serious ones.
@@ -90,9 +110,17 @@ class DataAudit < ApplicationRecord
   end
 
   private
+    def listed(key, fresh, marked:)
+      refs = found[key] or return (counts[key].to_i.zero? ? [] : nil)
+      self.class.records((fresh + (refs - fresh)).first(LISTED)).map do |record|
+        row = { type: record.class.name, id: record.id, name: self.class.name_of(record) }
+        marked ? row.merge(new: fresh.include?([ record.class.name, record.id ])) : row
+      end
+    end
+
     def check_lines(key, earlier)
       before = " (before: #{earlier.counts[key]})" if earlier&.counts&.key?(key)
-      refs = found.fetch(key, [])
+      refs = serious.fetch(key, [])
       names = self.class.records(refs.first(NAMED)).map { |record| "           #{record.class.name} #{record.id}: #{self.class.name_of(record)}" }
       names << "           and #{refs.size - NAMED} more" if refs.size > NAMED
       [ "    #{counts.fetch(key, 0).to_s.rjust(5)}  #{self.class.label(key)}#{before}", *names ]

@@ -99,7 +99,7 @@ class SeedsTest < ActiveSupport::TestCase
   test "the seed data has nothing the nightly check calls serious" do
     load_seeds
 
-    found = DataAudit.look.found.transform_values { |refs| refs.map { |type, id| type.constantize.find(id) } }
+    found = DataAudit.look.serious.transform_values { |refs| refs.map { |type, id| type.constantize.find(id) } }
     assert_empty found.transform_values { |records| records.map { |record| "#{record.class} #{record.try(:name) || record.id}" } }
   end
 
