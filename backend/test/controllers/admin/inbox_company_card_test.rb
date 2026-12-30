@@ -132,6 +132,85 @@ class Admin::InboxCompanyCardTest < ActionDispatch::IntegrationTest
     assert_not_includes @company.aliases.to_a, "Wrong Alias"
   end
 
+  def checker_disagrees(claim, at: 2.hours.ago)
+    claim.update_columns(ai_recommendation: "needs_review", ai_reason: "#{DataQuality::Verifiers::Agent::CONTRADICTS}: only tests metals", ai_checked_at: at)
+  end
+
+  def say_yes(claim, reason = "Its page names reactor services", at: 1.hour.ago)
+    claim.update_columns(dq_recommendation: "approve", dq_reason: reason, dq_at: at, dq_payload_sha256: DataQuality::Recommendations.digest(claim.reload))
+  end
+
+  test "Data Quality's yes after the checker's no keeps a role on the card, with both said, and Create publishes it" do
+    checker_disagrees(@role)
+    get admin_inbox_path
+    assert_select "input[name='drop[]'][value='role:card_role'][checked]", 1, "the checker alone still leaves it out"
+
+    say_yes(@role)
+    get admin_inbox_path
+    assert_select "input[name='drop[]'][value='role:card_role']", 1
+    assert_select "input[name='drop[]'][value='role:card_role'][checked]", 0
+    assert_select "li.nd-co", /The checker found a different value: .*only tests metals/
+    assert_select "li.nd-co", /Data Quality checked it and says yes: Its page names reactor services/
+    create
+    assert_nil flash[:alert]
+    assert_equal "merged", @role.reload.status
+    assert @role.subject.reload.verified?
+  end
+
+  test "Data Quality's yes doesn't settle a checker's no it hadn't read, or without a reason, or for a claim changed since" do
+    checker_disagrees(@role, at: 1.minute.ago)
+    say_yes(@role)
+    assert card.doubt(@role.reload), "the checker answered later"
+    checker_disagrees(@role)
+    say_yes(@role, nil)
+    assert card.doubt(@role.reload), "no reason"
+    say_yes(@role)
+    assert_nil card.doubt(@role.reload)
+    @role.update_columns(dq_payload_sha256: "x")
+    assert card.doubt(@role.reload), "not what it looked at"
+    say_no(@role)
+    assert_match "Data Quality says no", card.doubt(@role.reload)
+  end
+
+  test "a checker's answer newer than the page, in the same words, makes the card stale" do
+    checker_disagrees(@role)
+    say_yes(@role)
+    shown = card.fingerprint
+    @role.update_columns(ai_checked_at: 1.minute.ago)
+    post admin_inbox_decide_company_path(@company.id, "yes"), params: { shown: }
+    assert flash[:alert].present?
+    assert @company.reload.pending?
+    assert_equal "matched", @role.reload.status
+  end
+
+  test "both reasons show for an overruled claim behind another page's quote; one that only names the company stays out" do
+    second = claim("https://spacenukes.test/contact", "company_pages", { "website" => "https://spacenukes.test" })
+    named = claim("https://names.test/page", "news", { "name" => "Space Nukes Group" })
+    { second => "Its contact page", named => "Its trading name" }.each do |each_claim, reason|
+      checker_disagrees(each_claim)
+      say_yes(each_claim, reason)
+    end
+    assert_equal @site, card.rows.find { |r| r.field == "website" }.choices.first.claim, "the other page is quoted"
+    get admin_inbox_path
+    assert_select "li.nd-co p", text: "Data Quality checked it and says yes: Its contact page", count: 1
+    assert card.doubt(named.reload), "it has no row to say why on"
+    create
+    assert_nil flash[:alert]
+    assert_equal %w[merged rejected], [ second.reload.status, named.reload.status ]
+    assert_not_includes @company.reload.aliases.pluck(:alias), "Space Nukes Group"
+  end
+
+  test "a text value Data Quality said yes to is picked over the checker's no, with both said" do
+    checker_disagrees(@site)
+    say_yes(@site, "Its own site")
+    row = card.rows.find { |r| r.field == "website" }
+    assert_equal row.choices.first.key, row.picked
+    get admin_inbox_path
+    assert_select "li.nd-co", /Data Quality checked it and says yes: Its own site/
+    create
+    assert_equal "https://spacenukes.test", @company.reload.website
+  end
+
   test "a doubted claim that alone backs a value he picked is written, having been shown with its doubt" do
     say_no(@other, "Looks like a list")
     spelling = card.rows.find { |row| row.field == "legal_name" }.choices.find { |choice| choice.value == "SpaceNukes Inc" }.key
