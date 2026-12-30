@@ -67,6 +67,14 @@ Rails.application.routes.draw do
     post "enrich" => "enrich#create", as: :api_dq_enrich
     # The pipeline's health (#811): today's counts and problems, and the last two weeks.
     get "health" => "health#show", as: :api_dq_health
+    # What Data Quality used to read with Metabase on the Mac: claims, a company, a plant, and everyone in a
+    # category, tag or link type. Read only, whatever their status.
+    get "claims" => "claims#index", as: :api_dq_claims
+    get "companies" => "companies#index", as: :api_dq_companies
+    get "companies/:id" => "companies#show", as: :api_dq_company
+    get "plants" => "plants#index", as: :api_dq_plants
+    get "plants/:id" => "plants#show", as: :api_dq_plant
+    get "links" => "links#index", as: :api_dq_links
   end
   # The browser's PostHog traffic, through our site with the visitor's country (#205).
   match "relay/*path" => "relay#forward", via: %i[get post], format: false

@@ -10,7 +10,13 @@ module ClosedCompany
   NOTE = "Closed with its company".freeze
 
   # The open claims attached to these companies or to what hangs off them.
+  # News is attached to the first company it names, but names others too: it stays for Today.
   def self.open_claims(company_ids)
+    claims(company_ids, among: Candidate.where(status: DataQuality::Recommendations::OPEN).where.not(kind: "news_item"))
+  end
+
+  # Every claim, decided or not, attached to these companies or to what hangs off them.
+  def self.claims(company_ids, among: Candidate.all)
     links = Relationship.where(from_organization_id: company_ids).or(Relationship.where(to_organization_id: company_ids))
     facility_links = FacilityRelationship.where(organization_id: company_ids)
     terms = DealTerm.where(link_type: "Organization", link_id: company_ids)
@@ -25,9 +31,7 @@ module ClosedCompany
       "DealTerm" => terms.select(:id),
       "LicensingStage" => LicensingStage.where(organization_id: company_ids).select(:id)
     }
-    # News is attached to the first company it names, but names others too: it stays for Today.
-    open = Candidate.where(status: DataQuality::Recommendations::OPEN).where.not(kind: "news_item")
-    about.map { |type, ids| open.where(subject_type: type, subject_id: ids) }.reduce(:or)
+    about.map { |type, ids| among.where(subject_type: type, subject_id: ids) }.reduce(:or)
   end
 
   # Closes the open claims of a company a person rejected. Returns how many. Their pages first, then the claims,
