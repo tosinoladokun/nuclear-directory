@@ -47,6 +47,24 @@ class DataQuality::Fetcher
     def resolver = @resolver ||= ->(host) { Addrinfo.getaddrinfo(host, 443, nil, :STREAM).map(&:ip_address).uniq }
   end
 
+  # Certificates some sites forget to send. A site's own certificate is signed by an intermediate one, which is signed by a
+  # root the server trusts; the site should send the intermediate too. Without it the chain can't be followed, and the
+  # fetch fails. Each file here is one public intermediate, checked against a trusted root before it was added:
+  # - entrust-ov-tls-issuing-rsa-ca-2.pem: arpa-e.energy.gov, since 6 Dec 2026; valid to 10 Dec 2027
+  # No check is turned off: the chain must still end at a root the system trusts, and the name and dates must be right.
+  INTERMEDIATES = Rails.root.glob("config/certificates/*.pem").map(&:to_s).freeze
+
+  # The system's roots, with these intermediates to complete a chain.
+  def self.certificate_store(intermediates: INTERMEDIATES)
+    OpenSSL::X509::Store.new.tap do |store|
+      store.set_default_paths
+      intermediates.each { |path| store.add_file(path) }
+    end
+  end
+
+  # One store for every connection, as Net::HTTP shares its own default one.
+  CERTIFICATES = certificate_store
+
   # kind:            :ok, :not_modified, :blocked, :disallowed or :error
   # reason:          why, in words, for anything but :ok / :not_modified
   # block_reference: the CDN's reference id on a block page (e.g. Akamai's
@@ -259,6 +277,7 @@ class DataQuality::Fetcher
       Net::HTTP.new(uri.host, uri.port, nil).tap do |http|
         http.ipaddr = public_address!(uri.host)
         http.use_ssl = true
+        http.cert_store = CERTIFICATES
         http.open_timeout = @open_timeout
         http.read_timeout = @read_timeout
       end
