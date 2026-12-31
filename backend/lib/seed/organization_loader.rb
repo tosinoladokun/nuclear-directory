@@ -501,7 +501,10 @@ module Seed
 
           former = Relationship.where(from_organization_id: organization.id, to_organization_id: merged_as("Organization", other.id, item["to"]),
             relationship_type: item["type"]).to_a
-          next if existing.nil? && former.any? { |link| leave_alone?(slug, link) }
+          if former.any? { |link| leave_alone?(slug, link) }
+            write_terms(slug, "Relationship", kept_link(:relationship, existing), item, sources, former:)
+            next
+          end
 
           values = { from_organization_id: organization.id, to_organization_id: other.id,
             relationship_type: item["type"], description: item["description"].presence }.compact
@@ -520,7 +523,10 @@ module Seed
           existing = FacilityRelationship.find_by(organization_id: organization.id, facility_id: facility.id, relationship_type: item["type"])
           former = FacilityRelationship.where(organization_id: organization.id, facility_id: merged_as("Facility", facility.id, item["name"]),
             relationship_type: item["type"]).to_a
-          next if existing.nil? && former.any? { |link| leave_alone?(slug, link) }
+          if former.any? { |link| leave_alone?(slug, link) }
+            write_terms(slug, "FacilityRelationship", kept_link(:facility_relationship, existing), item, sources, former:)
+            next
+          end
 
           # #251: nil-safe for ownership_pct (and the note), so a second
           # entry about the same owns-link that omits a share doesn't
@@ -533,6 +539,13 @@ module Seed
             evidence(item, sources), pending: item["pending"], hold: hold_reason(organization.id, facility.id, item))
           write_terms(slug, "FacilityRelationship", link, item, sources, former:)
         end
+      end
+
+      # A merge that finds the same link on both records keeps one and rejects the
+      # other as a duplicate. The entry for the closed one writes nothing on the
+      # one kept, only its own terms go there: nil when none is kept.
+      def kept_link(kind, link)
+        Directory::FactWriter::Result.new(kind:, id: link.id, created: false, errors: []) if link && !link.closed?
       end
 
       # A deal's terms (#256): each one agreement under its link, with its
@@ -569,7 +582,8 @@ module Seed
           same = DealTerm.where(link_type:, term_type: term["type"] || "offtake", external_id: term["key"].to_s.strip)
           existing = same.find_by(link_id: link.id)
           next if leave_alone?(slug, existing) || existing&.closed?
-          next if existing.nil? && same.where(link_id: former.map(&:id)).any? { |row| leave_alone?(slug, row) }
+          # So does one on a closed link: a merge leaves a duplicate term open there.
+          next if same.where(link_id: former.map(&:id)).any? { |row| leave_alone?(slug, row) || decided_against?(row.link) }
 
           # A field the entry leaves out is "nothing to say" (#251); one it
           # gives as null clears it (a condition met since, say).

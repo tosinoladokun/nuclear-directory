@@ -1494,4 +1494,37 @@ class Seed::OrganizationLoaderTest < ActiveSupport::TestCase
     assert_equal [ "Acme Station", "operating" ], plant.reload.values_at(:name, :status)
     assert_empty again.left_alone
   end
+
+  test "a company link closed as a duplicate by a merge doesn't change the one kept, nor do its terms" do
+    write_file("bolt", org("Bolt", website: "https://bolt.com"))
+    write_file("carbon", org("Carbon", website: "https://carbon.com"))
+    terms = ->(mw) { [ { key: "acme-deal", agreement: "ppa", status: "signed", capacity_mw: mw } ] }
+    write_file("acme", org("Acme", website: "https://acme.com", relationships: [
+      item(to: "Carbon", type: "supplies", description: "Fuel for Carbon", terms: terms.(20)),
+      item(to: "Bolt", type: "supplies", description: "Fuel for Bolt", quote: "Acme supplies Bolt.", terms: terms.(10)) ]))
+    load_seed
+    from, into = Organization.find_by!(slug: "bolt"), Organization.find_by!(slug: "carbon")
+    assert Directory::FactWriter.merge_organization(from_id: from.id, into_id: into.id, by: PERSON).ok?
+    assert_kept_link_stands Relationship.find_by!(to_organization: into)
+  end
+
+  test "a plant link closed as a duplicate by a merge doesn't change the one kept, nor do its terms" do
+    terms = ->(mw) { [ { key: "acme-deal", agreement: "ppa", status: "signed", capacity_mw: mw } ] }
+    write_file("acme", org("Acme", website: "https://acme.com", facilities: [
+      item(name: "Bolt Station", type: "owns", terms: terms.(20)),
+      item(name: "Acme Plant", type: "owns", note: "Redesign announced", quote: "Acme owns Acme Plant.", terms: terms.(10)) ]))
+    load_seed
+    from, into = Facility.find_by!(name: "Acme Plant"), Facility.find_by!(name: "Bolt Station")
+    assert Directory::FactWriter.merge_facility(from_id: from.id, into_id: into.id, by: PERSON).ok?
+    assert_kept_link_stands FacilityRelationship.find_by!(facility: into)
+  end
+
+  # Two loads leave the link and its term exactly as the merge did.
+  def assert_kept_link_stands(link)
+    term = DealTerm.published.find_by!(link_type: link.class.name, link_id: link.id)
+    state = -> { [ link.reload, term.reload ].map { |fact| [ fact.attributes, fact.evidence.count, fact.verification_events.count ] } }
+    before = state.call
+    2.times { assert_match "rejected by human:tosin", load_seed.left_alone.join }
+    assert_equal before, state.call
+  end
 end
