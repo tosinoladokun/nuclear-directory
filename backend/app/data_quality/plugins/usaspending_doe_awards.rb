@@ -77,6 +77,8 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
   # The awarding office (NE, NNSA, EM, Science…) shows in each row, so a reader sees who funded what (DQ, 10 Nov).
   FIELDS = [ "Award ID", "Recipient Name", "Award Amount", "Start Date", "End Date", "Description", "generated_internal_id", "recipient_id",
     "Awarding Sub Agency" ].freeze
+  # A stored row's description is cut to this, ending in "...".
+  DESCRIPTION_LENGTH = 200
   # Awards that left the answer before they were over: more than this in a night is a search that's missing awards, not
   # that many cuts, so nobody is asked about them one by one (the stats still count them).
   MAX_ASKED = 10
@@ -551,7 +553,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
         "award_type" => id.start_with?("CONT_") ? "contract" : "assistance", "assistance_listing" => award["CFDA Number"],
         "search" => search, "award_url" => "https://www.usaspending.gov/award/#{id}",
         "generated_award_id" => id, "recipient_id" => award["recipient_id"].to_s,
-        "description" => award["Description"].to_s.squish.truncate(200),
+        "description" => award["Description"].to_s.squish.truncate(DESCRIPTION_LENGTH),
         "awarding_office" => award["Awarding Sub Agency"].to_s.squish.presence
       }
     end
@@ -584,7 +586,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     def store_by_recipient(rows, at:, run:)
       usable, unusable = rows.partition { |row| row["recipient_id"].match?(RECIPIENT_ID) }
       stats = { "recipients" => 0, "changed" => 0, "no_recipient_id" => unusable.size }
-      kept, unreadable = kept_awards(usable.map { |row| row["generated_award_id"] })
+      kept, left_out = kept_awards(usable.map { |row| row["generated_award_id"] })
       usable.group_by { |row| row["recipient_id"] }.each do |recipient_id, awards|
         source = Source.find_or_create_by!(url: "https://www.usaspending.gov/recipient/#{recipient_id}/latest") do |new_source|
           new_source.source_kind = source_kind
@@ -606,8 +608,8 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
       new_to_ask = running.select { |claim| ask_about?(claim) }
       new_to_ask = [] if new_to_ask.size > MAX_ASKED
       new_to_ask.each { |claim| ask_about(claim, run) }
-      stats.merge({ "kept" => kept.values.sum(&:size), "kept_still_running" => running.size, "kept_unreadable" => unreadable,
-        "asked" => new_to_ask.size }.reject { |_, count| count.zero? })
+      stats.merge({ "kept" => kept.values.sum(&:size), "kept_still_running" => running.size,
+        "asked" => new_to_ask.size, **left_out }.reject { |_, count| count.zero? })
     end
 
     # Whether the page's rows changed.
@@ -622,15 +624,17 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     end
 
     # Awards on the site but nowhere in the search's answer, as last read:
-    # [{ source id => { claim => row } }, how many had no row that can be read].
+    # [{ source id => { claim => row } }, counts of those left out: with no row
+    # that can be read, or not one today's searches would find].
     # On the site means its own term is published or, as for most awards, that
     # its company's DOE link is, whose total counts it: the term itself may
-    # still wait for a person. Not one today's searches would leave out.
+    # still wait for a person. Only a waiting award is checked against today's
+    # searches, and only on a whole description: they read it before it's cut.
     # Each is kept on one page only, the one with its newest claim, even one
     # still undecided: an award that moved to another recipient stays where it
     # moved. Once a person takes an award off the site, it's no longer kept.
     def kept_awards(listed)
-      unreadable = 0
+      left_out = { "kept_unreadable" => 0, "not_kept_off_topic" => 0 }
       linked = Hash.new { |known, page| known[page] = published_link(page).present? }
       claims = Candidate.joins(:source).includes(:source).where(sources: { source_kind: }, kind: "deal_term").where.not(status: "rejected")
         .where("candidates.review_origin IS DISTINCT FROM 'dropped'").where("candidates.payload->>'external_id' <> ''")
@@ -638,14 +642,18 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
       kept = claims.group_by { |claim| claim.payload["external_id"] }.each_with_object({}) do |(id, history), pages|
         newest = history.last
         next if newest.subject_id && @directory.fact(type: newest.subject_type, id: newest.subject_id)&.closed?
-        next unless history.any? { |claim| linked[claim.source] || (claim.subject_id && @directory.published?(type: claim.subject_type, id: claim.subject_id)) }
+        approved = history.any? { |claim| claim.subject_id && @directory.published?(type: claim.subject_type, id: claim.subject_id) }
+        next unless approved || history.any? { |claim| linked[claim.source] }
 
         row = last_read_row(id, history.select { |claim| claim.source_id == newest.source_id }.reverse)
-        next unreadable += 1 unless row
+        next left_out["kept_unreadable"] += 1 unless row
 
-        (pages[newest.source_id] ||= {})[newest] = row if wanted?(row["search"], row["description"])
+        cut = row["description"].to_s.length >= DESCRIPTION_LENGTH
+        next left_out["not_kept_off_topic"] += 1 unless approved || cut || wanted?(row["search"], row["description"])
+
+        (pages[newest.source_id] ||= {})[newest] = row
       end
-      [ kept, unreadable ]
+      [ kept, left_out ]
     end
 
     # The award's stored row, else the newest claim's quote that is its row: a

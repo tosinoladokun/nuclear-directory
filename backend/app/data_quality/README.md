@@ -536,6 +536,8 @@ stays in its recipient's stored rows, as last read, so the total doesn't fall (`
 company's DOE link is published, since its total counts the award, even while the award's own term waits for a person. It stays on one page
 only, the one with its newest claim, so an award that moved to another recipient isn't counted twice. The crawl's
 stats count these as `kept`, and as `kept_unreadable` when neither the stored rows nor a claim's quote has its row.
+A waiting award that today's searches would leave out, because it isn't about nuclear work, isn't kept
+(`not_kept_off_topic`).
 
 One that isn't over yet is also counted as `kept_still_running`. It may have been cut below the search's smallest
 amount, or cancelled, so each gets one "no longer listed" item for a person (`asked`). If more than `MAX_ASKED` not

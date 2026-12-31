@@ -465,13 +465,35 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_nil next_day_answer([ CENTRUS.first ])["kept"]
   end
 
-  test "an award today's searches would leave out isn't kept" do
-    source = publish_centrus!
+  # CENTRUS.last's stored row, as a search that reads descriptions found it.
+  def store_as(source, search, description)
     csv = CSV.parse(source.content_text, headers: true)
-    csv.each { |row| row["search"], row["description"] = "fusion", "DATA FUSION SOFTWARE" if row["award_id"] == CENTRUS.last["Award ID"] }
+    csv.each { |row| row["search"], row["description"] = search, description if row["award_id"] == CENTRUS.last["Award ID"] }
     source.update!(content_text: csv.to_csv, content_sha256: "x")
-    assert_equal [ nil, nil ], next_day_answer([ CENTRUS.first ]).values_at("kept", "kept_unreadable")
+  end
+
+  def last_term_waits! = DealTerm.find_by!(external_id: CENTRUS.last["generated_internal_id"]).update_columns(verification_status: "pending", verified_by: nil)
+
+  test "a waiting award today's searches would leave out isn't kept, and is counted" do
+    source = publish_centrus!
+    last_term_waits!
+    store_as(source, "fusion", "DATA FUSION SOFTWARE")
+    assert_equal [ nil, 1 ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
     assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
+  test "an award a person approved is kept whatever today's searches look for" do
+    source = publish_centrus!
+    store_as(source, "fusion", "DATA FUSION SOFTWARE")
+    assert_equal [ 1, nil ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+  end
+
+  test "a waiting award whose description was cut is kept: its nuclear words may come after the cut" do
+    source = publish_centrus!
+    last_term_waits!
+    store_as(source, "nuclear_contracts", "#{'ENGINEERING SERVICES ' * 12}FOR SPENT NUCLEAR FUEL".truncate(Plugin::DESCRIPTION_LENGTH))
+    assert_equal [ 1, nil ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+    assert_equal 2, award_ids(source).size
   end
 
   test "an award that isn't over but left the answer is kept and counted, as the search may be missing it" do
