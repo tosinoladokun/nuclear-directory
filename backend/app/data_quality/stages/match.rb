@@ -527,7 +527,7 @@ class DataQuality::Stages::Match < DataQuality::Stage
       return if candidate.kind_deal_term?
       # Data Quality's operator change (#930) replaces what the other page says on purpose, and Tosin decides it on its own.
       # So does its new share for an owner.
-      return if DataQuality::Review.operator_change?(candidate) || DataQuality::Matching.share_proposal_link(candidate)
+      return if DataQuality::Review.operator_change?(candidate) || DataQuality::Review.share_change?(candidate)
 
       cited = directory.evidence(type: existing.type, id: existing.id).map(&:source_id)
       # An earlier edition of this document is superseded by it, not another page.

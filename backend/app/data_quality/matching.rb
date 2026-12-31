@@ -524,7 +524,7 @@ module DataQuality::Matching
   end
 
   # propose_owner_share: a new share for a company that already owns part of a plant, from a source that states it, as
-  # one change (old → new) on that link for Tosin:
+  # one change (old → new) on that link for Tosin to decide on its own (Review::SHARE_CHANGE):
   #   { action: "propose_owner_share", target: plant or unit (id, slug or page address), owner: company, share: "7.3",
   #     quote:, source_url:, reason:, request_key: }
   # The quote states the share as a percentage ("7.3%", "20 percent"). Recorded as a propose_link action on the link.
@@ -555,22 +555,26 @@ module DataQuality::Matching
       owner, error = target({ "target" => row["owner"] }, directory)
       raise Abort, "owner: #{error}" if error
 
+      # The source first, as a decision locks them (Review), so the two never wait on each other.
+      source = DataQuality::Sources.find_or_create(url: row["source_url"].to_s)
+      raise Abort, "the source: #{source.errors.to_sentence}" unless source.ok?
+      Source.lock("FOR KEY SHARE").find(source.ref.id)
+
       ends = { organization_id: owner.id, facility_id: plant.id, relationship_type: "owns" }
       link = directory.existing_fact("facility_relationship", ends)
       # Read again under its lock, so two proposals at once can't both find none open.
       directory.lock_fact(type: "FacilityRelationship", id: link.id) if link
       link = directory.existing_fact("facility_relationship", ends)
-      ended = (Date.iso8601(link.values.to_h["ended_on"].to_s) rescue nil) if link
-      unless link&.verification_status == "verified" && (ended.nil? || ended > Date.current)
+      started, ended = %w[started_on ended_on].map { |field| Date.iso8601(link.values.to_h[field].to_s) rescue nil } if link
+      # Published: its company and plant are public too.
+      unless link && directory.published?(type: "FacilityRelationship", id: link.id) &&
+          (started.nil? || started <= Date.current) && (ended.nil? || ended > Date.current)
         raise Abort, "#{owner.name} has no current, published owns link to #{plant.name}"
       end
       raise Abort, "#{owner.name}'s share of #{plant.name} is already #{share}%" if link.values.to_h["ownership_pct"]&.to_d == share.to_d
       if (open = open_share_proposal(link.id))
         raise Abort, "the share proposal ##{open.id} (#{open.payload['ownership_pct']}%) for #{owner.name} is still open; close it first"
       end
-
-      source = DataQuality::Sources.find_or_create(url: row["source_url"].to_s)
-      raise Abort, "the source: #{source.errors.to_sentence}" unless source.ok?
 
       claim = Candidate.create!(source_id: source.ref.id, kind: "facility_relationship", status: "new", quote:, notes: "Data Quality proposed it: #{reason}",
         payload: { "organization" => { "name" => owner.name }, "facility" => { "name" => plant.name }, "relationship_type" => "owns", "ownership_pct" => share })

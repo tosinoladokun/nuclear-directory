@@ -55,6 +55,25 @@ class Api::DqOwnerShareTest < ActionDispatch::IntegrationTest
     assert_equal 7.3, @link.reload.ownership_pct.to_f
   end
 
+  test "a share where none was stated is Tosin's to decide on its own too, never in a bulk Yes" do
+    @link.update_columns(ownership_pct: nil)
+    act(share)
+    claim = Candidate.find(results.sole["id"])
+    match!
+    act({ id: claim.id, action: "recommend", verdict: "approve", reason: "Its annual report" })
+    claim.reload
+    assert DataQuality::Review.only_fills?(claim, directory: DataQuality::DirectoryClient.new)
+    assert_equal DataQuality::Review::SHARE_CHANGE, DataQuality::Review.held_reason(claim)
+    assert_not OwnerInbox.judged?(claim)
+    assert_empty OwnerInbox.new.checked.map { |entry| entry.item.candidate_id }
+    item = DataQuality::Recommendations::Item.new(candidate_id: claim.id, call: claim.dq_recommendation, reason: claim.dq_reason, snapshot: claim.dq_payload_sha256,
+      claim: nil, subject_type: claim.subject_type, subject_id: claim.subject_id, why: nil, waiting: true)
+    assert DataQuality::Recommendations.accept([ item ], by: "human:tosin", first_hand: true).none?(&:ok?), "a bulk accept refuses it under the lock too"
+    assert_nil @link.reload.ownership_pct
+    assert DataQuality::Review.approve([ claim.id ], by: "human:tosin").sole.ok?
+    assert_equal 7.3, @link.reload.ownership_pct.to_f
+  end
+
   test "the quote must state that share as a percentage" do
     act(share(quote: "PNM's interest is 17.3%."), share(quote: "PNM's interest is 7.35%."), share(quote: "PNM has 7.3 MW."),
       share(share: "7.333"), share(share: "0"), share(share: "101", quote: "101%"), share(owner: ""))
@@ -80,9 +99,15 @@ class Api::DqOwnerShareTest < ActionDispatch::IntegrationTest
     assert_nil DataQuality::Matching.undo(DqAction.find_by!(request_key: "pnm").id)
     assert_equal "rejected", Candidate.find(first).status
 
-    @link.update_columns(ended_on: Date.yesterday)
+    { ended_on: Date.yesterday, started_on: Date.tomorrow }.each do |field, date|
+      @link.update_columns(field => date)
+      act(share)
+      assert_match "no current, published owns link", results.sole["error"], field
+      @link.update_columns(field => nil)
+    end
+    @pnm.update_columns(verification_status: "pending")
     act(share)
-    assert_match "no current, published owns link", results.sole["error"]
+    assert_match "no current, published owns link", results.sole["error"], "its company isn't public"
   end
 
   test "names that match another link by the time it's matched go to review" do
