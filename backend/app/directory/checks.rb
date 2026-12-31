@@ -187,12 +187,19 @@ module Directory::Checks
           # owned by its operator and has no owns link, so it would sit here for good.
           Tag.new("no-owner", "No owner", "gaps", nil, "An operating power plant with no live owner",
             { "Facility" => -> { without.call("owns").operating.where(parent_id: nil, facility_type: "power_reactor") } }),
-          Tag.new("no-capacity", "No capacity", "gaps", nil, "An operating reactor with no capacity",
-            { "Facility" => -> { Facility.operating.where.not(nrc_docket: nil).where(capacity_mw: nil) } }),
+          # Reactors only: a fuel plant has an NRC docket too, but no megawatts. A research reactor's size is its
+          # thermal power, never a capacity (DATA.md, section 4); NRC's page for one states no status, so a blank one counts.
+          Tag.new("no-capacity", "No capacity", "gaps", nil, "An operating reactor with no capacity, or a research reactor with no thermal power",
+            { "Facility" => lambda {
+              docketed = Facility.where.not(nrc_docket: nil)
+              docketed.where(facility_type: "power_reactor", status: "operating", capacity_mw: nil)
+                .or(docketed.where(facility_type: "research_reactor", status: [ "operating", nil ], thermal_power_kw: nil))
+            } }),
           Tag.new("no-location", "No location", "gaps", nil, "A plant or reactor with no coordinates or state",
             { "Facility" => -> { Facility.where(latitude: nil).or(Facility.where(longitude: nil)).or(Facility.where(state: nil)) } }),
-          Tag.new("no-site", "No site", "gaps", nil, "A docketed reactor not under a site",
-            { "Facility" => -> { Facility.where.not(nrc_docket: nil).where(parent_id: nil) } }),
+          # Power reactors only: a research reactor or a fuel plant is one record with its own docket, never a unit.
+          Tag.new("no-site", "No site", "gaps", nil, "A docketed power reactor not under a site",
+            { "Facility" => -> { Facility.where(facility_type: "power_reactor", parent_id: nil).where.not(nrc_docket: nil) } }),
           Tag.new("no-category", "No category", "gaps", nil, "A company with no live role",
             { "Organization" => -> { Organization.where.not(id: OrganizationRole.published.select(:organization_id)) } }),
           Tag.new("no-links", "No links", "gaps", nil, "A company with no live plant link or deal",
