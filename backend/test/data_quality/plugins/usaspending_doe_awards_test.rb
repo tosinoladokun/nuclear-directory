@@ -482,6 +482,23 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
   end
 
+  test "a waiting award listed today with a description that's off topic isn't kept from yesterday's rows" do
+    source = publish_centrus!
+    last_term_waits!
+    store_as(source, "nuclear_contracts", "SPENT NUCLEAR FUEL STORAGE")
+    @answers[[ "nuclear_contracts", 1 ]] = { "results" => [ CENTRUS.last.merge("Description" => "OFFICE SUPPLIES") ], "page_metadata" => { "hasNext" => false } }
+    assert_equal [ nil, 1 ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
+  test "a waiting award isn't kept once its company is off the site, though its link was approved" do
+    source = publish_centrus!
+    last_term_waits!
+    Organization.find_by!(name: "American Centrifuge Operating").update_columns(verification_status: "pending", verified_by: nil)
+    assert_nil next_day_answer([ CENTRUS.first ])["kept"]
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
   test "an award a person approved is kept whatever today's searches look for" do
     source = publish_centrus!
     store_as(source, "fusion", "DATA FUSION SOFTWARE")

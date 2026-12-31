@@ -416,12 +416,12 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
     # The company's published DOE link, when it already says this total.
     def link_saying(page, total)
-      link = published_link(page)
+      link = verified_link(page)
       link if link && total.all? { |key, value| link.values[key].to_s == value }
     end
 
-    # The published DOE link of this page's company.
-    def published_link(page)
+    # The approved DOE link of this page's company (on the site only while the company is too).
+    def verified_link(page)
       name = recipient_name(page) or return
       ends = { from_organization_id: @directory.organization(name: FUNDER)&.id, to_organization_id: @directory.organization(name:)&.id }
       return if ends.value?(nil)
@@ -482,6 +482,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     # [rows, nil], or [nil, the Response that stopped it].
     def search_all
       rows = {}
+      @off_topic = Set.new
       SEARCHES.each do |name, filters|
         more = true
         page = 0
@@ -492,7 +493,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
           data = JSON.parse(response.body)
           data["results"].to_a.each do |award|
-            next unless wanted?(name, award["Description"])
+            next @off_topic << award["generated_internal_id"].to_s unless wanted?(name, award["Description"])
 
             row = row_for(award, name)
             rows[row["generated_award_id"]] ||= row # an award two searches find is kept once
@@ -600,9 +601,10 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
         stats["changed"] += 1 if store_awards(source, kept[source.id].values, at:)
       end
 
-      # Not over yet, so the five-year window alone doesn't explain it (nor is it one still listed, without a recipient ID).
-      unassigned = unusable.to_set { |row| row["generated_award_id"] }
-      running = kept.values.flat_map(&:to_a).select { |_, row| row["end_date"].to_s >= Date.current.iso8601 && unassigned.exclude?(row["generated_award_id"]) }
+      # Not over yet, so the five-year window alone doesn't explain it (nor is it one still listed, but without a
+      # recipient ID or with a new description that's off topic).
+      still_listed = unusable.to_set { |row| row["generated_award_id"] } | @off_topic
+      running = kept.values.flat_map(&:to_a).select { |_, row| row["end_date"].to_s >= Date.current.iso8601 && still_listed.exclude?(row["generated_award_id"]) }
         .map(&:first)
       # Only those a person wasn't asked about yet count towards the cap: the others stay kept until they end.
       new_to_ask = running.select { |claim| ask_about?(claim) }
@@ -629,13 +631,14 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
     # On the site means its own term is published or, as for most awards, that
     # its company's DOE link is, whose total counts it: the term itself may
     # still wait for a person. Only a waiting award is checked against today's
-    # searches, and only on a whole description: they read it before it's cut.
+    # searches: by what they said if they found it, else by its stored
+    # description, if that's whole (they read it before it's cut).
     # Each is kept on one page only, the one with its newest claim, even one
     # still undecided: an award that moved to another recipient stays where it
     # moved. Once a person takes an award off the site, it's no longer kept.
     def kept_awards(listed)
       left_out = { "kept_unreadable" => 0, "not_kept_off_topic" => 0 }
-      linked = Hash.new { |known, page| known[page] = published_link(page).present? }
+      linked = Hash.new { |known, page| known[page] = (link = verified_link(page)) && @directory.published?(type: link.type, id: link.id) }
       claims = Candidate.joins(:source).includes(:source).where(sources: { source_kind: }, kind: "deal_term").where.not(status: "rejected")
         .where("candidates.review_origin IS DISTINCT FROM 'dropped'").where("candidates.payload->>'external_id' <> ''")
         .where.not("candidates.payload->>'external_id' IN (?)", listed.presence || [ "" ]).order(:id)
@@ -649,7 +652,8 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
         next left_out["kept_unreadable"] += 1 unless row
 
         cut = row["description"].to_s.length >= DESCRIPTION_LENGTH
-        next left_out["not_kept_off_topic"] += 1 unless approved || cut || wanted?(row["search"], row["description"])
+        on_topic = @off_topic.exclude?(id) && (cut || wanted?(row["search"], row["description"]))
+        next left_out["not_kept_off_topic"] += 1 unless approved || on_topic
 
         (pages[newest.source_id] ||= {})[newest] = row
       end
