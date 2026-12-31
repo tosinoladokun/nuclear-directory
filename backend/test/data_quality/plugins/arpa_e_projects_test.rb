@@ -117,7 +117,7 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
   end
 
   # Johns Hopkins, as ARPA-E's index gave it on 31 Dec 2026 (trimmed).
-  test "a project with no release date takes its own start date; one with neither proposes no award" do
+  test "a project takes its own start date, with or without a release date; one with neither proposes no award" do
     fields = { "title" => "Addressing the Cesium Problem for Negative Hydrogen Ion Sources", "award" => "500,000", "release_date" => nil,
       "location" => "Baltimore, MD", "status" => "Active", "term_start" => "May 22 2026", "term_end" => "May 21 2028",
       "organization" => [ { "attributes" => { "title" => "Johns Hopkins University" } } ], "related_programs" => [ { "fields" => { "title" => "IGNIITE 2025" } } ] }
@@ -133,12 +133,71 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     assert_equal %w[organization organization relationship], plugin.extract(selected, nil).map { |claim| claim[:kind] }
   end
 
-  test "a project with a release date keeps it, and its stored line doesn't change" do
-    body = JSON.parse(file_fixture("arpa_e/fission.json").read)
-    body["data"].each { |row| row["attributes"]["fields"]["term_start"] = "Jan 01 2020" }
-    stub_request(:get, %r{technology_sub%5D=74}).to_return(body: body.to_json)
+  test "an award's dates are the project's own, then ARPA-E's release date; an end before the start is ignored" do
+    line = "Project: X | Organization: Y Inc | Award: $5 | Status: Active | Released: May 19 2021"
+    dates = ->(more) { plugin.extract(Source.new(url: "https://x", content_text: line + more), nil).last[:payload].values_at("starts_on", "ends_on") }
+
+    assert_equal [ "2022-07-15", "2026-08-05" ], dates.call(" | Started: Jul 15 2022 | Ended: Aug 05 2026")
+    assert_equal [ "2022-07-15", nil ], dates.call(" | Started: Jul 15 2022 | Ended: Dec 31 1969")
+    assert_equal [ "2022-07-15", nil ], dates.call(" | Started: Jul 15 2022")
+    assert_equal [ "2021-05-19", nil ], dates.call(" | Ended: Aug 05 2026"), "no start: the release date, as before"
+  end
+
+  # What a night does with SHINE's project once a person has approved everything it said.
+  def approve_shine
     crawl
-    assert_empty projects.select { |source| source.content_text.include?("Started:") }
+    read_night
+    results = DataQuality::Review.approve(shine_claims.order(:id).ids, by: "human:tosin", reason: "Checked against ARPA-E")
+    assert_equal %w[merged], shine_claims.distinct.pluck(:status), results.inspect
+    DealTerm.find_by!(external_id: SHINE)
+  end
+
+  def read_night
+    DataQuality::Stages::Extract.call(plugin:)
+    DataQuality::Stages::Match.call(plugin:)
+  end
+
+  # The index the next day, with SHINE's fields changed.
+  def next_day(changes)
+    body = JSON.parse(file_fixture("arpa_e/fission.json").read)
+    body["data"].find { |row| row.dig("attributes", "fields", "urls").to_a.any? { |url| SHINE.end_with?(url) } }["attributes"]["fields"].merge!(changes)
+    stub_request(:get, %r{technology_sub%5D=74}).to_return(body: body.to_json)
+    Source.find_by!(url: Plugin::API_URL).update_columns(fetched_at: 1.day.ago)
+    crawl
+    read_night
+  end
+
+  def shine_claims = Candidate.where(source: projects.find_by!(url: SHINE))
+
+  test "an award already on the project's dates closes its own claim: nothing waits for a person" do
+    term = approve_shine
+    term.update_columns(starts_on: "2025-09-15", ends_on: "2028-09-14")
+    next_day("term_start" => "Sep 15 2025", "term_end" => "Sep 14 2028")
+
+    assert_empty shine_claims.where(status: %w[new matched needs_review]).pluck(:kind, :notes)
+    assert_equal "confirmed", shine_claims.where(kind: "deal_term").order(:id).last.status
+    assert_includes Evidence.where(subject: term).pluck(:quote).join, "Started: Sep 15 2025"
+  end
+
+  test "a project whose amount and dates go blank proposes no award and doesn't mark the award as gone" do
+    term = approve_shine
+    assert_no_difference -> { Candidate.where(review_origin: "dropped").count } do
+      next_day("award" => nil, "release_date" => nil, "term_start" => nil, "term_end" => nil, "status" => "Selected")
+    end
+    assert_equal 1, shine_claims.where(kind: "deal_term").count
+    assert_equal "verified", term.reload.verification_status
+  end
+
+  test "a changed line asks again only what changed: a claim still open or refused isn't repeated" do
+    crawl
+    read_night
+    shine_claims.where(kind: "relationship").update_all(status: "rejected")
+    before = shine_claims.where.not(kind: "deal_term").count
+    next_day("status" => "Alumni")
+
+    assert_equal before, shine_claims.where.not(kind: "deal_term").count
+    assert_equal 1, shine_claims.where(kind: "deal_term").count
+    assert_includes shine_claims.find_by!(kind: "deal_term").quote, "Status: Alumni"
   end
 
   test "the night's claims match without write errors (29 Oct: awards lacked a start)" do

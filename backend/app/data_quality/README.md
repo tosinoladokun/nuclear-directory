@@ -470,8 +470,9 @@ reads them; an item naming nothing we have besides DOE isn't proposed. Every ite
 Nuclear Fission and Nuclear Fusion sub-areas. Each project is stored as its own source at its public page, as
 one labelled line, written only when new or changed. ARPA-E itself is proposed (alias ARPA-E); a name ending
 "(ACRONYM)" keeps the acronym as an alias. Each project is an award term under one link per recipient.
-An award starts on the project's release date or, when ARPA-E gives none, on the project's own start date; with neither,
-or with no amount, no award is proposed.
+An award starts and ends on the project's own dates or, when ARPA-E gives no start, starts on the day ARPA-E released it;
+with neither date, or with no amount, no award is proposed. An end that isn't after the start is ignored. An award
+whose amount or dates ARPA-E later blanks isn't raised as "no longer listed".
 Cancelled projects propose nothing. At most 5 new project pages are read a night.
 
 ## DOE loans

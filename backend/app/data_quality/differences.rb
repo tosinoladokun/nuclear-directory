@@ -141,6 +141,8 @@ module DataQuality::Differences
     # A matched record keeps its name, except for Data Quality's name proposal (#1000), whose name is the change (Copilot).
     kept = directory.respond_to?(:proposed_name?) && directory.proposed_name?(candidate) ? [ "aliases" ] : [ "name", "aliases" ]
     written = candidate.payload.except(*DataQuality::DirectoryClient::WRITE_SKIPPED, *kept)
+    # On a deal term the verb names its link, as its ends do; it's never written (DirectoryClient#write_fact).
+    written.delete("relationship_type") if candidate.kind == "deal_term"
     written.each_with_object({}) do |(name, incoming), fields|
       return unless stored.key?(name)
       next if same?(name, stored[name], incoming, directory:)

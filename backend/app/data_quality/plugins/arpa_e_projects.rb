@@ -8,9 +8,8 @@
 # page of PAGE_SIZE at a time, recording that day's fetch on an index
 # source that's never extracted. Each project is stored as its own source,
 # at its public project page, as one labelled line (project, organization,
-# award, program, status, location, release date, or the project's own start
-# when ARPA-E gives no release date); only a new or changed
-# line is written. A block stops the crawl.
+# award, program, status, location, release date, the project's own start and
+# end); only a new or changed line is written. A block stops the crawl.
 #
 # Extract proposes each organization and an "ARPA-E funds <organization>"
 # link whose description states the award as ARPA-E does. A cancelled
@@ -29,7 +28,7 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
   MAX_PAGES = 10
   # 10 a night (DQ, 10 Nov: real nuclear awardees; Tosin wants more companies).
   NEW_PER_NIGHT = 10
-  FIELDS = [ "Project", "Organization", "Award", "Program", "Status", "Location", "Released", "Started", "Area", "Funder", "Website" ].freeze
+  FIELDS = [ "Project", "Organization", "Award", "Program", "Status", "Location", "Released", "Started", "Ended", "Area", "Funder", "Website" ].freeze
 
   Project = Data.define(:facts) do
     def line = FIELDS.filter_map { |label| "#{label}: #{facts[label]}" if facts[label].present? }.join(" | ")
@@ -77,12 +76,11 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
       { kind: "organization", quote:, payload: { "name" => FUNDER, "aliases" => [ "ARPA-E" ] } },
       { kind: "organization", quote:, payload: recipient.merge(location(facts["Location"])).merge(website(recipient["name"], facts["Website"], aliases: Array(recipient["aliases"]))) },
       { kind: "relationship", quote:, payload: link.merge("description" => "Research funding from ARPA-E (nuclear fission and fusion)") },
-      # An award needs its amount and a start: ARPA-E's release date of the
-      # project, else the project's own start (17 of 92 fusion projects had only
-      # that, 31 Dec 2026); without both, no term is proposed.
-      (if (amount = facts["Award"]&.delete("$,")) && (start = date(facts["Released"]) || date(facts["Started"]))
+      # An award needs its amount and a start: the project's own, else the
+      # day ARPA-E announced it; without them, no term is proposed.
+      (if (amount = facts["Award"]&.delete("$,")) && (dates = award_dates(facts))
          { kind: "deal_term", quote:, payload: link.merge("link_type" => "Relationship", "term_type" => "award",
-           "external_id" => source.url, "amount_usd" => amount, "starts_on" => start, "program" => facts["Program"]).compact }
+           "external_id" => source.url, "amount_usd" => amount, "program" => facts["Program"]).merge(dates).compact }
        end)
     ].compact
   end
@@ -96,17 +94,48 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
   # One project per source: a change goes to a person.
   def max_dropped_share(_source) = 1.0
 
+  # An award ARPA-E's index stops giving an amount or dates for isn't gone:
+  # on 31 Dec 2026 it left both blank for every "Selected" project.
+  def dropped_check_kinds = %w[organization relationship]
+
+  # A line that changes is read whole again. What it says about the
+  # organization, the link and the award mostly hasn't changed, so a claim
+  # still open, or that a person said no to, isn't asked again.
+  def earlier_claims(source)
+    source.candidates.where(status: %w[new matched needs_review rejected]).where("candidates.review_origin IS DISTINCT FROM 'dropped'")
+  end
+
+  def waiting_claim(attrs, earlier_claims)
+    earlier_claims.find do |claim|
+      next false unless claim.kind == attrs[:kind].to_s && claim.status.in?(%w[new matched needs_review rejected])
+      # Closed as a copy isn't a no to what it says.
+      next false if claim.status_rejected? && claim.notes.to_s.match?(DataQuality::Plugins::EiaOwners::DUPLICATE)
+
+      claim.payload.to_h == attrs[:payload].to_h
+    end
+  end
+
   def quote_in_source?(source, quote) = source.content_text.to_s == quote.to_s
 
   def verification_context(source, _quote) = source.content_text
 
   def source_facts(_source)
     "This is one project from ARPA-E's project index, as ARPA-E publishes it: the project's title, the organization " \
-      "ARPA-E selected for it, its award amount in US dollars, program, status, location and release date (or, without one, the date the project started). ARPA-E is " \
+      "ARPA-E selected for it, its award amount in US dollars, program, status, location, the date ARPA-E released it, and the dates the project " \
+      "itself started and ended or will end. An award's start and end are the project's own dates; without a start, the release date is its start. ARPA-E is " \
       "part of the U.S. Department of Energy and funds the project."
   end
 
   private
+    # The project's own start and end; ARPA-E's release date when it gives no
+    # start. An end that isn't after the start is a blank (one said 1969).
+    def award_dates(facts)
+      started = date(facts["Started"])
+      return ({ "starts_on" => started, "ends_on" => date(facts["Ended"])&.then { |ended| ended if ended > started } }) if started
+
+      released = date(facts["Released"]) and { "starts_on" => released }
+    end
+
     # "Jun 18 2026" => "2026-06-18"; nil when ARPA-E words it otherwise.
     def date(text)
       Date.strptime(text.to_s.squish, "%b %d %Y").iso8601
@@ -206,8 +235,7 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
         "Award" => (award.match?(/\A\d+\z/) ? "$#{award.to_i.to_fs(:delimited)}" : nil),
         "Program" => Array(fields["related_programs"]).filter_map { |program| program.dig("fields", "title") }.first,
         "Status" => fields["status"], "Location" => fields["location"], "Released" => fields["release_date"],
-        # Only without a release date, so the other projects' lines stay as they were read.
-        "Started" => (fields["term_start"] if fields["release_date"].blank?), "Area" => area,
+        "Started" => fields["term_start"], "Ended" => fields["term_end"], "Area" => area,
         "Funder" => "#{FUNDER} (ARPA-E)", "Website" => website }
       [ "#{SITE}#{path}", Project.new(facts:).line ]
     end
