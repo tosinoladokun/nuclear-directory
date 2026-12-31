@@ -35,6 +35,16 @@ Rails.application.routes.draw do
   get ":key.txt" => "index_now#key", as: :index_now_key, format: false, constraints: { key: /[a-zA-Z0-9-]{8,128}/ }
   # A public JSON summary for other sites (#193). GET only.
   get "api/snapshot.json" => "api/snapshots#show", as: :api_snapshot, format: false, defaults: { format: :json }
+  # The public API: the newest dataset release as JSON, documented at /api. GET only.
+  get "api" => "pages#api", as: :api_docs, format: false
+  scope "api/v1", controller: "api/v1", format: false, defaults: { format: :json } do
+    get "companies", action: :companies, as: :api_v1_companies
+    get "companies/:slug", action: :company, as: :api_v1_company
+    get "plants", action: :plants, as: :api_v1_plants
+    get "plants/:slug", action: :plant, as: :api_v1_plant
+    get "categories", action: :categories, as: :api_v1_categories
+    get "(*path)", action: :unknown
+  end
   # The MCP server for AI agents (#1058): POST only; GET and DELETE answer 405 from the transport.
   match "mcp" => "mcp#handle", via: %i[get post delete], format: false
   # Data Quality's matching actions (#548): token only, 404 without one configured.

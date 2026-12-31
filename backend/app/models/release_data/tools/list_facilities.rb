@@ -24,13 +24,18 @@ class ReleaseData::Tools::ListFacilities < ReleaseData::Tools::Base
 
   def call(state: nil, status: nil, facility_type: nil, reactor_type: nil, level: nil, limit: nil)
     level = level.presence || (reactor_type.present? ? "unit" : "site")
-    found = release.facilities.values.select do |facility|
+    found = matching(state:, status:, facility_type:, reactor_type:, level:)
+    { level:, total: found.size, facilities: found.first(capped(limit, default: DEFAULT_LIMIT, max: MAX_LIMIT)).map { |facility| facility.slice(*FIELDS) } }
+  end
+
+  # Every facility that fits, in order; the public API (ReleaseData::PublicApi) pages through them.
+  def matching(level:, state: nil, status: nil, facility_type: nil, reactor_type: nil)
+    release.facilities.values.select do |facility|
       facility["level"] == level &&
         (state.blank? || facility["state"] == state.upcase) &&
         (status.blank? || facility["status"] == status) &&
         (facility_type.blank? || facility["facility_type"] == facility_type) &&
         (reactor_type.blank? || facility["reactor_type"].to_s.casecmp?(reactor_type.strip))
     end.sort_by { |facility| [ facility["state"].to_s, facility["name"].downcase ] }
-    { level:, total: found.size, facilities: found.first(capped(limit, default: DEFAULT_LIMIT, max: MAX_LIMIT)).map { |facility| facility.slice(*FIELDS) } }
   end
 end

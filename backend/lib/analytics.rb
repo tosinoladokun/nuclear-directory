@@ -18,12 +18,15 @@
 # Page views come from the browser snippet (app/javascript/analytics.js),
 # configured in the same cookieless way.
 module Analytics
-  EVENTS = %w[search company_viewed power_plant_viewed correction_submitted mcp_tool_called].freeze
+  EVENTS = %w[search company_viewed power_plant_viewed correction_submitted mcp_tool_called api_called].freeze
   # One id for everyone: events are counted, never tied to a visitor.
   DISTINCT_ID = "anonymous"
   ANONYMOUS = { "$process_person_profile" => false, "$geoip_disable" => true, "$ip" => nil }.freeze
   DEFAULT_HOST = "https://us.i.posthog.com"
   MAX_QUERY_LENGTH = 200
+  # An email address, or a phone number: seven digits or more with only spaces, punctuation or symbols between them.
+  # It also leaves out dates and long numbers, which is the safe side.
+  PERSONAL = /@|\p{Nd}(?:[\s\p{P}\p{S}\p{Cf}]*\p{Nd}){6}/
   # Where a search came from: typed in a field, or a suggested search on the
   # home page, so suggestions don't count as demand for themselves.
   SEARCH_SOURCES = %w[typed suggestion].freeze
@@ -74,6 +77,19 @@ module Analytics
 
     def normalize_query(query)
       query.to_s.unicode_normalize(:nfkc).downcase.squish.first(MAX_QUERY_LENGTH).presence
+    end
+
+    # The words an agent or a program searched, as recorded: nil if they hold an email address or a phone number.
+    # The whole text is checked, before it's cut to length.
+    def recorded_words(query)
+      normalize_query(query) unless query.to_s.unicode_normalize(:nfkc).match?(PERSONAL)
+    end
+
+    # A program's name (the start of its User-Agent), by the same rule: some put an email address there.
+    def recorded_client(name)
+      # A real server hands headers over as binary, which unicode_normalize refuses.
+      name = name.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+      name.first(60).presence unless name.unicode_normalize(:nfkc).match?(PERSONAL)
     end
 
     private
