@@ -447,6 +447,33 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_equal before, source.reload.content_text
   end
 
+  test "an award whose own term still waits for a person is kept, as its company's published total counts it" do
+    source = publish_centrus!
+    before = source.content_text
+    term = DealTerm.find_by!(external_id: CENTRUS.last["generated_internal_id"])
+    term.update_columns(verification_status: "pending", verified_by: nil)
+    source.candidates.where(subject: term).update_all(status: "needs_review")
+
+    # Illinoisrocstar, 31 Dec 2026: the page had lost the award, and the total was about to follow.
+    source.update!(content_text: before.lines.values_at(0, 2).join, content_sha256: "x")
+    assert_equal 1, next_day_answer([ CENTRUS.first ])["kept"]
+    assert_equal before, source.reload.content_text
+
+    # Not when the company's link isn't on the site either.
+    Relationship.find_by!(relationship_type: "funds", to_organization: Organization.find_by!(name: "American Centrifuge Operating"))
+      .update_columns(verification_status: "pending", verified_by: nil)
+    assert_nil next_day_answer([ CENTRUS.first ])["kept"]
+  end
+
+  test "an award today's searches would leave out isn't kept" do
+    source = publish_centrus!
+    csv = CSV.parse(source.content_text, headers: true)
+    csv.each { |row| row["search"], row["description"] = "fusion", "DATA FUSION SOFTWARE" if row["award_id"] == CENTRUS.last["Award ID"] }
+    source.update!(content_text: csv.to_csv, content_sha256: "x")
+    assert_equal [ nil, nil ], next_day_answer([ CENTRUS.first ]).values_at("kept", "kept_unreadable")
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
   test "an award that isn't over but left the answer is kept and counted, as the search may be missing it" do
     running = CENTRUS.first.merge("End Date" => 2.years.from_now.to_date.iso8601)
     @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => [ running, CENTRUS.last ], "page_metadata" => { "hasNext" => false } }

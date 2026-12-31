@@ -414,11 +414,18 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
     # The company's published DOE link, when it already says this total.
     def link_saying(page, total)
-      ends = { from_organization_id: @directory.organization(name: FUNDER)&.id, to_organization_id: @directory.organization(name: recipient_name(page))&.id }
+      link = published_link(page)
+      link if link && total.all? { |key, value| link.values[key].to_s == value }
+    end
+
+    # The published DOE link of this page's company.
+    def published_link(page)
+      name = recipient_name(page) or return
+      ends = { from_organization_id: @directory.organization(name: FUNDER)&.id, to_organization_id: @directory.organization(name:)&.id }
       return if ends.value?(nil)
 
       link = @directory.existing_fact("relationship", ends.merge(relationship_type: "funds"))
-      link if link&.verification_status == "verified" && total.all? { |key, value| link.values[key].to_s == value }
+      link if link&.verification_status == "verified"
     end
 
     # A claim for each page the link's total counts but doesn't cite, with no
@@ -483,8 +490,7 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
           data = JSON.parse(response.body)
           data["results"].to_a.each do |award|
-            next if name == "fusion" && !fusion_energy?(award["Description"])
-            next if NUCLEAR_ONLY.include?(name) && !nuclear_work?(award["Description"])
+            next unless wanted?(name, award["Description"])
 
             row = row_for(award, name)
             rows[row["generated_award_id"]] ||= row # an award two searches find is kept once
@@ -502,6 +508,13 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
     # Nuclear work stated, and not a support service that only serves a nuclear office.
     SUPPORT_SERVICE = /\b(?:IT (?:support|services?)|information technology|janitorial|custodial|facilit(?:y|ies) (?:maintenance|support|services)|security (?:guards?|services|support)|staffing|administrative support|professional support|technical support|training|records management)\b/i
+    # Whether an award this search found is about nuclear work, by its own description.
+    def wanted?(search, description)
+      return fusion_energy?(description) if search == "fusion"
+
+      NUCLEAR_ONLY.exclude?(search) || nuclear_work?(description)
+    end
+
     def nuclear_work?(description)
       description.to_s.match?(NUCLEAR_ENERGY) && !description.to_s.match?(SUPPORT_SERVICE)
     end
@@ -610,22 +623,27 @@ class DataQuality::Plugins::UsaspendingDoeAwards < DataQuality::Plugin
 
     # Awards on the site but nowhere in the search's answer, as last read:
     # [{ source id => { claim => row } }, how many had no row that can be read].
+    # On the site means its own term is published or, as for most awards, that
+    # its company's DOE link is, whose total counts it: the term itself may
+    # still wait for a person. Not one today's searches would leave out.
     # Each is kept on one page only, the one with its newest claim, even one
     # still undecided: an award that moved to another recipient stays where it
     # moved. Once a person takes an award off the site, it's no longer kept.
     def kept_awards(listed)
       unreadable = 0
-      claims = Candidate.joins(:source).where(sources: { source_kind: }, kind: "deal_term").where.not(status: "rejected")
+      linked = Hash.new { |known, page| known[page] = published_link(page).present? }
+      claims = Candidate.joins(:source).includes(:source).where(sources: { source_kind: }, kind: "deal_term").where.not(status: "rejected")
         .where("candidates.review_origin IS DISTINCT FROM 'dropped'").where("candidates.payload->>'external_id' <> ''")
         .where.not("candidates.payload->>'external_id' IN (?)", listed.presence || [ "" ]).order(:id)
       kept = claims.group_by { |claim| claim.payload["external_id"] }.each_with_object({}) do |(id, history), pages|
         newest = history.last
         next if newest.subject_id && @directory.fact(type: newest.subject_type, id: newest.subject_id)&.closed?
-        next unless history.filter_map { |claim| [ claim.subject_type, claim.subject_id ] if claim.subject_id }.uniq
-          .any? { |type, subject_id| @directory.published?(type:, id: subject_id) }
+        next unless history.any? { |claim| linked[claim.source] || (claim.subject_id && @directory.published?(type: claim.subject_type, id: claim.subject_id)) }
 
         row = last_read_row(id, history.select { |claim| claim.source_id == newest.source_id }.reverse)
-        row ? (pages[newest.source_id] ||= {})[newest] = row : unreadable += 1
+        next unreadable += 1 unless row
+
+        (pages[newest.source_id] ||= {})[newest] = row if wanted?(row["search"], row["description"])
       end
       [ kept, unreadable ]
     end
