@@ -8,7 +8,8 @@
 # page of PAGE_SIZE at a time, recording that day's fetch on an index
 # source that's never extracted. Each project is stored as its own source,
 # at its public project page, as one labelled line (project, organization,
-# award, program, status, location, release date); only a new or changed
+# award, program, status, location, release date, or the project's own start
+# when ARPA-E gives no release date); only a new or changed
 # line is written. A block stops the crawl.
 #
 # Extract proposes each organization and an "ARPA-E funds <organization>"
@@ -28,7 +29,7 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
   MAX_PAGES = 10
   # 10 a night (DQ, 10 Nov: real nuclear awardees; Tosin wants more companies).
   NEW_PER_NIGHT = 10
-  FIELDS = [ "Project", "Organization", "Award", "Program", "Status", "Location", "Released", "Area", "Funder", "Website" ].freeze
+  FIELDS = [ "Project", "Organization", "Award", "Program", "Status", "Location", "Released", "Started", "Area", "Funder", "Website" ].freeze
 
   Project = Data.define(:facts) do
     def line = FIELDS.filter_map { |label| "#{label}: #{facts[label]}" if facts[label].present? }.join(" | ")
@@ -77,10 +78,11 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
       { kind: "organization", quote:, payload: recipient.merge(location(facts["Location"])).merge(website(recipient["name"], facts["Website"], aliases: Array(recipient["aliases"]))) },
       { kind: "relationship", quote:, payload: link.merge("description" => "Research funding from ARPA-E (nuclear fission and fusion)") },
       # An award needs its amount and a start: ARPA-E's release date of the
-      # project is the date it states; without both, no term is proposed.
-      (if (amount = facts["Award"]&.delete("$,")) && (released = release_date(facts["Released"]))
+      # project, else the project's own start (17 of 92 fusion projects had only
+      # that, 31 Dec 2026); without both, no term is proposed.
+      (if (amount = facts["Award"]&.delete("$,")) && (start = date(facts["Released"]) || date(facts["Started"]))
          { kind: "deal_term", quote:, payload: link.merge("link_type" => "Relationship", "term_type" => "award",
-           "external_id" => source.url, "amount_usd" => amount, "starts_on" => released, "program" => facts["Program"]).compact }
+           "external_id" => source.url, "amount_usd" => amount, "starts_on" => start, "program" => facts["Program"]).compact }
        end)
     ].compact
   end
@@ -100,13 +102,13 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
 
   def source_facts(_source)
     "This is one project from ARPA-E's project index, as ARPA-E publishes it: the project's title, the organization " \
-      "ARPA-E selected for it, its award amount in US dollars, program, status, location and release date. ARPA-E is " \
+      "ARPA-E selected for it, its award amount in US dollars, program, status, location and release date (or, without one, the date the project started). ARPA-E is " \
       "part of the U.S. Department of Energy and funds the project."
   end
 
   private
     # "Jun 18 2026" => "2026-06-18"; nil when ARPA-E words it otherwise.
-    def release_date(text)
+    def date(text)
       Date.strptime(text.to_s.squish, "%b %d %Y").iso8601
     rescue Date::Error
       nil
@@ -203,7 +205,9 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
       facts = { "Project" => fields["title"].to_s.squish, "Organization" => organization,
         "Award" => (award.match?(/\A\d+\z/) ? "$#{award.to_i.to_fs(:delimited)}" : nil),
         "Program" => Array(fields["related_programs"]).filter_map { |program| program.dig("fields", "title") }.first,
-        "Status" => fields["status"], "Location" => fields["location"], "Released" => fields["release_date"], "Area" => area,
+        "Status" => fields["status"], "Location" => fields["location"], "Released" => fields["release_date"],
+        # Only without a release date, so the other projects' lines stay as they were read.
+        "Started" => (fields["term_start"] if fields["release_date"].blank?), "Area" => area,
         "Funder" => "#{FUNDER} (ARPA-E)", "Website" => website }
       [ "#{SITE}#{path}", Project.new(facts:).line ]
     end
