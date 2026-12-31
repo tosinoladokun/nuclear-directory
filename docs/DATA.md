@@ -268,10 +268,10 @@ The data check looks at every live record at 6:30 am Pacific, or later if the ni
 | `possible-duplicate` | Medium | A live company's name starts with another's ("Duke Energy Progress" and "Duke Energy"), and no `subsidiary_of` or `co_owns` link joins the two. It may be an alias, or a subsidiary to link |
 | `single-source` | Low | Rests on one source |
 | `unquoted-docket-place`, `unquoted-hq`, `unquoted-legal-name` | Low | A plant's docket or place, or a company's headquarters or legal name, that none of the record's own quotes states (#407). A docket or legal name must appear as written, case, spacing and dash style aside; a docket also counts in NRC's short forms (05000254 as "50-254" or "050-00254"). A place needs the city as written and the state as its code (in capitals), full name or AP abbreviation ("Tenn.", "N.C."), in one quote. The fact itself stays on the page: only the line under its key facts leaves it out of "from these sources". Also counted by `seed:check`, which doesn't fail on them |
-| `quote-on-role-only` | Low | A company with no description and no quote of its own, but a quoted role, technology or link |
+| `quote-on-role-only` | Low | A company with no description and no quote of its own, but a quoted role, technology or link. If any live role, technology or funding round of its own has no quote, it's under `no-quote` instead |
 | `idle-all-year` | High | A reactor marked `operating` that NRC's daily status report shows at 0% on all of the last 365 days (#296) |
 | `no-operator` | Medium | An operating reactor or plant with no published operator, on it or its site |
-| `no-capacity` | Medium | An operating power reactor with an NRC docket and no capacity, or a research reactor with a docket and no thermal power (section 4). A research reactor with no stated status counts too. Fuel plants don't, because they have no megawatts |
+| `no-capacity` | Medium | An operating power reactor with an NRC docket and no capacity, or a research reactor with a docket and no thermal power (section 4) that is operating or has no stated status. Fuel plants don't, because they have no megawatts |
 | `no-location` | Medium | Any plant or reactor without coordinates or a state |
 | `no-site` | Medium | A power reactor with an NRC docket that isn't under a site. A research reactor is one record with its own docket, never a unit |
 | `no-owner`, `no-share` | Low | An operating power plant with no published owner, or co-owners without shares |
