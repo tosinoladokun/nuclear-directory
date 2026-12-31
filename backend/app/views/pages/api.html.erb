@@ -1,0 +1,97 @@
+<%
+  description = "How to read Nuclear Directory's data as JSON: US nuclear companies, plants and categories, with filters, limits and examples. No key or account."
+  api = ReleaseData::PublicApi
+  base = "#{root_url.chomp("/")}/api/v1"
+  codes = ->(values) { safe_join(values.map { |value| tag.span(value, class: "type-data") }, ", ") }
+%>
+<% content_for :title, "API · Nuclear Directory" %>
+<% content_for :og_description, description %>
+<% content_for :head do %>
+  <link rel="canonical" href="<%= api_docs_url %>">
+  <meta name="description" content="<%= description %>">
+<% end %>
+<%= render layout: "pages/frame", locals: { current: :api, title: "API", updated: "December 2026",
+      summary: "The API gives a program the directory's companies, plants and categories as JSON. It needs no key or account.",
+      facts: [ { label: "Format", value: "JSON" }, { label: "Key", value: "None" }, { label: "Limit", value: "#{Api::V1Controller::RATE_LIMIT} requests a minute" },
+               { label: "Data", value: "Latest monthly release" }, { label: "Licence", value: "CC BY 4.0" } ] } do %>
+  <section class="nd-info__sec" aria-labelledby="start">
+    <h2 id="start" class="nd-info__h">First request</h2>
+    <p>Every address starts with <span class="type-data"><%= base %></span> and takes GET requests. This one finds fuel companies based in Tennessee:</p>
+    <%= render "pages/code", text: "curl \"#{base}/companies?category=fuel&hq_state=TN\"" %>
+    <p>It also opens in a browser, and a page on another site can call it.</p>
+  </section>
+
+  <section class="nd-info__sec" aria-labelledby="companies">
+    <h2 id="companies" class="nd-info__h">Companies</h2>
+    <h3 class="nd-info__h3">List companies</h3>
+    <%= render "pages/code", text: "GET /api/v1/companies" %>
+    <p>Filters narrow together:</p>
+    <ul>
+      <li><strong>q:</strong> part of a name, legal name or other name</li>
+      <li><strong>category:</strong> <%= codes.call(api::COMPANY_FILTERS["category"]) %></li>
+      <li><strong>role:</strong> what a source says the company does: <%= codes.call(api::COMPANY_FILTERS["role"]) %></li>
+      <li><strong>technology:</strong> <%= codes.call(api::COMPANY_FILTERS["technology"]) %></li>
+      <li><strong>hq_state:</strong> the headquarters state's two-letter code, such as <span class="type-data">TN</span></li>
+    </ul>
+    <h3 class="nd-info__h3">Get one company</h3>
+    <%= render "pages/code", text: "GET /api/v1/companies/{slug}" %>
+    <p>The slug is the end of the company's page address, such as <span class="type-data">centrus-energy</span>. The answer has every field, the company's links to other companies and plants, and the sources of each.</p>
+    <ul>
+      <li>Links come <%= ReleaseData::Tools::GetCompany::PAGE %> at a time. Send <span class="type-data">next_offset</span> back as <span class="type-data">offset</span> for more.</li>
+      <li><strong>link_type</strong> keeps one kind: <%= codes.call(api::LINK_FILTERS["link_type"]) %>.</li>
+    </ul>
+  </section>
+
+  <section class="nd-info__sec" aria-labelledby="plants">
+    <h2 id="plants" class="nd-info__h">Plants</h2>
+    <h3 class="nd-info__h3">List plants</h3>
+    <%= render "pages/code", text: "GET /api/v1/plants" %>
+    <p>Plants include test reactors, fuel plants and mines. Filters narrow together:</p>
+    <ul>
+      <li><strong>q:</strong> part of a name</li>
+      <li><strong>state:</strong> a two-letter code, such as <span class="type-data">IL</span></li>
+      <li><strong>status:</strong> <%= codes.call(api::PLANT_FILTERS["status"]) %></li>
+      <li><strong>facility_type:</strong> <%= codes.call(api::PLANT_FILTERS["facility_type"]) %></li>
+      <li><strong>reactor_type:</strong> <span class="type-data">PWR</span> or <span class="type-data">BWR</span></li>
+      <li><strong>level:</strong> <span class="type-data">site</span> for whole plants or <span class="type-data">unit</span> for single reactors. It is <span class="type-data">site</span> unless you give a reactor type.</li>
+    </ul>
+    <h3 class="nd-info__h3">Get one plant</h3>
+    <%= render "pages/code", text: "GET /api/v1/plants/{slug}" %>
+    <p>The answer has every field, the plant's units, its owners, operator and other companies, and the sources of each. Capacity is net summer MWe, from EIA.</p>
+  </section>
+
+  <section class="nd-info__sec" aria-labelledby="categories">
+    <h2 id="categories" class="nd-info__h">Categories</h2>
+    <%= render "pages/code", text: "GET /api/v1/categories" %>
+    <p>The answer has each category's key, its name and how many companies are in it. A company can be in several.</p>
+  </section>
+
+  <section class="nd-info__sec" aria-labelledby="answers">
+    <h2 id="answers" class="nd-info__h">Answers</h2>
+    <ul>
+      <li>A list has <span class="type-data">total</span>, how many records match, and <span class="type-data">next_offset</span>, where the next page starts. It is <span class="type-data">null</span> on the last page.</li>
+      <li>A list returns <%= api::DEFAULT_LIMIT %> records. Use <span class="type-data">limit</span> for up to <%= api::MAX_LIMIT %>, and <span class="type-data">offset</span> to go on.</li>
+      <li>Each fact's <span class="type-data">source_ids</span> point into <span class="type-data">sources</span> in the same answer. A record with many sources lists the first <%= ReleaseData::Tools::Base::RECORD_SOURCES %> and gives <span class="type-data">total_sources</span>.</li>
+      <li><span class="type-data">release</span> says which monthly release the answer comes from. It can be up to a month behind this site.</li>
+      <li>Field names are the dataset's, described in its <%= link_to "data dictionary", "https://github.com/#{Dataset::Export::DATA_REPO}/blob/main/DATA-DICTIONARY.md", class: "nd-link", rel: "noopener noreferrer" %>. A category is in <span class="type-data">buckets</span>.</li>
+      <li>Version 1 may gain fields. None will be renamed or removed.</li>
+    </ul>
+  </section>
+
+  <section class="nd-info__sec" aria-labelledby="limits">
+    <h2 id="limits" class="nd-info__h">Limits and errors</h2>
+    <p>One IP address can make <%= Api::V1Controller::RATE_LIMIT %> requests a minute. For every record at once, <%= link_to "download the data", data_path(anchor: "download"), class: "nd-link" %>. An error has a message in <span class="type-data">error</span>:</p>
+    <ul>
+      <li><strong>400:</strong> a parameter is unknown or has a value it can't take</li>
+      <li><strong>404:</strong> no company or plant in the release has that slug</li>
+      <li><strong>429:</strong> too many requests. Wait a minute.</li>
+      <li><strong>503:</strong> the release can't be loaded. Try again in a minute.</li>
+    </ul>
+  </section>
+
+  <section class="nd-info__sec" aria-labelledby="licence">
+    <h2 id="licence" class="nd-info__h">Licence</h2>
+    <p>The data is open under <%= link_to "CC BY 4.0", Dataset::Export::LICENSE[:url], class: "nd-link", rel: "noopener noreferrer" %>. Use it for any purpose if you credit Nuclear Directory, link the licence and say whether you changed it. <%= link_to "How to cite", data_path(anchor: "cite"), class: "nd-link" %> has the DOI.</p>
+    <p>AI apps can ask the same data through our <%= link_to "MCP server", data_path(anchor: "agents"), class: "nd-link" %>. Questions about the API go to <%= mail_to DirectoryHelper::CORRECTIONS_EMAIL, class: "nd-link" %>.</p>
+  </section>
+<% end %>

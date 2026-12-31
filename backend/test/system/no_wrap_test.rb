@@ -64,7 +64,7 @@ class NoWrapTest < ApplicationSystemTestCase
   test "every glance fact and note on the info pages stays inside its card, whole, from 320 up" do
     [ [ 320, 800 ], [ 375, 812 ], [ 390, 844 ], [ 1440, 900 ] ].each do |width, height|
       resize_viewport(width, height)
-      [ about_path, data_path, privacy_path, disclaimer_path, bot_path ].each do |path|
+      [ about_path, data_path, api_docs_path, privacy_path, disclaimer_path, bot_path ].each do |path|
         visit path
         page.evaluate_async_script("document.fonts.ready.then(() => arguments[0](true))")
         outside = page.evaluate_script(<<~JS)
