@@ -34,7 +34,7 @@ class RelayController < ActionController::API
   PASSED_BACK = %w[Content-Type Cache-Control ETag Last-Modified].freeze
 
   rate_limit to: RATE_LIMIT, within: 1.minute, store: RATE_LIMIT_STORE,
-    by: -> { Digest::SHA256.hexdigest("#{request.remote_ip}:#{Rails.application.secret_key_base}") },
+    by: -> { PublicRateLimit.hashed_client_key(request.remote_ip) },
     with: -> { head :too_many_requests }
 
   def forward
