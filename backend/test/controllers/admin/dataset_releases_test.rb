@@ -85,6 +85,8 @@ class Admin::DatasetReleasesTest < ActionDispatch::IntegrationTest
   test "Rebuild queues the build for that version" do
     assert_enqueued_with(job: DatasetBuildDraftJob, args: [ "2026.12" ]) { post admin_dataset_releases_build_path, params: { version: "2026.12" } }
     assert_no_enqueued_jobs { post admin_dataset_releases_build_path, params: { version: "../x" } }
+    assert_no_enqueued_jobs { post admin_dataset_releases_build_path, params: { version: "2027.13" } } # no such month
+    assert_not DatasetRelease.new(version: "2027.13", status: "draft").valid?
   end
 
   test "held-back tables are named on the page" do

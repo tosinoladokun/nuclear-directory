@@ -17,7 +17,7 @@ class Admin::DatasetReleasesController < Admin::BaseController
 
   def build
     version = params[:version].to_s.presence || Date.current.strftime("%Y.%m")
-    return redirect_to(admin_dataset_releases_path, alert: "That isn't a version.") unless version.match?(/\A\d{4}\.\d{2}\z/)
+    return redirect_to(admin_dataset_releases_path, alert: "That isn't a version.") unless version.match?(DatasetRelease::VERSION)
 
     release = DatasetRelease.find_by(version:)
     if release && !release.rebuildable?

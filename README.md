@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/tosinoladokun/nuclear-directory/actions/workflows/ci.yml/badge.svg)](https://github.com/tosinoladokun/nuclear-directory/actions/workflows/ci.yml)
 
-**An open directory of the US nuclear industry: who makes the fuel, builds the
-reactors, runs the plants, buys the power and funds it.** Every fact on the
-site links to its public source, and anything the AI pipeline finds waits for
-a person to approve it before it's published. Live at
+**A reference to the companies and facilities of the US nuclear industry.** We
+keep track of who makes the fuel, builds the reactors, runs the plants, buys the
+power and funds it all, and link every fact to its public source. AI models help
+find facts, and a person approves each one before it's published. See it at
 [nuclear-directory.org](https://nuclear-directory.org).
 
 ## Stack
@@ -32,13 +32,13 @@ public sources ──crawl──▶ extract ──▶ match ──▶ verify ─
 
 1. **Seed data.** Hand-checked companies and plants in `backend/db/seeds/`,
    each fact with its source and quote, load with `bin/rails db:seed`.
-2. **Daily crawl.** At 3 a.m. New York time, a job runs the pipeline for the
-   NRC reactor list and EIA's generator data: crawl, extract facts with an AI
-   model, match them to existing records, and verify each against its source
-   with a second model.
-3. **Review.** Verify only recommends. Every new or changed fact waits in the
-   admin (`/admin`) until a person approves or rejects it, with the evidence
-   alongside.
+2. **Daily crawl.** At 3 a.m. New York time, a job reads public records from
+   agencies such as the NRC, EIA, DOE and SEC, and companies' own pages and
+   industry news, then extracts facts with an AI model, matches them to existing
+   records, and checks each against its source with a second model.
+3. **Review.** The second model only recommends. Every new or changed fact waits
+   in the admin (`/admin`) until a person approves or rejects it, with the
+   evidence alongside.
 4. **Publish.** Only approved facts appear on the public pages, in search and
    in the [public JSON snapshot](docs/snapshot-api.md).
 
@@ -96,15 +96,12 @@ in the background and `docker compose down` to stop it.
 `db:prepare` creates the database, runs migrations and, on first setup, loads
 the seed data. Rerun it after pulling new migrations.
 
-The seed data is the roles and technologies lists plus 68 hand-checked
-organizations, one YAML file each in `backend/db/seeds/organizations/`, and
-plant details in `backend/db/seeds/facilities.yml`. Every fact in them is
-loaded with its source and quote as evidence, and is verified (public) unless
-its file marks it `pending: true`. Three plant links are pending because their
-quote doesn't state ownership directly; they stay off the site until a human approves them
-(the admin review queue will list pending facts, #92).
-After changing `backend/db/seeds.rb` or those files, reload the seeds (safe to
-re-run):
+The seed data is the roles and technologies lists plus hand-checked companies,
+one YAML file each in `backend/db/seeds/organizations/`, and plant details in
+`backend/db/seeds/facilities.yml`. Every fact in them is loaded with its source
+and quote as evidence, and is verified (public) unless its file marks it
+`pending: true`. After changing `backend/db/seeds.rb` or those files, reload the
+seeds (safe to re-run):
 
 ```bash
 docker compose run --rm web bin/rails db:seed

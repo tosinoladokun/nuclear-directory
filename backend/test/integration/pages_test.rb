@@ -142,7 +142,7 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "the about page lists the public sources a fact needs, as a list (Tosin, 27 Nov)" do
     get about_path
     assert_select "section[aria-labelledby=built]" do
-      assert_select "p", text: "A fact is published only with a public source:"
+      assert_select "p", text: "Every fact here has a public source:"
       assert_equal [ "A regulator or agency record", "A regulatory filing", "The party's own announcement", "Named news or trade reporting" ],
         css_select("ul > li").map { |item| item.text.strip }
     end
@@ -168,7 +168,7 @@ class PagesTest < ActionDispatch::IntegrationTest
       assert_select "strong", text: "In short:", count: 0
       assert_select ".nd-glance dt", minimum: 3
       assert_equal sections, css_select("section h2").map { |h| h["id"] }, path
-      assert_select ".nd-info__updated", path.in?([ privacy_path, api_docs_path ]) ? /Last updated December 2026/ : /Last updated October 2026/
+      assert_select ".nd-info__updated", path.in?([ about_path, privacy_path, api_docs_path ]) ? /Last updated December 2026/ : /Last updated October 2026/
     end
 
     get privacy_path
@@ -320,10 +320,10 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "text/plain", response.media_type
     body = response.body
-    assert_match(/\A# Nuclear Directory\n\n> A directory of the organizations and facilities in the US nuclear industry/, body)
+    assert_match(/\A# Nuclear Directory\n\n> A reference to the companies and facilities of the US nuclear industry/, body)
     assert_includes body, "- 1 companies:"
     assert_includes body, "- 1 plants and sites:"
-    assert_includes body, "A fact with no public source is not published."
+    assert_includes body, "A fact without a public source isn't published."
     assert_includes body, "[Reactor developers](http://www.example.com/companies?category=reactor-developers)"
     assert_includes body, "(http://www.example.com/sitemap.xml)"
     assert_includes body, "(http://www.example.com/updates.atom)"
