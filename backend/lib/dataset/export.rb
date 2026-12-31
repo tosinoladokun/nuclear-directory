@@ -36,7 +36,7 @@ module Dataset
         "legal_name" => "Registered legal name, when a source states it",
         "aliases" => "Other names sources use for it: legal entities, abbreviations, other spellings",
         "website" => "The company's own website",
-        "description" => "One or two sentences on what the company does, written by Nuclear Directory from its sources",
+        "description" => "One or two sentences on what the company does, from its sources",
         "hq_city" => "Headquarters city, when a source states it",
         "hq_state" => "Headquarters state, as a two-letter USPS code",
         "country_code" => "Country it's based in, ISO 3166 alpha-2, only when a source states it",
@@ -88,7 +88,7 @@ module Dataset
         "publisher" => "Who publishes it. When it isn't known, its web domain",
         "document_type" => "What kind of document it is (see Document types)",
         "published_on" => "Date the document was published, when known",
-        "accessed_on" => "Date Nuclear Directory last read it"
+        "accessed_on" => "Date we last read it"
       },
       "deal_terms" => {
         "id" => "The term's key: term-<n>",
