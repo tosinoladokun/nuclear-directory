@@ -8,7 +8,7 @@ class Api::V1Controller < ActionController::API
   before_action { response.headers["Access-Control-Allow-Origin"] = "*" }
   # Kept by a hash of the IP, in this process's memory, like the snapshot's and the MCP server's.
   rate_limit to: RATE_LIMIT, within: 1.minute, store: RATE_LIMIT_STORE,
-    by: -> { Digest::SHA256.hexdigest("#{request.remote_ip}:#{Rails.application.secret_key_base}") },
+    by: -> { PublicRateLimit.hashed_client_key(request.remote_ip) },
     with: -> { refuse(:too_many_requests, "More than #{RATE_LIMIT} requests in a minute. Try again in a minute.", retry_after: 60) }
 
   rescue_from(ReleaseData::PublicApi::BadRequest) { |error| refuse(:bad_request, error.message) }
@@ -48,6 +48,6 @@ class Api::V1Controller < ActionController::API
     # (never ones that hold an email address or a phone number).
     def track(address, results)
       query = Analytics.recorded_words(request.query_parameters["q"])
-      Analytics.capture("api_called", { address: address.to_s, results:, client: request.user_agent.to_s[/\A[^\/\s]+/]&.first(60), query: }.compact)
+      Analytics.capture("api_called", { address: address.to_s, results:, client: Analytics.recorded_client(request.user_agent.to_s[/\A[^\/\s]+/]), query: }.compact)
     end
 end

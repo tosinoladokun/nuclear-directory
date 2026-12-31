@@ -2,6 +2,25 @@
   description = "How to read Nuclear Directory's data as JSON: US nuclear companies, plants and categories, with filters, limits and examples. No key or account."
   api = ReleaseData::PublicApi
   base = "#{root_url.chomp("/")}/api/v1"
+  # From the 2026.12 release, shortened.
+  sample = <<~JSON.strip
+    {
+      "total": 3,
+      "next_offset": null,
+      "companies": [
+        {
+          "slug": "standard-nuclear-inc",
+          "name": "Standard Nuclear, Inc.",
+          "hq_city": "Oak Ridge",
+          "hq_state": "TN",
+          "buckets": ["fuel"],
+          "roles": ["fabrication"],
+          "url": "https://nuclear-directory.org/companies/standard-nuclear-inc"
+        }
+      ],
+      "release": { "version": "2026.12", "released_on": "2026-12-10" }
+    }
+  JSON
   codes = ->(values) { safe_join(values.map { |value| tag.span(value, class: "type-data") }, ", ") }
 %>
 <% content_for :title, "API · Nuclear Directory" %>
@@ -18,14 +37,16 @@
     <h2 id="start" class="nd-info__h">First request</h2>
     <p>Every address starts with <span class="type-data"><%= base %></span> and takes GET requests. This one finds fuel companies based in Tennessee:</p>
     <%= render "pages/code", text: "curl \"#{base}/companies?category=fuel&hq_state=TN\"" %>
-    <p>It also opens in a browser, and a page on another site can call it.</p>
+    <p>The answer looks like this, shortened here to one company and some of its fields:</p>
+    <%= render "pages/code", lines: true, text: sample %>
+    <p>The address also opens in a browser, and a page on another site can call it.</p>
   </section>
 
   <section class="nd-info__sec" aria-labelledby="companies">
     <h2 id="companies" class="nd-info__h">Companies</h2>
     <h3 class="nd-info__h3">List companies</h3>
-    <%= render "pages/code", text: "GET /api/v1/companies" %>
-    <p>Filters narrow together:</p>
+    <%= render "pages/code", text: "#{base}/companies" %>
+    <p>You can combine these filters:</p>
     <ul>
       <li><strong>q:</strong> part of a name, legal name or other name</li>
       <li><strong>category:</strong> <%= codes.call(api::COMPANY_FILTERS["category"]) %></li>
@@ -34,8 +55,8 @@
       <li><strong>hq_state:</strong> the headquarters state's two-letter code, such as <span class="type-data">TN</span></li>
     </ul>
     <h3 class="nd-info__h3">Get one company</h3>
-    <%= render "pages/code", text: "GET /api/v1/companies/{slug}" %>
-    <p>The slug is the end of the company's page address, such as <span class="type-data">centrus-energy</span>. The answer has every field, the company's links to other companies and plants, and the sources of each.</p>
+    <%= render "pages/code", text: "#{base}/companies/centrus-energy" %>
+    <p>The last part is the company's slug, the same as in its page address. The answer has every field, the company's links to other companies and plants, and the sources of each.</p>
     <ul>
       <li>Links come <%= ReleaseData::Tools::GetCompany::PAGE %> at a time. Send <span class="type-data">next_offset</span> back as <span class="type-data">offset</span> for more.</li>
       <li><strong>link_type</strong> keeps one kind: <%= codes.call(api::LINK_FILTERS["link_type"]) %>.</li>
@@ -45,8 +66,8 @@
   <section class="nd-info__sec" aria-labelledby="plants">
     <h2 id="plants" class="nd-info__h">Plants</h2>
     <h3 class="nd-info__h3">List plants</h3>
-    <%= render "pages/code", text: "GET /api/v1/plants" %>
-    <p>Plants include test reactors, fuel plants and mines. Filters narrow together:</p>
+    <%= render "pages/code", text: "#{base}/plants" %>
+    <p>Plants include test reactors, fuel plants and mines. You can combine these filters:</p>
     <ul>
       <li><strong>q:</strong> part of a name</li>
       <li><strong>state:</strong> a two-letter code, such as <span class="type-data">IL</span></li>
@@ -56,13 +77,13 @@
       <li><strong>level:</strong> <span class="type-data">site</span> for whole plants or <span class="type-data">unit</span> for single reactors. It is <span class="type-data">site</span> unless you give a reactor type.</li>
     </ul>
     <h3 class="nd-info__h3">Get one plant</h3>
-    <%= render "pages/code", text: "GET /api/v1/plants/{slug}" %>
-    <p>The answer has every field, the plant's units, its owners, operator and other companies, and the sources of each. Capacity is net summer MWe, from EIA.</p>
+    <%= render "pages/code", text: "#{base}/plants/plant-vogtle" %>
+    <p>The last part is the plant's slug. The answer has every field, the plant's units, its owners, operator and other companies, and the sources of each. Capacity is net summer MWe, from EIA.</p>
   </section>
 
   <section class="nd-info__sec" aria-labelledby="categories">
     <h2 id="categories" class="nd-info__h">Categories</h2>
-    <%= render "pages/code", text: "GET /api/v1/categories" %>
+    <%= render "pages/code", text: "#{base}/categories" %>
     <p>The answer has each category's key, its name and how many companies are in it. A company can be in several.</p>
   </section>
 
@@ -73,7 +94,7 @@
       <li>A list returns <%= api::DEFAULT_LIMIT %> records. Use <span class="type-data">limit</span> for up to <%= api::MAX_LIMIT %>, and <span class="type-data">offset</span> to go on.</li>
       <li>Each fact's <span class="type-data">source_ids</span> point into <span class="type-data">sources</span> in the same answer. A record with many sources lists the first <%= ReleaseData::Tools::Base::RECORD_SOURCES %> and gives <span class="type-data">total_sources</span>.</li>
       <li><span class="type-data">release</span> says which monthly release the answer comes from. It can be up to a month behind this site.</li>
-      <li>Field names are the dataset's, described in its <%= link_to "data dictionary", "https://github.com/#{Dataset::Export::DATA_REPO}/blob/main/DATA-DICTIONARY.md", class: "nd-link", rel: "noopener noreferrer" %>. A category is in <span class="type-data">buckets</span>.</li>
+      <li>Field names are the dataset's, described in its <%= link_to "data dictionary", "https://github.com/#{Dataset::Export::DATA_REPO}/blob/v#{published_dataset[:version]}/DATA-DICTIONARY.md", class: "nd-link", rel: "noopener noreferrer" %>. A company's categories are in <span class="type-data">buckets</span>.</li>
       <li>Version 1 may gain fields. None will be renamed or removed.</li>
     </ul>
   </section>

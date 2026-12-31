@@ -187,7 +187,7 @@ What each page type is for, in order of importance. Build and review pages again
 **Sitemap:**
 - **Browse:** Home → category pages (9 categories + Plants and sites) → company and plant profiles. A unit is a row on its plant page.
 - **Find:** the search box on every page; the company list (`/companies`); tag pages (`/companies?tag=…`: fission, fusion, smr, microreactor, then htgr and fhr).
-- **Use and fix:** the footer's pages (About, Our data, What's new, Add a company, Privacy, Contact; Our crawler and Disclaimer are in the About menu); The data (`/data`, coming); Report a correction (from every profile).
+- **Use and fix:** the footer's pages (About, Our data, What's new, Add a company, Privacy, Contact; API, Our crawler and Disclaimer are in the About menu); The data (`/data`, coming); Report a correction (from every profile).
 - **Admin (signed in):** Today (#373), Sources, Live, Removed, Where it appears, record pages, correction requests.
 
 **Two rules from Founder (18 Oct):**

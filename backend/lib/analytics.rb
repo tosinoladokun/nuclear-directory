@@ -85,6 +85,11 @@ module Analytics
       normalize_query(query) unless query.to_s.unicode_normalize(:nfkc).match?(PERSONAL)
     end
 
+    # A program's name (the start of its User-Agent), by the same rule: some put an email address there.
+    def recorded_client(name)
+      name.to_s.first(60).presence unless name.to_s.unicode_normalize(:nfkc).match?(PERSONAL)
+    end
+
     private
       def api_key = ENV["POSTHOG_API_KEY"].presence
 

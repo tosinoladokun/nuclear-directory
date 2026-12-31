@@ -33,6 +33,6 @@ module ReleaseData::McpServer
   # name; a company search's words, unless they hold an email address or a phone number.
   def self.track(tool, arguments, client:, results:)
     query = (Analytics.recorded_words(arguments[:query]) if tool == ReleaseData::Tools::SearchCompanies::NAME)
-    Analytics.capture("mcp_tool_called", { tool:, results:, client: client.to_s.first(60).presence, query: }.compact)
+    Analytics.capture("mcp_tool_called", { tool:, results:, client: Analytics.recorded_client(client), query: }.compact)
   end
 end

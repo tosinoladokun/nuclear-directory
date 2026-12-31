@@ -108,6 +108,15 @@ class Api::V1Test < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "an IPv6 block of addresses (/64) counts as one visitor" do
+    60.times { |n| get "/api/v1/categories", headers: { "REMOTE_ADDR" => "2001:db8:1:2::#{(n + 1).to_s(16)}" } }
+    assert_response :success
+    get "/api/v1/categories", headers: { "REMOTE_ADDR" => "2001:db8:1:2::ffff" }
+    assert_response :too_many_requests
+    get "/api/v1/categories", headers: { "REMOTE_ADDR" => "2001:db8:1:3::1" }
+    assert_response :success
+  end
+
   test "503 while the release can't be loaded, and it isn't cached" do
     ReleaseData.reset!
     stub_request(:get, ReleaseData::LATEST_URL).to_return(status: 500)
@@ -124,6 +133,8 @@ class Api::V1Test < ActionDispatch::IntegrationTest
       assert_response :success
       assert_nil @events.pop[:properties]["query"], q
     end
+    get "/api/v1/categories", headers: { "User-Agent" => "jane@example.com script" }
+    assert_nil @events.pop[:properties]["client"]
     get "/api/v1/plants/plant-vogtle"
     first, second = @events.map { |event| event[:properties] }
     assert_equal [ "api_called" ] * 2, @events.map { |event| event[:event] }
@@ -141,6 +152,9 @@ class Api::V1Test < ActionDispatch::IntegrationTest
     end
     assert_select ".nd-codebox pre", /curl "http:\/\/www\.example\.com\/api\/v1\/companies\?category=fuel&hq_state=TN"/
     assert_no_match(/\bfree\b/i, text)
+    sample = JSON.parse(css_select(".nd-codebox__text--lines").sole.text)
+    assert_empty sample.keys - %w[total next_offset companies release credit]
+    assert_empty sample["companies"].sole.keys - ReleaseData::PublicApi::Companies::FIELDS, "the sample shows only fields the API gives"
   end
 
   private

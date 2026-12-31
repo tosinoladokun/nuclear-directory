@@ -103,6 +103,19 @@ class McpTest < ActionDispatch::IntegrationTest
     assert_equal [ nil, nil, nil, nil, "triso-x 2026" ], @events.map { |event| event[:properties]["query"] }
   end
 
+  test "an email address in the client's name isn't recorded, and an IPv6 block (/64) has one count" do
+    post_as = ->(agent, ip) do
+      post "/mcp", params: JSON.generate(jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_companies", arguments: { query: "triso" } }),
+        headers: { "Content-Type" => "application/json", "Accept" => "application/json, text/event-stream", "User-Agent" => agent, "REMOTE_ADDR" => ip }
+    end
+    post_as.("jane@example.com script", "2001:db8:1:2::1")
+    assert_nil @events.sole[:properties]["client"]
+    (McpController::RATE_LIMIT - 1).times { |n| post_as.("claude-code/2.0", "2001:db8:1:2::a#{n}") }
+    assert_response :success
+    post_as.("claude-code/2.0", "2001:db8:1:2::ffff")
+    assert_response :too_many_requests
+  end
+
   test "it has its own per-IP limit, takes only POST, and refuses an oversized request" do
     get "/mcp"
     assert_response :method_not_allowed
