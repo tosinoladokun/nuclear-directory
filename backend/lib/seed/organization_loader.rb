@@ -295,7 +295,9 @@ module Seed
 
       # Whether the files give this company or plant the (normalized) name.
       def filed_under?(record, name)
-        return @company_names.fetch(record.slug, []).include?(name) if record.is_a?(Organization)
+        if record.is_a?(Organization)
+          return OrganizationAlias.normalize(record.name) == name || @company_names.fetch(record.slug, []).include?(name)
+        end
 
         # With the names it had before someone renamed it.
         renames = VerificationEvent.where(subject: record).where("changed_values ? 'name'").pluck(:changed_values)
@@ -501,8 +503,8 @@ module Seed
 
           former = Relationship.where(from_organization_id: organization.id, to_organization_id: merged_as("Organization", other.id, item["to"]),
             relationship_type: item["type"]).to_a
-          if former.any? { |link| leave_alone?(slug, link) }
-            write_terms(slug, "Relationship", kept_link(:relationship, existing), item, sources, former:)
+          if !own_link?(existing, other, item["to"]) && (closed = former.select { |link| leave_alone?(slug, link) }).any?
+            write_terms(slug, "Relationship", kept_link(existing, closed), item, sources, former:, moved: true)
             next
           end
 
@@ -523,8 +525,8 @@ module Seed
           existing = FacilityRelationship.find_by(organization_id: organization.id, facility_id: facility.id, relationship_type: item["type"])
           former = FacilityRelationship.where(organization_id: organization.id, facility_id: merged_as("Facility", facility.id, item["name"]),
             relationship_type: item["type"]).to_a
-          if former.any? { |link| leave_alone?(slug, link) }
-            write_terms(slug, "FacilityRelationship", kept_link(:facility_relationship, existing), item, sources, former:)
+          if !own_link?(existing, facility, item["name"]) && (closed = former.select { |link| leave_alone?(slug, link) }).any?
+            write_terms(slug, "FacilityRelationship", kept_link(existing, closed), item, sources, former:, moved: true)
             next
           end
 
@@ -541,11 +543,24 @@ module Seed
         end
       end
 
-      # A merge that finds the same link on both records keeps one and rejects the
-      # other as a duplicate. The entry for the closed one writes nothing on the
-      # one kept, only its own terms go there: nil when none is kept.
-      def kept_link(kind, link)
-        Directory::FactWriter::Result.new(kind:, id: link.id, created: false, errors: []) if link && !link.closed?
+      # Whether the entry is about the link the kept record has, by a name the
+      # files give that record, though a record merged into it went by it too.
+      def own_link?(link, kept, name)
+        return false if link.nil? || link.closed?
+
+        record = link.is_a?(Relationship) ? Organization.find(kept.id) : Facility.find(kept.id)
+        filed_under?(record, "#{record.class.name}Alias".constantize.normalize(name.to_s))
+      end
+
+      # A merge that finds the same link on both records keeps one and rejects
+      # the other as a duplicate. The entry for the closed one writes nothing on
+      # the one kept but the terms that moved there. nil when none is kept, or
+      # when a person rejected the closed one itself: its terms go with it.
+      def kept_link(link, closed)
+        return if link.nil? || link.closed?
+        return unless closed.all? { |former| former.verification_events.order(:id).last&.reason.to_s.match?(/\AMerged into .+ \(#\d+\); /) }
+
+        Directory::FactWriter::Result.new(kind: link.class.name.underscore.to_sym, id: link.id, created: false, errors: [])
       end
 
       # A deal's terms (#256): each one agreement under its link, with its
@@ -565,8 +580,9 @@ module Seed
       TERM_FIELDS = %w[agreement status conditions capacity_mw firm_mw amount_usd signed_on starts_on ends_on term_years].freeze
 
       # former: the same link on a record merged away, where a merge leaves a
-      # term a person had already decided against.
-      def write_terms(slug, link_type, link, item, sources, former: [])
+      # term a person had already decided against. moved: only the terms that
+      # moved from it are this entry's; one still on a closed link goes with it.
+      def write_terms(slug, link_type, link, item, sources, former: [], moved: false)
         terms = Array(item["terms"])
         return if terms.empty? || !link&.ok?
 
@@ -582,8 +598,7 @@ module Seed
           same = DealTerm.where(link_type:, term_type: term["type"] || "offtake", external_id: term["key"].to_s.strip)
           existing = same.find_by(link_id: link.id)
           next if leave_alone?(slug, existing) || existing&.closed?
-          # So does one on a closed link: a merge leaves a duplicate term open there.
-          next if same.where(link_id: former.map(&:id)).any? { |row| leave_alone?(slug, row) || decided_against?(row.link) }
+          next if same.where(link_id: former.map(&:id)).any? { |row| leave_alone?(slug, row) || (moved && decided_against?(row.link)) }
 
           # A field the entry leaves out is "nothing to say" (#251); one it
           # gives as null clears it (a condition met since, say).

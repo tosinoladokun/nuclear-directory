@@ -1519,6 +1519,50 @@ class Seed::OrganizationLoaderTest < ActiveSupport::TestCase
     assert_kept_link_stands FacilityRelationship.find_by!(facility: into)
   end
 
+  test "the kept company's or plant's own entry still loads by a name a duplicate merged into it also had" do
+    human = { verification_status: "verified", verified_by: PERSON, verified_at: Time.current }
+    write_file("carbon", org("Carbon", website: "https://carbon.com"))
+    write_file("acme", org("Acme", website: "https://acme.com", relationships: [ item(to: "Carbon", type: "supplies") ],
+      facilities: [ item(name: "Acme Plant", type: "owns") ]))
+    load_seed
+    acme, carbon, plant = Organization.find_by!(slug: "acme"), Organization.find_by!(slug: "carbon"), Facility.find_by!(name: "Acme Plant")
+    copy, site = Organization.create!(name: "Carbon Holdings", **human), Facility.create!(name: "Acme Center", **human)
+    copies = [ Relationship.create!(from_organization: acme, to_organization: copy, relationship_type: "supplies", **human),
+      FacilityRelationship.create!(organization: acme, facility: site, relationship_type: "owns", **human) ]
+    copies.each { |link| DealTerm.create!(link:, term_type: "offtake", external_id: "acme-deal", agreement: "ppa", capacity_mw: 5, status: "signed", **human) }
+    links = [ Relationship.find_by!(to_organization: carbon), FacilityRelationship.find_by!(facility: plant) ]
+    links.each { |link| DealTerm.create!(link:, term_type: "offtake", external_id: "acme-deal", agreement: "ppa", capacity_mw: 5, status: "signed", **human) }
+    assert Directory::FactWriter.merge_organization(from_id: copy.id, into_id: carbon.id, by: PERSON).ok?
+    assert Directory::FactWriter.merge_facility(from_id: site.id, into_id: plant.id, by: PERSON).ok?
+    assert copies.all? { |link| link.reload.rejected? }
+
+    terms = [ { key: "acme-deal", agreement: "ppa", status: "signed", capacity_mw: 10 } ]
+    write_file("carbon", org("Carbon", website: "https://carbon.com", aliases: [ "Carbon Holdings" ], facilities: [ item(name: "Acme Plant", type: "operates") ]))
+    write_file("acme", org("Acme", website: "https://acme.com", relationships: [ item(to: "Carbon Holdings", type: "supplies", description: "Fuel", terms:) ],
+      facilities: [ item(name: "Acme Center", type: "owns", note: "Since 2020", terms:) ]))
+    File.write(facilities_file, { "facilities" => [ { "name" => "Acme Plant", "other_names" => [ "Acme Center" ] } ] }.to_yaml)
+    again = load_seed
+
+    assert_equal [ "Fuel", "Since 2020" ], links.map { |link| link.reload.description }
+    assert_equal [ 10, 10 ], links.map { |link| DealTerm.find_by!(link:).capacity_mw.to_i }
+    assert_empty again.left_alone
+  end
+
+  test "a term added later to a link a person rejected before the merge isn't put on the link kept" do
+    write_file("bolt", org("Bolt", website: "https://bolt.com"))
+    write_file("carbon", org("Carbon", website: "https://carbon.com"))
+    supplies = ->(terms) { write_file("acme", org("Acme", website: "https://acme.com", relationships: [ item(to: "Carbon", type: "supplies"), item(to: "Bolt", type: "supplies", terms:) ])) }
+    supplies.([])
+    load_seed
+    from, into = Organization.find_by!(slug: "bolt"), Organization.find_by!(slug: "carbon")
+    Relationship.find_by!(to_organization: from).reject!(by: PERSON, reason: "Not true")
+    assert Directory::FactWriter.merge_organization(from_id: from.id, into_id: into.id, by: PERSON).ok?
+    supplies.([ { key: "new-deal", agreement: "ppa", status: "signed", capacity_mw: 7 } ])
+    load_seed
+
+    assert_equal 0, DealTerm.count
+  end
+
   # Two loads leave the link and its term exactly as the merge did.
   def assert_kept_link_stands(link)
     term = DealTerm.published.find_by!(link_type: link.class.name, link_id: link.id)
