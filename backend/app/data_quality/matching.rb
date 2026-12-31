@@ -78,6 +78,7 @@ module DataQuality::Matching
 
   def self.apply_one(row, directory, requeue = Set.new)
     return propose_operator_change(row, directory, requeue) if row["action"].to_s == "propose_operator_change"
+    return propose_owner_share(row, directory, requeue) if row["action"].to_s == "propose_owner_share"
     return propose_site_fields(row, directory, requeue) if row["action"].to_s == "propose_site_fields"
     return propose_role(row, directory, requeue) if PROPOSALS.include?(row["action"].to_s)
 
@@ -405,7 +406,7 @@ module DataQuality::Matching
   end
 
   # Actions whose created_ids are the claims they made, each citing a page.
-  PAGE_ACTIONS = (PROPOSALS + %w[propose_operator_change]).freeze
+  PAGE_ACTIONS = (PROPOSALS + %w[propose_operator_change propose_owner_share]).freeze
 
   # propose_operator_change (#930): a plant's operator replaced, from a source that names the new one. Each claim is
   # Tosin's to decide on its own (Review::OPERATOR_CHANGE): the current "from operates plant" link gets ended_on: since
@@ -520,6 +521,100 @@ module DataQuality::Matching
     # Month-only, never the tail of a full date ("11 March 2024" doesn't state 1 March).
     forms << "(?<!\\d\\s)(?<!\\d[a-z]{2}\\s)#{month},?\\s+#{date.year}" if date.day == 1
     quote.match?(/(?<![[:alnum:]])(?:#{forms.join('|')})(?![[:alnum:]])/i)
+  end
+
+  # propose_owner_share: a new share for a company that already owns part of a plant, from a source that states it, as
+  # one change (old → new) on that link for Tosin:
+  #   { action: "propose_owner_share", target: plant or unit (id, slug or page address), owner: company, share: "7.3",
+  #     quote:, source_url:, reason:, request_key: }
+  # The quote states the share as a percentage ("7.3%", "20 percent"). Recorded as a propose_link action on the link.
+  def self.propose_owner_share(row, directory, requeue)
+    reason, quote, share = row["reason"].to_s.squish, row["quote"].to_s.squish, row["share"].to_s.strip.delete_suffix("%")
+    fail_with = ->(why) { Row.new(id: nil, ok: false, error: why, created_ids: []) }
+    return fail_with.call("give a reason") if reason.blank?
+    return fail_with.call("keep the reason under #{MAX_REASON} characters") if reason.length > MAX_REASON
+    return fail_with.call("give the quote that states the share") if quote.blank?
+    # Two decimal places at most, as the share is stored.
+    unless share.match?(/\A\d{1,3}(\.\d{1,2})?\z/) && share.to_d.positive? && share.to_d <= 100
+      return fail_with.call("share is a percentage above 0, up to 100, with at most two decimal places, like 7.3")
+    end
+    share = share.to_d.to_s("F").delete_suffix(".0")
+    return fail_with.call("the quote must state the share, like #{share}% or #{share} percent") unless share_stated?(quote, share)
+    return fail_with.call("give the owner: its id or slug") if row["owner"].blank?
+
+    key = row["request_key"].presence&.to_s
+    done = key && owner_share_done(key)
+    return done if done
+    if DqAction.where(action: "propose_link", created_at: Time.current.all_day).count >= DAILY_ROLES
+      return fail_with.call("today's limit of #{DAILY_ROLES} is reached for propose_link; ask Backend")
+    end
+
+    Candidate.transaction do
+      plant, error = target(row, directory, type: "Facility")
+      raise Abort, error if error
+      owner, error = target({ "target" => row["owner"] }, directory)
+      raise Abort, "owner: #{error}" if error
+
+      ends = { organization_id: owner.id, facility_id: plant.id, relationship_type: "owns" }
+      link = directory.existing_fact("facility_relationship", ends)
+      # Read again under its lock, so two proposals at once can't both find none open.
+      directory.lock_fact(type: "FacilityRelationship", id: link.id) if link
+      link = directory.existing_fact("facility_relationship", ends)
+      ended = (Date.iso8601(link.values.to_h["ended_on"].to_s) rescue nil) if link
+      unless link&.verification_status == "verified" && (ended.nil? || ended > Date.current)
+        raise Abort, "#{owner.name} has no current, published owns link to #{plant.name}"
+      end
+      raise Abort, "#{owner.name}'s share of #{plant.name} is already #{share}%" if link.values.to_h["ownership_pct"]&.to_d == share.to_d
+      if (open = open_share_proposal(link.id))
+        raise Abort, "the share proposal ##{open.id} (#{open.payload['ownership_pct']}%) for #{owner.name} is still open; close it first"
+      end
+
+      source = DataQuality::Sources.find_or_create(url: row["source_url"].to_s)
+      raise Abort, "the source: #{source.errors.to_sentence}" unless source.ok?
+
+      claim = Candidate.create!(source_id: source.ref.id, kind: "facility_relationship", status: "new", quote:, notes: "Data Quality proposed it: #{reason}",
+        payload: { "organization" => { "name" => owner.name }, "facility" => { "name" => plant.name }, "relationship_type" => "owns", "ownership_pct" => share })
+      DqAction.create!(candidate: claim, action: "propose_link", target_type: "FacilityRelationship", target_id: link.id, reason:,
+        before: {}, created: [], by: BY, request_key: key, after: stamp_of(claim))
+      requeue << source.ref.source_kind
+      Row.new(id: claim.id, ok: true, error: nil, created_ids: [ claim.id ])
+    end
+  rescue Abort => e
+    Row.new(id: nil, ok: false, error: e.message, created_ids: [])
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
+    won = key && owner_share_done(key)
+    raise e unless won
+
+    won
+  end
+
+  # The link a share proposal was made for, or nil when the claim isn't one.
+  def self.share_proposal_link(candidate)
+    return unless candidate.kind == "facility_relationship"
+
+    DqAction.where(candidate_id: candidate.id, action: "propose_link", target_type: "FacilityRelationship").pick(:target_id)
+  end
+
+  def self.open_share_proposal(link_id)
+    proposed = DqAction.where(action: "propose_link", target_type: "FacilityRelationship", target_id: link_id).select(:candidate_id)
+    Candidate.where(status: DataQuality::Recommendations::OPEN, id: proposed).order(:id).first
+  end
+
+  # "7.3%", "7.30 %", "20 percent": that number and no other ("17.3%" and "7.35%" aren't 7.3%).
+  def self.share_stated?(quote, share)
+    whole, part = share.split(".")
+    number = part ? "#{whole}\\.#{part}0*" : "#{whole}(?:\\.0+)?"
+    quote.match?(/(?<![\d.,])#{number}\s*(?:%|per\s?cent\b)/i)
+  end
+
+  # A retry of a share proposal: its result when key is one's own, else a conflict.
+  def self.owner_share_done(key)
+    done = DqAction.find_by(request_key: key) or return
+    unless done.action == "propose_link" && done.target_type == "FacilityRelationship"
+      return Row.new(id: nil, ok: false, error: "request_key #{key.inspect} is another action's; use a new one", created_ids: [])
+    end
+
+    Row.new(id: done.candidate_id, ok: true, error: nil, created_ids: [ done.candidate_id ])
   end
 
   # propose_site_fields (#916): a published site's coordinates, as a pair, and its EIA plant ID, from a

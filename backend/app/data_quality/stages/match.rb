@@ -390,6 +390,11 @@ class DataQuality::Stages::Match < DataQuality::Stage
         return review(candidate, "proposed for plant ##{plant}, but facility matches plant ##{attributes[:facility_id]}")
       end
 
+      # Data Quality's share is for the link it named: anything else those names match goes to review.
+      if (link_id = DataQuality::Matching.share_proposal_link(candidate)) && directory.existing_fact(candidate.kind, attributes)&.id != link_id
+        return review(candidate, "proposed for the ownership link ##{link_id}, but its company and plant match another")
+      end
+
       # A deal term's one end is its link: the company, for a round; for a
       # deal, the open link its ends and verb name (#256), which must exist
       # first. A term never creates or reopens its link.
@@ -521,7 +526,8 @@ class DataQuality::Stages::Match < DataQuality::Stage
     def self.other_page_on(candidate, existing, directory:)
       return if candidate.kind_deal_term?
       # Data Quality's operator change (#930) replaces what the other page says on purpose, and Tosin decides it on its own.
-      return if DataQuality::Review.operator_change?(candidate)
+      # So does its new share for an owner.
+      return if DataQuality::Review.operator_change?(candidate) || DataQuality::Matching.share_proposal_link(candidate)
 
       cited = directory.evidence(type: existing.type, id: existing.id).map(&:source_id)
       # An earlier edition of this document is superseded by it, not another page.
