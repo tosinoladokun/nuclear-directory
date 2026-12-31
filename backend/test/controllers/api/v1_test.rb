@@ -69,12 +69,13 @@ class Api::V1Test < ActionDispatch::IntegrationTest
   test "a question that can't be answered as asked is refused with what to send" do
     { "/api/v1/companies?state=TN" => /Unknown parameter state\. Use q, category/, "/api/v1/companies?category=fusion" => /must be one of/,
       "/api/v1/companies?hq_state=Tenn" => /two-letter/, "/api/v1/companies?q=" => /Give q a value/, "/api/v1/companies?q[]=a" => /Give q a value/,
-      "/api/v1/companies?q=%FF" => nil, "/api/v1/companies?limit=101" => /from 1 to 100/, "/api/v1/companies?limit=0" => /limit/, "/api/v1/companies?limit=ten" => /limit/,
+      "/api/v1/companies?q=%FF" => /can't be read/, "/api/v1/companies?q=a&q[b]=c" => /can't be read/, "/api/v1/companies?limit=101" => /from 1 to 100/, "/api/v1/companies?limit=0" => /limit/, "/api/v1/companies?limit=ten" => /limit/,
       "/api/v1/companies?offset=-1" => /offset/, "/api/v1/plants?status=open" => /must be one of operating/, "/api/v1/categories?q=a" => /takes none/,
       "/api/v1/companies/centrus?limit=5" => /Unknown parameter limit/ }.each do |path, message|
       get path
       assert_response :bad_request, path
-      assert_match message, response.parsed_body["error"], path if message
+      assert_match message, response.parsed_body["error"], path
+      assert_equal "*", response.headers["Access-Control-Allow-Origin"], path
     end
     { "/api/v1/companies/nobody" => /No company has the slug nobody/, "/api/v1/plants/nowhere" => /No plant has the slug/, "/api/v1/reactors" => %r{/api\.\z},
       "/api/v1" => /No such address/ }.each do |path, message|
@@ -118,13 +119,16 @@ class Api::V1Test < ActionDispatch::IntegrationTest
 
   test "records the address, the count and the words, never an email address or a phone number" do
     get "/api/v1/companies", params: { q: " Centrus " }, headers: { "User-Agent" => "python-requests/2.32" }
-    get "/api/v1/companies", params: { q: "someone@example.org" }
+    [ "someone@example.org", "415\u2013555\u20130100", "555-0100", "#{"\uFB03" * 64} 415-555-0100" ].each do |q|
+      get "/api/v1/companies", params: { q: }
+      assert_response :success
+      assert_nil @events.pop[:properties]["query"], q
+    end
     get "/api/v1/plants/plant-vogtle"
-    first, second, third = @events.map { |event| event[:properties] }
-    assert_equal [ "api_called" ] * 3, @events.map { |event| event[:event] }
+    first, second = @events.map { |event| event[:properties] }
+    assert_equal [ "api_called" ] * 2, @events.map { |event| event[:event] }
     assert_equal [ "companies", 1, "python-requests", "centrus" ], first.values_at("address", "results", "client", "query")
-    assert_nil second["query"]
-    assert_equal [ "plant", 1 ], third.values_at("address", "results")
+    assert_equal [ "plant", 1 ], second.values_at("address", "results")
   end
 
   test "the documentation page names every filter and value the API takes" do

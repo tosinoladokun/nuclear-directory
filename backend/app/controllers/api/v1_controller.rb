@@ -23,6 +23,14 @@ class Api::V1Controller < ActionController::API
   def unknown = refuse(:not_found, "No such address. See #{api_docs_url}.")
 
   private
+    # A query string Rails can't read (q=%FF, or q=a&q[b]=c) fails before any callback or rescue_from runs.
+    def process_action(*)
+      super
+    rescue ActionController::BadRequest
+      response.headers["Access-Control-Allow-Origin"] = "*"
+      refuse(:bad_request, "The query string can't be read. Send each parameter once, as UTF-8 text.")
+    end
+
     def answer(question, *slug)
       result = ReleaseData::PublicApi.new(request.query_parameters).public_send(question, *slug)
       track(question, result[:total] || (question == :categories ? result[:categories].size : 1))
@@ -39,8 +47,7 @@ class Api::V1Controller < ActionController::API
     # Anonymous, as every event: which address, how much it found, the program's name and the words searched
     # (never ones that hold an email address or a phone number).
     def track(address, results)
-      query = Analytics.normalize_query(request.query_parameters["q"])
-      query = nil if query&.match?(ReleaseData::McpServer::PERSONAL)
+      query = Analytics.recorded_words(request.query_parameters["q"])
       Analytics.capture("api_called", { address: address.to_s, results:, client: request.user_agent.to_s[/\A[^\/\s]+/]&.first(60), query: }.compact)
     end
 end

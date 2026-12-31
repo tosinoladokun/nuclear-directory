@@ -99,8 +99,8 @@ class McpTest < ActionDispatch::IntegrationTest
   end
 
   test "a search holding an email address or a phone number isn't recorded" do
-    [ "jane.doe@example.com", "call 415-555-0100", "triso-x 2026" ].each { |query| call_tool("search_companies", { query: }) }
-    assert_equal [ nil, nil, "triso-x 2026" ], @events.map { |event| event[:properties]["query"] }
+    [ "jane.doe@example.com", "call 415-555-0100", "555-0100", "415\u2013555\u20130100", "triso-x 2026" ].each { |query| call_tool("search_companies", { query: }) }
+    assert_equal [ nil, nil, nil, nil, "triso-x 2026" ], @events.map { |event| event[:properties]["query"] }
   end
 
   test "it has its own per-IP limit, takes only POST, and refuses an oversized request" do
