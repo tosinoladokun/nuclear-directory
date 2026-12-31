@@ -5,7 +5,7 @@
 **A reference to the companies and facilities of the US nuclear industry.** We
 keep track of who makes the fuel, builds the reactors, runs the plants, buys the
 power and funds it all, and link every fact to its public source. AI models help
-us find facts, and a person approves each one before we publish it. See it at
+find facts, and a person approves each one before it's published. See it at
 [nuclear-directory.org](https://nuclear-directory.org).
 
 ## Stack

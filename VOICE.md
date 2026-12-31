@@ -27,7 +27,7 @@ The first version has no sales words and no dashes. It still sounds machine-writ
 
 This covers About, the data page, the README, release notes and messages to a reader.
 
-- Write "we" when we do something: we release, check, approve, correct, leave out. Say it once, then talk about the thing ("We release… It has…").
+- Write "we" when we do something: we release, check, approve, correct, leave out. Say it at most once in a passage, and only when it matters who did it. Then talk about the thing ("We release… It has…"). Tosin, 31 Dec: "reduce the we".
 - Keep "we" true. Never mention a team, staff, reviewers or a review step that doesn't exist. About says who runs the site.
 - Where we explain how facts are collected, say that AI models help find them and a person approves each one.
 - The crawler is "it". Social posts have their own rule: official, with no "we".

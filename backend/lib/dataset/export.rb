@@ -88,7 +88,7 @@ module Dataset
         "publisher" => "Who publishes it. When it isn't known, its web domain",
         "document_type" => "What kind of document it is (see Document types)",
         "published_on" => "Date the document was published, when known",
-        "accessed_on" => "Date we last read it"
+        "accessed_on" => "Date it was last read"
       },
       "deal_terms" => {
         "id" => "The term's key: term-<n>",

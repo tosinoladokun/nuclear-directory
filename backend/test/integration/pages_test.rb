@@ -142,7 +142,7 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "the about page lists the public sources a fact needs, as a list (Tosin, 27 Nov)" do
     get about_path
     assert_select "section[aria-labelledby=built]" do
-      assert_select "p", text: "We only publish a fact when we can point to a public source for it:"
+      assert_select "p", text: "Every fact here has a public source:"
       assert_equal [ "A regulator or agency record", "A regulatory filing", "The party's own announcement", "Named news or trade reporting" ],
         css_select("ul > li").map { |item| item.text.strip }
     end
@@ -323,7 +323,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_match(/\A# Nuclear Directory\n\n> A reference to the companies and facilities of the US nuclear industry/, body)
     assert_includes body, "- 1 companies:"
     assert_includes body, "- 1 plants and sites:"
-    assert_includes body, "We don't publish a fact without a public source."
+    assert_includes body, "A fact without a public source isn't published."
     assert_includes body, "[Reactor developers](http://www.example.com/companies?category=reactor-developers)"
     assert_includes body, "(http://www.example.com/sitemap.xml)"
     assert_includes body, "(http://www.example.com/updates.atom)"
