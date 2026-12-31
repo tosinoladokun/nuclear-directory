@@ -447,6 +447,72 @@ class DataQuality::Plugins::UsaspendingDoeAwardsTest < ActiveSupport::TestCase
     assert_equal before, source.reload.content_text
   end
 
+  test "an award whose own term still waits for a person is kept, as its company's published total counts it" do
+    source = publish_centrus!
+    before = source.content_text
+    term = DealTerm.find_by!(external_id: CENTRUS.last["generated_internal_id"])
+    term.update_columns(verification_status: "pending", verified_by: nil)
+    source.candidates.where(subject: term).update_all(status: "needs_review")
+
+    # Illinoisrocstar, 31 Dec 2026: the page had lost the award, and the total was about to follow.
+    source.update!(content_text: before.lines.values_at(0, 2).join, content_sha256: "x")
+    assert_equal 1, next_day_answer([ CENTRUS.first ])["kept"]
+    assert_equal before, source.reload.content_text
+
+    # Not when the company's link isn't on the site either.
+    Relationship.find_by!(relationship_type: "funds", to_organization: Organization.find_by!(name: "American Centrifuge Operating"))
+      .update_columns(verification_status: "pending", verified_by: nil)
+    assert_nil next_day_answer([ CENTRUS.first ])["kept"]
+  end
+
+  # CENTRUS.last's stored row, as a search that reads descriptions found it.
+  def store_as(source, search, description)
+    csv = CSV.parse(source.content_text, headers: true)
+    csv.each { |row| row["search"], row["description"] = search, description if row["award_id"] == CENTRUS.last["Award ID"] }
+    source.update!(content_text: csv.to_csv, content_sha256: "x")
+  end
+
+  def last_term_waits! = DealTerm.find_by!(external_id: CENTRUS.last["generated_internal_id"]).update_columns(verification_status: "pending", verified_by: nil)
+
+  test "a waiting award today's searches would leave out isn't kept, and is counted" do
+    source = publish_centrus!
+    last_term_waits!
+    store_as(source, "fusion", "DATA FUSION SOFTWARE")
+    assert_equal [ nil, 1 ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
+  test "a waiting award listed today with a description that's off topic isn't kept from yesterday's rows" do
+    source = publish_centrus!
+    last_term_waits!
+    store_as(source, "nuclear_contracts", "SPENT NUCLEAR FUEL STORAGE")
+    @answers[[ "nuclear_contracts", 1 ]] = { "results" => [ CENTRUS.last.merge("Description" => "OFFICE SUPPLIES") ], "page_metadata" => { "hasNext" => false } }
+    assert_equal [ nil, 1 ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
+  test "a waiting award isn't kept once its company is off the site, though its link was approved" do
+    source = publish_centrus!
+    last_term_waits!
+    Organization.find_by!(name: "American Centrifuge Operating").update_columns(verification_status: "pending", verified_by: nil)
+    assert_nil next_day_answer([ CENTRUS.first ])["kept"]
+    assert_equal [ CENTRUS.first["Award ID"] ], award_ids(source)
+  end
+
+  test "an award a person approved is kept whatever today's searches look for" do
+    source = publish_centrus!
+    store_as(source, "fusion", "DATA FUSION SOFTWARE")
+    assert_equal [ 1, nil ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+  end
+
+  test "a waiting award whose description was cut is kept: its nuclear words may come after the cut" do
+    source = publish_centrus!
+    last_term_waits!
+    store_as(source, "nuclear_contracts", "#{'ENGINEERING SERVICES ' * 12}FOR SPENT NUCLEAR FUEL".truncate(Plugin::DESCRIPTION_LENGTH))
+    assert_equal [ 1, nil ], next_day_answer([ CENTRUS.first ]).values_at("kept", "not_kept_off_topic")
+    assert_equal 2, award_ids(source).size
+  end
+
   test "an award that isn't over but left the answer is kept and counted, as the search may be missing it" do
     running = CENTRUS.first.merge("End Date" => 2.years.from_now.to_date.iso8601)
     @answers[[ "haleu_fuel_contracts", 1 ]] = { "results" => [ running, CENTRUS.last ], "page_metadata" => { "hasNext" => false } }
