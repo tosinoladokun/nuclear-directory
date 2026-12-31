@@ -188,6 +188,23 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     assert_equal "verified", term.reload.verification_status
   end
 
+  test "ARPA-E's place only for a company without one that no person cleared (it's the place at the time of the award)" do
+    place = ->(at = "Berkeley, CA") {
+      plugin.extract(Source.new(url: "https://x", content_text: "Project: X | Organization: Deep Isolation | Location: #{at}"), nil)[1][:payload].values_at("hq_city", "hq_state")
+    }
+    assert_equal %w[Chantilly VA], place.call("Chantilly , VA"), "not listed yet; ARPA-E's stray space"
+    company = Organization.create!(name: "Deep Isolation", hq_city: "Plano", hq_state: "TX", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    company.aliases.find_or_create_by!(alias: "Deep Isolation")
+    assert_equal [ nil, nil ], place.call, "ours stays"
+
+    company.update_columns(hq_city: nil, hq_state: nil)
+    assert_equal %w[Berkeley CA], place.call, "a blank nobody decided is filled"
+    company.update_columns(hq_city: "Plano", hq_state: "TX")
+    Directory::FactWriter.write(:organization, { id: company.id, hq_city: nil, hq_state: nil }, verification: { status: "verified", by: "human:tosin", reason: "Not there" })
+    assert_nil company.reload.hq_city
+    assert_equal [ nil, nil ], place.call, "a person cleared it"
+  end
+
   test "a changed line asks again only what changed: a claim still open or refused isn't repeated" do
     crawl
     read_night

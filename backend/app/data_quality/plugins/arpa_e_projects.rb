@@ -30,6 +30,9 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
   NEW_PER_NIGHT = 10
   FIELDS = [ "Project", "Organization", "Award", "Program", "Status", "Location", "Released", "Started", "Ended", "Area", "Funder", "Website" ].freeze
 
+  # What an organization claim gives only for a company without it.
+  FILLS = %w[hq_city hq_state website].freeze
+
   Project = Data.define(:facts) do
     def line = FIELDS.filter_map { |label| "#{label}: #{facts[label]}" if facts[label].present? }.join(" | ")
   end
@@ -74,7 +77,7 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
     # two projects for one lab agree; each project is its own award term.
     [
       { kind: "organization", quote:, payload: { "name" => FUNDER, "aliases" => [ "ARPA-E" ] } },
-      { kind: "organization", quote:, payload: recipient.merge(location(facts["Location"])).merge(website(recipient["name"], facts["Website"], aliases: Array(recipient["aliases"]))) },
+      { kind: "organization", quote:, payload: recipient.merge(location(facts["Location"], recipient)).merge(website(facts["Website"], recipient)) },
       { kind: "relationship", quote:, payload: link.merge("description" => "Research funding from ARPA-E (nuclear fission and fusion)") },
       # An award needs its amount and a start: the project's own, else the
       # day ARPA-E announced it; without them, no term is proposed.
@@ -111,7 +114,10 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
       # Closed as a copy isn't a no to what it says.
       next false if claim.status_rejected? && claim.notes.to_s.match?(DataQuality::Plugins::EiaOwners::DUPLICATE)
 
-      claim.payload.to_h == attrs[:payload].to_h
+      # An organization's place and website are left out once it has them, so a claim that also gave them says it too.
+      said = claim.payload.to_h
+      said = said.except(*(FILLS - attrs[:payload].keys)) if claim.kind == "organization"
+      said == attrs[:payload].to_h
     end
   end
 
@@ -145,19 +151,34 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
 
     # ARPA-E's "City, ST" for the organization (gap fill, 29 Oct): its
     # headquarters as ARPA-E records the awardee; anything else, nothing.
-    def location(text)
-      city, state = text.to_s.split(/,\s*/, 2)
-      state.to_s.match?(/\A[A-Z]{2}\z/) && city.present? ? { "hq_city" => city.squish, "hq_state" => state } : {}
+    # Only for a company that has none and whose place no person cleared:
+    # ARPA-E gives the place at the time of the award (Data Quality, 31 Dec).
+    def location(text, recipient)
+      city, state = text.to_s.split(",", 2).map(&:squish)
+      return {} unless state.to_s.match?(/\A[A-Z]{2}\z/) && city.present?
+
+      company = listed(recipient)
+      company && place_settled?(company.id) ? {} : { "hq_city" => city, "hq_state" => state }
+    end
+
+    def place_settled?(id)
+      stored = @directory.fact(type: "Organization", id:)&.values.to_h
+      return true if stored.values_at("hq_city", "hq_state").any?(&:present?)
+
+      @directory.verification_history(type: "Organization", id:).any? { |event| event.by.to_s.start_with?("human:") && event.changed_values.to_h.key?("hq_city") }
+    end
+
+    # The company as match will find it: name, an alias (an acronym), else a unique brand match.
+    def listed(recipient)
+      name = recipient["name"]
+      [ name, *recipient["aliases"] ].lazy.filter_map { |each| @directory.organization(name: each) }.first ||
+        @directory.same_brand_organizations(name).then { |brand| brand.first if brand.one? }
     end
 
     # The website ARPA-E lists for the organization, only for a company that has none (gap fill, 2 Nov).
-    def website(name, url, aliases: [])
-      return {} if url.blank?
-
-      # The company as match will find it: name, an alias (an acronym), else a unique brand match.
-      company = [ name, *aliases ].lazy.filter_map { |each| @directory.organization(name: each) }.first ||
-        @directory.same_brand_organizations(name).then { |brand| brand.first if brand.one? }
+    def website(url, recipient)
       root = home_page(url) or return {}
+      company = listed(recipient)
       company && @directory.organization_website(company.id) ? {} : { "website" => root }
     end
 

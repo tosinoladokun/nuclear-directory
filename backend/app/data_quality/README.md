@@ -473,6 +473,7 @@ one labelled line, written only when new or changed. ARPA-E itself is proposed (
 An award starts and ends on the project's own dates or, when ARPA-E gives no start, starts on the day ARPA-E released it;
 with neither date, or with no amount, no award is proposed. An end that isn't after the start is ignored. An award
 whose amount or dates ARPA-E later blanks isn't raised as "no longer listed".
+An organization's place is proposed only when it has none and no person cleared it: ARPA-E gives the place at the time of the award.
 Cancelled projects propose nothing. At most 5 new project pages are read a night.
 
 ## DOE loans
