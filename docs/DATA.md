@@ -4,7 +4,7 @@ The rules for every fact in Nuclear Directory: what each record is, what each li
 
 **The one rule:** every published fact has a public source and a quote that states it. If we can't source it, we don't publish it.
 
-Sections 1–5 say what to record. Section 6 lists every rule as a check, marked **enforced** (the database or `Directory::FactWriter` refuses a violation) or **audited** (to be flagged by `data_quality:audit` and the admin's Live screen; both are planned, M10 and Admin v2, so today these are run by hand from the audit queries). Section 7 lists the decisions and who made them.
+Sections 1–5 say what to record. Section 6 lists every rule as a check, marked **enforced** (the database or `Directory::FactWriter` refuses a violation) or **audited** (looked for every morning by the data check, and a filter on the admin's Live screen). Section 7 lists the decisions and who made them.
 
 ## 1. Records
 
@@ -236,7 +236,7 @@ The lead finder and Data Quality decide that a company is in scope (US) from its
 
 ## 6. Checks
 
-The admin's Live screen and the nightly `data_quality:audit` are planned (Admin v2, M10). When built, both read the same definitions (#238 comments), so the screen and the report never disagree.
+The admin's Live screen and the morning data check read the same definitions (`Directory::Checks`), so the screen and the report never disagree.
 
 ### Enforced (a write that breaks them is refused)
 
@@ -252,28 +252,32 @@ The admin's Live screen and the nightly `data_quality:audit` are planned (Admin 
 
 - **Read-only access:** Metabase's read-only role reads only the tables on `Metabase::ReadonlyRole::READABLE_TABLES`, never sign-in data, visitors' correction reports or the deploy's records. There are no default privileges. A migration that creates a public-data table adds it to the list and grants it (`Metabase::ReadonlyRole.grant!`); a test fails while any table is on neither list (PM and Data Quality, 18 Oct).
 
-### Audited (planned: the Live screen and `data_quality:audit`, #277)
+### Audited (the Live screen and the morning data check, #277)
+
+The data check looks at every live record at 6:30 am Pacific, or later if the night's crawl is still running. It keeps each day's counts (`DataAudit`), and Admin > Health shows them beside the time before, with the Highest and High findings by name. It only looks: nothing is changed or taken off. `bin/rails data_quality:audit` runs the same checks at any time and stores nothing. A finding someone has looked at and accepted can't be dismissed yet.
 
 | Check | Severity | Rule |
 |---|---|---|
-| `no-quote` | Highest | A public fact with no quoted evidence |
+| `no-quote` | Highest | A public fact with no quoted evidence. A company is flagged when nothing about it is quoted, when it has a description but no quote of its own, or when a live role, technology or funding round of its own has no quote. A deal term with no quote is counted on its link |
 | `ineligible-source` | Highest | A public fact with **no eligible evidence**: none of its quotes comes from a citable source (leads-only sources such as LinkedIn, SMR Intel, ANS Buyers Guide, GAIN, GEM and WNA never count), or, for a deal, investment or award, none comes from tier 1 or 2 (section 5). Mixed ineligible evidence (say LinkedIn plus news) is flagged. Uses a leads-only domain list and the news domains in #166's publisher lookup |
 | `source-disagrees` | High | A source now states a different value, or a person's decision overrides one |
 | `dropped-by-source` | High | A complete read of its source no longer lists it |
 | `stale` | Medium | Not re-confirmed in 14 days (NRC, EIA) or 365 days (web, hand research) |
-| duplicate site | High | Two live sites share an EIA plant ID or coordinates within 50 m |
-| duplicate company | High | Two live companies share a normalized name, alias or domain |
+| `duplicate-site` | High | Two live sites share an EIA plant ID or coordinates within 50 m |
+| `duplicate-company` | High | Two live companies share a name, alias or website. Names are compared without punctuation, legal words ("Co", "LLC") or state tags, and with EIA's and NRC's short forms written out ("Optg" as "Operating"). A subsidiary linked to its parent may share the parent's website |
+| `possible-duplicate` | Medium | A live company's name starts with another's ("Duke Energy Progress" and "Duke Energy"), and no `subsidiary_of` or `co_owns` link joins the two. It may be an alias, or a subsidiary to link |
 | `single-source` | Low | Rests on one source |
 | `unquoted-docket-place`, `unquoted-hq`, `unquoted-legal-name` | Low | A plant's docket or place, or a company's headquarters or legal name, that none of the record's own quotes states (#407). A docket or legal name must appear as written, case, spacing and dash style aside; a docket also counts in NRC's short forms (05000254 as "50-254" or "050-00254"). A place needs the city as written and the state as its code (in capitals), full name or AP abbreviation ("Tenn.", "N.C."), in one quote. The fact itself stays on the page: only the line under its key facts leaves it out of "from these sources". Also counted by `seed:check`, which doesn't fail on them |
+| `quote-on-role-only` | Low | A company with no description and no quote of its own, but a quoted role, technology or link |
 | `idle-all-year` | High | A reactor marked `operating` that NRC's daily status report shows at 0% on all of the last 365 days (#296) |
 | `no-operator` | Medium | An operating reactor or plant with no published operator, on it or its site |
-| `no-capacity` | Medium | An operating reactor with no capacity |
+| `no-capacity` | Medium | An operating power reactor with an NRC docket and no capacity, or a research reactor with a docket and no thermal power (section 4). A research reactor with no stated status counts too. Fuel plants don't, because they have no megawatts |
 | `no-location` | Medium | Any plant or reactor without coordinates or a state |
-| `no-site` | Medium | Any reactor with an NRC docket that isn't under a site |
-| `no-owner`, `no-share` | Low | An operating plant with no published owner, or co-owners without shares |
+| `no-site` | Medium | A power reactor with an NRC docket that isn't under a site. A research reactor is one record with its own docket, never a unit |
+| `no-owner`, `no-share` | Low | An operating power plant with no published owner, or co-owners without shares |
 | `ownership-over-100` | High | A plant's current owners' shares add up to more than 100% (owners with an `ended_on` date before today aren't counted, so successive owners don't add together) |
 | `no-category`, `no-links` | Low | Companies that don't show up anywhere useful |
-| state mismatch | High | A unit's state differs from its site's |
+| `state-mismatch` | High | A unit's state differs from its site's |
 
 ## 7. Decisions
 
