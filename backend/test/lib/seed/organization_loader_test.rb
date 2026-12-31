@@ -1410,4 +1410,88 @@ class Seed::OrganizationLoaderTest < ActiveSupport::TestCase
     assert into.reload.unpublished?
     assert_not Facility.exists?(name: "Unit 3")
   end
+
+  test "a link to a merged company by another name its file gives it isn't made again either, nor is a plant's" do
+    write_file("carbon", org("Carbon", website: "https://carbon.com", facilities: [ item(name: "Carbon Station", type: "operates") ]))
+    Technology.find_or_create_by!(key: "smr", name: "Small modular reactor")
+    write_file("bolt", org("Bolt", website: "https://bolt.com", aliases: [ "Bolt Fuels" ]))
+    File.write(facilities_file, { "facilities" => [ { "name" => "Acme Plant", "other_names" => [ "Acme One" ] } ] }.to_yaml)
+    write_file("acme", acme_doc(licensing: [], relationships: [ item(to: "Bolt Fuels", type: "supplies") ]))
+    load_seed
+    owns = FacilityRelationship.find_by!(relationship_type: "owns")
+    [ Relationship.sole, owns ].each { |link| link.reject!(by: PERSON) }
+    company, plant = ->(name) { Organization.find_by!(name:).id }, ->(name) { Facility.find_by!(name:).id }
+    assert Directory::FactWriter.merge_organization(from_id: company.("Bolt"), into_id: company.("Carbon"), by: PERSON).ok?
+    assert Directory::FactWriter.merge_facility(from_id: plant.("Acme Plant"), into_id: plant.("Carbon Station"), by: PERSON).ok?
+    write_file("acme", acme_doc(licensing: [], relationships: [ item(to: "Bolt Fuels", type: "supplies") ],
+      facilities: [ item(name: "Acme Plant", type: "owns"), item(name: "Acme One", type: "owns") ]))
+    load_seed
+
+    assert Relationship.sole.rejected?
+    assert owns.reload.rejected?
+    assert_equal 1, FacilityRelationship.where(relationship_type: "owns").count
+  end
+
+  test "a plant merged away under a former name doesn't rename the one kept, or change its details" do
+    write_file("bolt", org("Bolt", website: "https://bolt.com", facilities: [ item(name: "Bolt Station", type: "operates", status: "operating") ]))
+    Technology.find_or_create_by!(key: "smr", name: "Small modular reactor")
+    write_file("acme", acme_doc(licensing: []))
+    load_seed
+    from, into = Facility.find_by!(name: "Acme Plant"), Facility.find_by!(name: "Bolt Station")
+    assert Directory::FactWriter.merge_facility(from_id: from.id, into_id: into.id, by: PERSON).ok?
+    write_file("acme", acme_doc(licensing: [], facilities: [ item(name: "Acme Energy Center", type: "owns", status: "planned", city: "Aville") ]))
+    File.write(facilities_file, { "facilities" => [ { "name" => "Acme Energy Center", "other_names" => [ "Acme Plant" ],
+      "city" => { "value" => "Aville", "source_url" => "https://example.com/a", "quote" => "Acme Plant is in Aville." } } ] }.to_yaml)
+    count = Facility.count
+    load_seed
+
+    assert_equal [ "Bolt Station", "operating", nil ], into.reload.values_at(:name, :status, :city)
+    assert_equal count, Facility.count
+    assert_equal [ into.id ], FacilityRelationship.where(verification_status: "verified").distinct.pluck(:facility_id)
+  end
+
+  test "a merged plant's company file doesn't change the one kept" do
+    write_file("acme", org("Acme", website: "https://acme.com", facilities: [ item(name: "Acme Plant", type: "owns", status: "planned") ]))
+    write_file("bolt", org("Bolt", website: "https://bolt.com", facilities: [ item(name: "Bolt Station", type: "operates", status: "operating") ]))
+    load_seed
+    from, into = Facility.find_by!(name: "Acme Plant"), Facility.find_by!(name: "Bolt Station")
+    assert Directory::FactWriter.merge_facility(from_id: from.id, into_id: into.id, by: PERSON).ok?
+    before = [ into.reload.attributes, into.evidence.count ]
+    again = load_seed
+
+    assert_equal before, [ into.reload.attributes, into.evidence.count ]
+    assert_match "merged into facility #{into.id}", again.left_alone.sole
+    assert_equal 2, into.facility_relationships.where(verification_status: "verified").count
+  end
+
+  test "a duplicate merged into the plant the file means leaves that plant's own details to the file" do
+    write_file("acme", org("Acme", website: "https://acme.com", facilities: [ item(name: "Acme Plant", type: "owns") ]))
+    load_seed
+    plant = Facility.find_by!(name: "Acme Plant")
+    copy = Facility.create!(name: "Acme Nuclear Plant", verification_status: "verified", verified_by: PERSON, verified_at: Time.current)
+    assert Directory::FactWriter.merge_facility(from_id: copy.id, into_id: plant.id, by: PERSON).ok?
+    write_file("acme", org("Acme", website: "https://acme.com", facilities: [ item(name: "Acme Nuclear Plant", type: "owns", status: "operating") ]))
+    File.write(facilities_file, { "facilities" => [ { "name" => "Acme Nuclear Plant", "other_names" => [ "Acme Plant" ] } ] }.to_yaml)
+    again = load_seed
+
+    assert_equal "operating", plant.reload.status
+    assert_empty again.left_alone
+  end
+
+  test "a plant a person renamed, with a duplicate merged in, still takes its details from the file" do
+    write_file("acme", org("Acme", website: "https://acme.com", facilities: [ item(name: "Acme Plant", type: "owns") ]))
+    File.write(facilities_file, { "facilities" => [ { "name" => "Acme Plant", "other_names" => [ "Acme Center" ] } ] }.to_yaml)
+    load_seed
+    plant = Facility.find_by!(name: "Acme Plant")
+    plant.aliases.destroy_all
+    copy = Facility.create!(name: "Acme Center", verification_status: "verified", verified_by: PERSON, verified_at: Time.current)
+    assert Directory::FactWriter.merge_facility(from_id: copy.id, into_id: plant.id, by: PERSON).ok?
+    assert Directory::FactWriter.write(:facility, { id: plant.id, name: "Acme Station" },
+      verification: { status: "verified", by: PERSON, reason: "Its name now" }).ok?
+    write_file("acme", org("Acme", website: "https://acme.com", facilities: [ item(name: "Acme Plant", type: "owns", status: "operating") ]))
+    again = load_seed
+
+    assert_equal [ "Acme Station", "operating" ], plant.reload.values_at(:name, :status)
+    assert_empty again.left_alone
+  end
 end

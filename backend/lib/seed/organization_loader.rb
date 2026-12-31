@@ -51,6 +51,8 @@ module Seed
       # Sites whose person-given name stood over the file's (#967), by the
       # file's name normalized: the rest of the load finds them by id.
       @kept_sites = {}
+      # The names each file gives one company, by slug, and one plant, normalized (read_names).
+      @company_names, @plant_names = {}, []
     end
 
     # Per kind, the rows the seed created, changed (an existing fact it
@@ -184,6 +186,7 @@ module Seed
         raise Error, "Seed failed, nothing was written:\n  #{@errors.join("\n  ")}" if @errors.any?
         shared = shared_domains(docs)
 
+        read_names(docs, facilities)
         docs.each { |slug, doc| merge_former_organizations(slug, doc) }
         facilities.each { |facility| rename_from_former_name(facility) }
         # Organizations first, so relationships can find the other side.
@@ -276,11 +279,42 @@ module Seed
         type.constantize.where(id: found.to_a, verification_status: "unpublished")
       end
 
-      # Of those, the ones that went by the file's name: a link the file states
-      # to the kept record by its own name is another fact.
+      # Of those, the ones that went by the file's name, or by another name the
+      # files give the same company or plant (a merge moves its other names to
+      # the kept record, so they no longer say whose they were). A link the file
+      # states to the kept record by its own name is another fact.
       def merged_as(type, id, name)
         same = "#{type}Alias".constantize
-        merged_into(type, id).select { |record| same.normalize(record.name) == same.normalize(name.to_s) }.map(&:id)
+        wanted = same.normalize(name.to_s)
+        merged = merged_into(type, id).to_a
+        named = merged.select { |record| same.normalize(record.name) == wanted }
+        return named.map(&:id) if named.any? || merged.empty? || filed_under?(type.constantize.find(id), wanted)
+
+        merged.select { |record| filed_under?(record, wanted) }.map(&:id)
+      end
+
+      # Whether the files give this company or plant the (normalized) name.
+      def filed_under?(record, name)
+        return @company_names.fetch(record.slug, []).include?(name) if record.is_a?(Organization)
+
+        # With the names it had before someone renamed it.
+        renames = VerificationEvent.where(subject: record).where("changed_values ? 'name'").pluck(:changed_values)
+        own = [ record.name, *renames.flat_map { |changed| Array(changed["name"]) } ].compact.map { |each| FacilityAlias.normalize(each) }
+        own.include?(name) || @plant_names.any? { |names| names.include?(name) && names.intersect?(own.to_set) }
+      end
+
+      def read_names(docs, facilities)
+        names = ->(kind, entry, others) { [ entry["name"], *entry[others] ].compact_blank.to_set { |name| kind.normalize(name) } }
+        @company_names = docs.transform_values { |doc| names.(OrganizationAlias, doc, "aliases") }
+        @plant_names = facilities.map { |entry| names.(FacilityAlias, entry, "other_names") }
+      end
+
+      # The plant a person merged into this one, when the file's name means
+      # that plant and not the one kept: the kept one's name and details stand.
+      def merged_away(facility, name)
+        return if facility.nil? || filed_under?(facility, FacilityAlias.normalize(name.to_s))
+
+        Facility.find_by(id: merged_as("Facility", facility.id, name).first)
       end
 
       # One sources row per URL. Sources belong to the data quality module,
@@ -667,9 +701,11 @@ module Seed
 
           former = Array(entry["other_names"]).lazy.filter_map { |name| Directory::Lookup.facility(name:) }.first or return
         end
-        # Decided against under its former name: found by id for the rest of the
-        # load, so it's left alone, never made again under the new name.
-        if leave_alone?("facilities.yml", Facility.find(former.id))
+        # Decided against, or merged away, under its former name: found by id for
+        # the rest of the load, so it's left alone, never made again under the
+        # new name, and the plant it was merged into isn't renamed.
+        former = Facility.find(former.id)
+        if leave_alone?("facilities.yml", merged_away(former, entry["name"]) || former)
           @kept_sites[FacilityAlias.normalize(entry["name"])] = former.id
           return
         end
@@ -704,10 +740,7 @@ module Seed
         facility = Facility.find_by(id: plant_named(name)&.id) or return
         return if leave_alone?("facilities.yml", facility)
         # The entry's plant was merged into another, which keeps its own details.
-        if FacilityAlias.normalize(facility.name) != FacilityAlias.normalize(name)
-          away = merged_as("Facility", facility.id, name).first
-          return if away && leave_alone?("facilities.yml", Facility.find(away))
-        end
+        return if leave_alone?("facilities.yml", merged_away(facility, name))
         approved = approved_fields(facility)
 
         FACILITY_FIELDS.each do |field|
@@ -824,6 +857,10 @@ module Seed
         # A site whose person-given name was kept is found by id (#967).
         existing = kept_site(item["name"]) || Facility.find_by(id: Directory::FactWriter.existing(:facility, attributes))
         return if leave_alone?(slug, existing)
+        # Merged into another plant, which keeps its own details: only the link goes there.
+        if leave_alone?(slug, merged_away(existing, item["name"]))
+          return Directory::FactWriter::Result.new(kind: :facility, id: existing.id, created: false, errors: [])
+        end
         if keep_approved(slug, existing, attributes).any?
           # Named by id so the write can't miss it; without the file's name, so a
           # plant found by an alias keeps its own, as a write by name does (Copilot, #963).
