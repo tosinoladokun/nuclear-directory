@@ -30,12 +30,6 @@ relationships:
   quote: In early 2023, DOE awarded ConverDyn (the marketing arm for the Metropolis Works Plant) a $14 million award for conversion services supporting the domestic uranium reserve.
   published: 2024-03
   confidence: 1.0
-- type: subsidiary_of
-  to: Solstice Advanced Materials
-  description: "ConverDyn is a partnership of General Atomics and Solstice Advanced Materials."
-  source_url: https://www.converdyn.com
-  quote: Our company, through a strategic partnership between industry giants General Atomics and Solstice Advanced Materials, operates at the forefront of the nuclear fuel cycle, ensuring the highest quality UF6.
-  confidence: 1.0
 facilities: []
 notes: 'Fuel sub-type: conversion. ConverDyn is the exclusive marketing agent for UF6 from Metropolis Works; it does not own or operate the plant (that is Solstice), so no org->facility link is recorded (no ''markets_for'' facility relationship type exists). Additional ConverDyn contracts seen but not linked because the counterparties are not seed orgs: Hadron Energy Uranium Conversion Services Agreement (Apr 2026, WNN 2026-05-07), KHNP and Energoatom (headlines only). S&P Global article on the NNSA award returned HTTP 403. HQ not stated on fetched pages. #63: HQ is the only company address on the contact page (not labeled "headquarters"). Fission tag is inferred: UF6 is fuel feed for nuclear power plants, which are fission plants.'
 description:

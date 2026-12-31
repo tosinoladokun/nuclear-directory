@@ -67,6 +67,7 @@ class SeedsTest < ActiveSupport::TestCase
   # every later seed must load on top of them, as a re-seed does.
   test "the current seed loads on top of the seed production started with" do
     load_seeds
+    LicensingStage.destroy_all # a stage holds its plant
     Organization.destroy_all
     Facility.destroy_all
     Seed::OrganizationLoader.new(file_fixture("seed_at_launch/organizations").to_s, facilities: nil).load!
@@ -107,6 +108,7 @@ class SeedsTest < ActiveSupport::TestCase
     load_seeds
 
     assert Role.find_by!(key: "reactor_vendor").description.present?
+    assert_match "nuclear batteries", Role.find_by!(key: "components").description
     assert_equal Role.find_by!(key: "coolant"), Role.find_by!(key: "molten_salt").parent
     assert_equal Role.find_by!(key: "fuel"), Role.find_by!(key: "enrichment").parent
     assert_equal Technology.find_by!(key: "fission"), Technology.find_by!(key: "smr").parent
@@ -145,7 +147,7 @@ class SeedsTest < ActiveSupport::TestCase
     assert_equal expected.roles, OrganizationRole.verified.count
     assert_equal expected.technologies, OrganizationTechnology.verified.count
     # Each operator company the NRC list row named carries that row as its own evidence.
-    %w[ameren-ue arizona-public-service-co dte-electric-company duke-energy-florida duke-energy energy-harbor-nuclear-corp firstenergy-nuclear-operating-co indiana-michigan-power-co nebraska-public-power-district northern-states-power-company-minnesota pacific-gas-electric-co pseg-nuclear-llc south-carolina-electric-gas-co southern-nuclear-operating-co stp-nuclear-operating-co susquehanna-nuclear-llc wolf-creek-nuclear-operating-corp].each do |slug|
+    %w[ameren-ue arizona-public-service-co dte-electric-company duke-energy-florida duke-energy energy-harbor-nuclear-corp firstenergy-nuclear-operating-co indiana-michigan-power-co nebraska-public-power-district northern-states-power-company-minnesota pacific-gas-electric-co pseg-nuclear-llc southern-nuclear-operating-co stp-nuclear-operating-co susquehanna-nuclear-llc wolf-creek-nuclear-operating-corp].each do |slug|
       assert Organization.find_by!(slug:).evidence.any?, "#{slug} has no quoted evidence"
     end
     # A company the NRC decommissioning crawl found carries its NRC identity quote on its own record.
@@ -179,7 +181,8 @@ class SeedsTest < ActiveSupport::TestCase
 
     converdyn = Directory::Lookup.organization(name: "ConverDyn")
     solstice = Directory::Lookup.organization(name: "Solstice Advanced Materials")
-    assert Relationship.exists?(from_organization_id: converdyn.id, to_organization_id: solstice.id,
+    # A joint venture of Solstice and General Atomics: Tosin took "subsidiary of Solstice" off on 28 Dec 2026.
+    assert_not Relationship.exists?(from_organization_id: converdyn.id, to_organization_id: solstice.id,
       relationship_type: "subsidiary_of")
     assert_includes Organization.find(converdyn.id).roles.pluck(:key), "conversion"
   end

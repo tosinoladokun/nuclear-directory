@@ -1,0 +1,20 @@
+# The company page came from the crawl (Tosin approved it 19 Nov 2026). This file adds its plant link; Tosin asked for the facility on 27 Dec 2026.
+name: NANO Nuclear Energy
+legal_name: NANO Nuclear Energy Inc.
+status: active
+roles:
+- key: reactor_vendor
+  source_url: https://www.federalregister.gov/documents/2026/05/26/2026-10419/university-of-illinois-urbana-champaign-construction-permit-application
+  quote: proposed research reactor would be based on NANO Nuclear Energy Inc. technology
+  published: '2026-05-26'
+  confidence: 1.0
+technologies: []
+relationships: []
+facilities:
+- name: U. of I. KRONOS MMR
+  type: vendor_for
+  source_url: https://www.federalregister.gov/documents/2026/05/26/2026-10419/university-of-illinois-urbana-champaign-construction-permit-application
+  quote: proposed research reactor would be based on NANO Nuclear Energy Inc. technology
+  published: '2026-05-26'
+  confidence: 1.0
+notes: 'The Federal Register quote starts mid-sentence because a page marker sits inside the sentence on the page. The KITE test facility in Oak Brook, IL and the unclosed purchase of Radnostix fuel assets in New Mexico are not recorded here.'
