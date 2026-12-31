@@ -158,20 +158,21 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the info pages are one About set: a menu, a plain summary, glance facts, short sections and a last-updated line (#660)" do
     { about_path => %w[what built data who contact], data_path => %w[what download schema agents licence cite],
+      api_docs_path => %w[start companies plants categories answers limits licence],
       privacy_path => %w[collect counts agents cookie corrections errors hosting contact], bot_path => %w[identity behaviour blocking contact],
       disclaimer_path => %w[sources currency advice endorsement mistakes] }.each do |path, sections|
       get path
-      assert_select "nav.nd-idx[aria-label='About this site'] a", 5
+      assert_select "nav.nd-idx[aria-label='About this site'] a", 6
       assert_select "nav.nd-idx a[aria-current=page]", 1
       assert_select "h1.nd-info__title + p.nd-info__summary"
       assert_select "strong", text: "In short:", count: 0
       assert_select ".nd-glance dt", minimum: 3
       assert_equal sections, css_select("section h2").map { |h| h["id"] }, path
-      assert_select ".nd-info__updated", path == privacy_path ? /Last updated December 2026/ : /Last updated October 2026/
+      assert_select ".nd-info__updated", path.in?([ privacy_path, api_docs_path ]) ? /Last updated December 2026/ : /Last updated October 2026/
     end
 
     get privacy_path
-    assert_equal [ "What we collect", "Analytics", "AI agents (MCP)", "Cookies", "Corrections", "Error reports", "Hosting", "Questions" ], css_select("section h2").map(&:text)
+    assert_equal [ "What we collect", "Analytics", "AI agents and the API", "Cookies", "Corrections", "Error reports", "Hosting", "Questions" ], css_select("section h2").map(&:text)
     get disclaimer_path
     assert_equal %w[Sources Accuracy Advice Endorsement Corrections], css_select("section h2").map(&:text)
   end
@@ -348,7 +349,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the privacy page says what an AI agent's question records, and for how long (#1058)" do
     get privacy_path
-    assert_select "section[aria-labelledby=agents] h2", "AI agents (MCP)"
+    assert_select "section[aria-labelledby=agents] h2", "AI agents and the API"
     assert_select "section[aria-labelledby=agents] p", /which tool it used.*those words aren't recorded/
     assert_select "section[aria-labelledby=agents] p", /don't receive your conversation.*holds no IP address/
     assert_select "section[aria-labelledby=agents] p", /held in our server's memory to count requests over one minute/

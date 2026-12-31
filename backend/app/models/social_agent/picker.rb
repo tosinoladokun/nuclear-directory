@@ -23,7 +23,6 @@ class SocialAgent::Picker
   # news posts are an occasional extra for later). news, link, new_company and spotlight.
   def self.kinds = ENV.fetch("SOCIAL_POST_KINDS", "spotlight").split(",").map(&:strip).compact_blank
   ALL_KINDS = %w[news link new_company spotlight].freeze
-  SPOTLIGHT_COOLDOWN = 8.weeks
   # Where a headquarters with no source comes from: not a source outside the directory (the writer says "the directory lists").
   OWN_RECORD = "the directory's own record".freeze
   # The agent tries the first TRIES (5) usable candidates, so ten eligible spotlights are plenty; and no more than SPOTLIGHT_MAX_TRIES companies are built
@@ -128,16 +127,18 @@ class SocialAgent::Picker
 
     # 'Meet a company' (#883): a published company whose page has a sourced description and website, complete profiles first
     # (a description, headquarters, what it works on and a deal, each sourced), then the most connected, then the newest. Never one
-    # spotlighted in the last eight weeks. Its facts are only what the page shows (CompanyProfile) and its source is the company's own site.
+    # spotlighted in the last eight weeks (SocialPost::COMPANY_PAUSE). Its facts are only what the page shows (CompanyProfile) and its source is the company's own site.
     def spotlights
-      recent = SocialPost.where.not(id: @except).where.not(status: %w[cancelled blocked failed]).where(subject_type: "Organization", created_at: (@now - SPOTLIGHT_COOLDOWN)..).select(:subject_id)
-      # And never one this platform already sent (any age): the one-send index (index_social_posts_one_send) would refuse its second send, so a
-      # repeat after eight weeks needs its own send identity first (tracked: #895).
-      sent = SocialPost.where.not(id: @except).where(subject_type: "Organization", platform: @platform, status: SocialPost::SENT).select(:subject_id)
+      # By the day each goes or went out, on any platform: a post loaded in December for late January counts from January (#895).
+      companies = SocialPost.where.not(id: @except).where(subject_type: "Organization")
+      day = @now.in_time_zone(SocialAgent::ZONE).to_date
+      recent = companies.where.not(status: %w[cancelled blocked failed]).where("COALESCE(#{SocialPost::PUBLISHED_DAY}, social_posts.send_on, #{SocialPost::LOCAL_DAY.('created_at')}) > ?", day - SocialPost::COMPANY_PAUSE).select(:subject_id)
+      # And never one with a post on this platform that may have gone out, however old: the database would refuse the next (social_posts_company_pause).
+      unsettled = companies.unsettled.where(platform: @platform).select(:subject_id)
       # Nothing open on it (DQ): no candidate waiting for review and no pending take-off proposal.
       open = Candidate.where(subject_type: "Organization", status: %w[new matched needs_review]).select(:subject_id)
       proposed = TakeoffProposal.where(subject_type: "Organization", status: "pending").select(:subject_id)
-      pool = Organization.published.where.not(description: [ nil, "" ]).where.not(website: [ nil, "" ]).where.not(slug: self.class.holds.keys).where.not(id: recent).where.not(id: sent).where.not(id: open).where.not(id: proposed).to_a
+      pool = Organization.published.where.not(description: [ nil, "" ]).where.not(website: [ nil, "" ]).where.not(slug: self.class.holds.keys).where.not(id: recent).where.not(id: unsettled).where.not(id: open).where.not(id: proposed).to_a
       return [] if pool.empty?
 
       links = Relationship.published.where(from_organization_id: pool.map(&:id)).group(:from_organization_id).count

@@ -44,6 +44,22 @@ class UnitLinksTest < ActionDispatch::IntegrationTest
     assert_select ".nd-lines a[href='#{row}'][data-turbo=false]", 1
   end
 
+  test "the word unit before the number changes nothing, and a plant name covering several units doesn't hide one of them" do
+    vogtle = cite!(plant("Plant Vogtle", facility_type: "power_reactor", status: "operating"))
+    vogtle.aliases.create!(alias: "Plant Vogtle Units 3 & 4")
+    three, _ = %w[3 4].map { |n| cite!(plant("Vogtle #{n}", parent: vogtle, status: "operating")) }
+    cases = { "browns ferry unit 2" => row, "Browns Ferry Unit-2" => row, "vogtle 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}",
+      "vogtle unit 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}", "vogtle units 3" => "/plants/#{vogtle.slug}#unit-#{three.slug}",
+      "vogtle units 3 & 4" => "/plants/#{vogtle.slug}" }
+    cases.each do |q, href|
+      [ search_path(q:), companies_path(q:) ].each do |path|
+        get path
+        assert_select "a[href='#{href}']", 1, path
+        assert_no_match(/No exact match/, response.body, path)
+      end
+    end
+  end
+
   test "a search for the plant, or one that fits several units, goes to the top of the page" do
     [ "browns ferry", "browns" ].each do |q|
       get search_path(q:)

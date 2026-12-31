@@ -60,7 +60,7 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     cite!(company("Kairos Power"))
     cite!(plant("Plant Vogtle"))
     [ root_path, companies_path, companies_path(category: "reactor-developers"), companies_path(tag: "fusion"),
-      company_path(slug: "kairos-power"), plant_path(slug: "plant-vogtle"), about_path, data_path, privacy_path, disclaimer_path,
+      company_path(slug: "kairos-power"), plant_path(slug: "plant-vogtle"), about_path, data_path, api_docs_path, privacy_path, disclaimer_path,
       bot_path, updates_path ].each do |path|
       get path
 

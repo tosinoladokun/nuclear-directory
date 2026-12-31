@@ -143,12 +143,16 @@ class DirectoryListing
 
     normalized = FacilityAlias.normalize(query)
     aliased = normalized.present? ? FacilityAlias.where("normalized_alias LIKE ?", like(normalized)).select(:facility_id) : []
-    named = ->(scope) { scope.where(*loose_name("facilities.name")).or(scope.where(id: aliased)) }
     ids = plants.map(&:id)
     sourced = Evidence.where(subject_type: "Facility").select(:subject_id)
-    units = named.(Facility.published.where(parent_id: ids).where(id: sourced)).includes(:aliases)
+    listed = Facility.published.where(parent_id: ids, id: sourced)
+    units = listed.where(*loose_name("facilities.name")).or(listed.where(id: aliased)).includes(:aliases)
       .select { |unit| (query.scan(/\d+/) - [ unit.name, *unit.aliases.map(&:alias) ].join(" ").scan(/\d+/)).empty? }.group_by(&:parent_id)
-    units.except(*named.(Facility.where(id: ids)).pluck(:id)).select { |_, matched| matched.one? }.transform_values(&:first)
+    # "Plant Vogtle Units 3 & 4" covers several units, so it doesn't answer a search for one of them.
+    several = '\m\d{1,3}\M.*\m\d{1,3}\M'
+    plants_named = Facility.where(id: ids).where(*loose_name("facilities.name")).where("facilities.name !~ ?", several).ids +
+      (normalized.present? ? FacilityAlias.where(facility_id: ids).where("normalized_alias LIKE ? AND normalized_alias !~ ?", like(normalized), several).pluck(:facility_id) : [])
+    units.except(*plants_named).select { |_, matched| matched.one? }.transform_values(&:first)
   end
 
   # The same listing, matching close names instead of exact text.
@@ -418,16 +422,17 @@ class DirectoryListing
 
     # A name matches the search as typed, or with spacing and punctuation
     # ignored ("next era" finds NextEra), or with every word of it somewhere
-    # in the name ("brown ferry" finds Browns Ferry) (#431).
+    # in the name ("brown ferry" finds Browns Ferry) (#431). Units are stored
+    # without the word, so "browns ferry unit 2" also reads as "browns ferry 2" (#136).
     def loose_name(column)
-      compact = query.downcase.gsub(/[^a-z0-9]/, "")
+      compacts = [ query, query.gsub(/\bunits?\W*(?=\d)/i, "") ].map { |text| text.downcase.gsub(/[^a-z0-9]/, "") }.uniq
       tokens = query.downcase.scan(/[a-z0-9]+/)
       # A short token ("5" in "Vogtle Unit 5") would match anywhere, so the
       # every-word match isn't used then: it would find Unit 3.
       words = tokens.any? { |word| word.length < 2 } ? [] : tokens
       sql = [ "#{column} ILIKE ?" ]
       binds = [ like(query) ]
-      if compact.length >= 3
+      compacts.select { |compact| compact.length >= 3 }.each do |compact|
         sql << "regexp_replace(lower(#{column}), '[^a-z0-9]', '', 'g') LIKE ?"
         binds << like(compact)
       end

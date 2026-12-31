@@ -788,3 +788,31 @@ facilities:
 - name: James A. FitzPatrick
   other_names:
   - James A Fitzpatrick
+- name: U. of I. KRONOS MMR
+  other_names:
+  - U. of I. KRONOS Micro Modular Reactor
+  facility_type:
+    value: research_reactor
+    source_url: https://www.federalregister.gov/documents/2026/05/26/2026-10419/university-of-illinois-urbana-champaign-construction-permit-application
+    quote: The U.S. Nuclear Regulatory Commission (NRC) has accepted for review and docketed an application from the University of Illinois Urbana-Champaign (U. of I.) for a construction permit for a research reactor to be built on the U. of I. campus in Champaign, Illinois.
+    published: '2026-05-26'
+    confidence: 1.0
+  status:
+    value: planned
+    source_url: https://www.federalregister.gov/documents/2026/05/26/2026-10419/university-of-illinois-urbana-champaign-construction-permit-application
+    quote: The U.S. Nuclear Regulatory Commission (NRC) has accepted for review and docketed an application from the University of Illinois Urbana-Champaign (U. of I.) for a construction permit for a research reactor to be built on the U. of I. campus in Champaign, Illinois.
+    published: '2026-05-26'
+    confidence: 1.0
+    note: The NRC is still reviewing the construction permit application (NRC project page read 28 Dec 2026), so planned, not under_construction.
+  city:
+    value: Champaign
+    source_url: https://www.federalregister.gov/documents/2026/05/26/2026-10419/university-of-illinois-urbana-champaign-construction-permit-application
+    quote: The U.S. Nuclear Regulatory Commission (NRC) has accepted for review and docketed an application from the University of Illinois Urbana-Champaign (U. of I.) for a construction permit for a research reactor to be built on the U. of I. campus in Champaign, Illinois.
+    published: '2026-05-26'
+    confidence: 1.0
+  state:
+    value: IL
+    source_url: https://www.federalregister.gov/documents/2026/05/26/2026-10419/university-of-illinois-urbana-champaign-construction-permit-application
+    quote: The U.S. Nuclear Regulatory Commission (NRC) has accepted for review and docketed an application from the University of Illinois Urbana-Champaign (U. of I.) for a construction permit for a research reactor to be built on the U. of I. campus in Champaign, Illinois.
+    published: '2026-05-26'
+    confidence: 1.0

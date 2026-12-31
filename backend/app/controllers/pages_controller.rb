@@ -3,6 +3,7 @@
 class PagesController < ApplicationController
   def about; end
   def data; end
+  def api; end
   def privacy; end
   def disclaimer; end
   def bot; end

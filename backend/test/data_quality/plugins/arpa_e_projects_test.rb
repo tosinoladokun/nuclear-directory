@@ -116,6 +116,31 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     refute_includes plugin.extract(source, nil).map { |c| c[:kind] }, "deal_term"
   end
 
+  # Johns Hopkins, as ARPA-E's index gave it on 31 Dec 2026 (trimmed).
+  test "a project with no release date takes its own start date; one with neither proposes no award" do
+    fields = { "title" => "Addressing the Cesium Problem for Negative Hydrogen Ion Sources", "award" => "500,000", "release_date" => nil,
+      "location" => "Baltimore, MD", "status" => "Active", "term_start" => "May 22 2026", "term_end" => "May 21 2028",
+      "organization" => [ { "attributes" => { "title" => "Johns Hopkins University" } } ], "related_programs" => [ { "fields" => { "title" => "IGNIITE 2025" } } ] }
+    waiting = fields.merge("title" => "HORNIG", "award" => nil, "status" => "Selected", "term_start" => nil)
+    data = [ fields, waiting ].each_with_index.map { |each, n| { attributes: { fields: each.merge("urls" => [ "/programs-and-initiatives/#{n}" ]) } } }
+    stub_request(:get, %r{technology_sub%5D=81}).to_return(body: { data: }.to_json)
+    crawl
+
+    active, selected = Array.new(2) { |n| projects.find_by!(url: "https://arpa-e.energy.gov/programs-and-initiatives/#{n}") }
+    assert_includes active.content_text, "Started: May 22 2026"
+    term = plugin.extract(active, nil).find { |claim| claim[:kind] == "deal_term" }
+    assert_equal [ "500000", "2026-05-22" ], term[:payload].values_at("amount_usd", "starts_on")
+    assert_equal %w[organization organization relationship], plugin.extract(selected, nil).map { |claim| claim[:kind] }
+  end
+
+  test "a project with a release date keeps it, and its stored line doesn't change" do
+    body = JSON.parse(file_fixture("arpa_e/fission.json").read)
+    body["data"].each { |row| row["attributes"]["fields"]["term_start"] = "Jan 01 2020" }
+    stub_request(:get, %r{technology_sub%5D=74}).to_return(body: body.to_json)
+    crawl
+    assert_empty projects.select { |source| source.content_text.include?("Started:") }
+  end
+
   test "the night's claims match without write errors (29 Oct: awards lacked a start)" do
     crawl
     DataQuality::Stages::Extract.call(plugin:)

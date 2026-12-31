@@ -109,6 +109,11 @@ class DataQuality::Plugins::EiaGenerators < DataQuality::Plugin
       .filter_map { |other| (month = month_number(other.url)) && month < current ? [ month, other.id ] : nil }.sort.map(&:last)
   end
 
+  # Only plants and units (#242): files read before #227 also proposed operators,
+  # which no later file does. Counted, the published ones were over a quarter of
+  # what EIA supported, so every monthly check was skipped as a broken page.
+  def dropped_check_kinds = %w[facility]
+
   # "september_generator2026.xlsx" as a month count, or nil.
   def month_number(url)
     month, year = url.to_s.match(/(#{MONTH_NAMES_RE})_generator(\d{4})\.xlsx/i)&.captures

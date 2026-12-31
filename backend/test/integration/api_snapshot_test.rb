@@ -221,5 +221,11 @@ class ApiSnapshotTest < ActionDispatch::IntegrationTest
     get "/api/snapshot.json"
     assert_response :too_many_requests
     assert_equal "*", response.headers["Access-Control-Allow-Origin"]
+
+    # An IPv6 block (/64) has one count.
+    Api::SnapshotsController::RATE_LIMIT.times { |n| get "/api/snapshot.json", headers: { "REMOTE_ADDR" => "2001:db8:1:2::a#{n}" } }
+    assert_response :success
+    get "/api/snapshot.json", headers: { "REMOTE_ADDR" => "2001:db8:1:2::ffff" }
+    assert_response :too_many_requests
   end
 end

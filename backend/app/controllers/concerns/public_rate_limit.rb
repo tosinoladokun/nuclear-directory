@@ -70,6 +70,17 @@ module PublicRateLimit
     end
   end
 
+  # The IP, or for IPv6 its /64: one host can't rotate addresses inside its block (#864).
+  def self.client_key(ip)
+    address = IPAddr.new(ip).native
+    address.ipv6? ? "#{address.mask(64)}/64" : address.to_s
+  rescue IPAddr::Error
+    ip.to_s
+  end
+
+  # The same, hashed: what the open endpoints (/api/v1, /api/snapshot.json, /mcp) count by.
+  def self.hashed_client_key(ip) = Digest::SHA256.hexdigest("#{client_key(ip)}:#{Rails.application.secret_key_base}")
+
   private
     def rate_limit_exempt?
       !PublicRateLimit.enabled || self.class.name.start_with?("Admin::", "Api::") || live_admin_session? ||
@@ -81,13 +92,7 @@ module PublicRateLimit
         ("ai-crawler" if AiCrawlerRanges.verified?(request.remote_ip, request.user_agent))
     end
 
-    # The IP, or for IPv6 its /64: one host can't rotate addresses inside its block (#864).
-    def client_key
-      address = IPAddr.new(request.remote_ip)
-      address.ipv6? ? "#{address.mask(64)}/64" : address.to_s
-    rescue IPAddr::Error
-      request.remote_ip.to_s
-    end
+    def client_key = PublicRateLimit.client_key(request.remote_ip)
 
     def limited!
       # One log line per IP a minute: a hammering crawler mustn't flood the logs (Infra).

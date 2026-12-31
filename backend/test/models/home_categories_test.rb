@@ -1,42 +1,120 @@
 require "test_helper"
 require_relative "../support/directory_builders"
 
-# Which names each home page card shows (#362; Tosin, 17 Oct).
+# Which names each home page card shows (#362): a new set of companies each day (#1143), plants by their links.
 class HomeCategoriesTest < ActiveSupport::TestCase
   include DirectoryBuilders
 
-  def card(key) = HomeCategories.cards.find { |c| c.category.key == key }
-  def names(key) = card(key).records.map(&:name)
+  DAY = Date.new(2026, 12, 29)
+
+  def card(key, day: DAY) = HomeCategories.cards(day:).find { |c| c.category.key == key }
+  def names(key, day: DAY) = card(key, day:).records.map(&:name)
+  READY = { description: "Reactor developer.", website: "https://example.com" }.freeze
+  def developers(count, label = "Ready", **attributes) = Array.new(count) { |n| cite!(company("#{label} #{n}", roles: [ @vendor ], **attributes)) }
 
   setup do
     @vendor = role("reactor_vendor")
     @plant = cite!(plant("Plant Vogtle", facility_type: "power_reactor", status: "operating"))
   end
 
-  test "the three companies with the most sourced links, ties by name" do
-    big = cite!(company("Westinghouse", roles: [ @vendor ]))
-    %w[Alpha Beta Gamma].each { |name| cite!(link(big, "supplies", cite!(company(name)))) }
-    mid = cite!(company("Kairos Power", roles: [ @vendor ]))
-    cite!(link(mid, "owns", @plant))
-    cite!(company("Oklo", roles: [ @vendor ]))
-    cite!(company("NuScale Power", roles: [ @vendor ]))
+  test "three new companies a day, the same all day, and everyone gets a turn before anyone comes back" do
+    all = developers(8, **READY).map(&:name)
+    days = (0...80).map { |n| names("reactor-developers", day: DAY + n) }
 
-    assert_equal [ "Westinghouse", "Kairos Power", "NuScale Power" ], names("reactor-developers"), "Oklo ties NuScale on 0 and loses on name"
-    assert_equal 4, card("reactor-developers").count
+    assert_equal days.first, names("reactor-developers"), "the same set all day"
+    days.each_cons(3) { |run| assert_equal all.sort, run.flatten.uniq.sort, "8 companies, 3 a day: all shown within any 3 days" }
+    days.each_cons(2) { |today, tomorrow| assert_empty today & tomorrow }
+    assert_operator days.map(&:sort).uniq.size, :>, 8, "not the same groups of three each round"
+    assert_equal 8, card("reactor-developers").count
     assert card("reactor-developers").more?
   end
 
-  test "a company shows on one card only: a later card skips it and the next one fills the spot, counts unchanged" do
-    fuel = role("fuel")
-    kairos = cite!(company("Kairos Power", roles: [ @vendor, fuel ]))
-    cite!(link(kairos, "owns", @plant))
-    cite!(company("Oklo", roles: [ @vendor ]))
-    %w[Centrus Orano Urenco Cameco].each { |name| cite!(company(name, roles: [ fuel ])) }
+  test "the day turns at midnight Pacific" do
+    travel_to(Time.utc(2026, 12, 30, 7, 59)) { assert_equal Date.new(2026, 12, 29), HomeCategories.today }
+    travel_to(Time.utc(2026, 12, 30, 8, 0)) { assert_equal Date.new(2026, 12, 30), HomeCategories.today }
+    travel_to(Time.utc(2026, 7, 1, 7, 0)) { assert_equal Date.new(2026, 7, 1), HomeCategories.today }
+  end
 
-    assert_includes names("reactor-developers"), "Kairos Power"
-    assert_not_includes names("fuel"), "Kairos Power", "shown under Developers, an earlier card"
-    assert_equal [ "Cameco", "Centrus", "Orano" ], names("fuel"), "the next ones by links, then name, fill the spots"
-    assert_equal 5, card("fuel").count, "the count is still the category's real total"
+  test "companies with a sourced description and a website come first; the others only fill a short card" do
+    ready = developers(2, **READY).map(&:name)
+    developers(2, "No website", description: "Reactor developer.")
+    developers(2, "No description", website: "https://example.com")
+    company("Unsourced Co", roles: [ @vendor ], **READY)
+    10.times do |n|
+      assert_equal ready, names("reactor-developers", day: DAY + n).first(2).sort, "day #{n}"
+      assert_equal 3, names("reactor-developers", day: DAY + n).size
+    end
+
+    third = cite!(company("Third Co", roles: [ @vendor ], **READY))
+    (10...20).each { |n| assert_equal [ *ready, third.name ].sort, names("reactor-developers", day: DAY + n).sort, "day #{n}" }
+  end
+
+  test "a company with news in the last 90 days takes turns too, without a description or a website; older or unapproved news doesn't count" do
+    developers(2, **READY)
+    news = ->(name, date, approved: true) do
+      item = NewsItem.create!(url: "https://example.com/#{name.parameterize}", title: "News", published_on: date, **verification(true), verified_by: approved ? "human:test" : "agent:test")
+      item.news_mentions.create!(subject: cite!(company(name, roles: [ @vendor ])))
+    end
+    news.("In The News", DAY - 90)
+    news.("Old News", DAY - 91)
+    news.("Unapproved News", DAY, approved: false)
+    news.("Dated Tomorrow", DAY + 1)
+
+    assert_equal [ "In The News", "Ready 0", "Ready 1" ], names("reactor-developers").sort
+  end
+
+  test "the day's set stays when a company becomes ready at noon; one unpublished is replaced" do
+    developers(6, **READY)
+    morning = names("reactor-developers")
+    developers(3, "Late", **READY)
+    assert_equal morning, names("reactor-developers"), "approvals during the day wait for tomorrow"
+    assert_empty names("reactor-developers", day: DAY + 1) & morning, "the unseen go first"
+
+    Organization.find_by!(name: morning.first).update_columns(verification_status: "unpublished")
+    after = names("reactor-developers")
+    assert_equal morning.drop(1), after.first(2)
+    assert_equal 3, after.uniq.size
+    assert_not_includes after, morning.first
+  end
+
+  test "a replacement taken from a later card is saved under its new one, and the later card finds another" do
+    fuel = role("fuel")
+    both = cite!(company("Both Co", roles: [ @vendor, fuel ], **READY))
+    first = developers(3, **READY)
+    HomePick.insert_all([ *first.map { |c| { shown_on: DAY, category: "reactor-developers", organization_id: c.id } }, { shown_on: DAY, category: "fuel", organization_id: both.id } ])
+    4.times { |n| cite!(company("Fuel #{n}", roles: [ fuel ], **READY)) }
+    assert_includes names("fuel"), "Both Co"
+
+    first.first.update_columns(verification_status: "unpublished")
+    assert_includes names("reactor-developers"), "Both Co"
+    assert_equal "reactor-developers", HomePick.find_by!(shown_on: DAY, organization_id: both.id).category
+    developers(1, "Late", **READY)
+    assert_includes names("reactor-developers"), "Both Co", "a company approved later doesn't take its spot today"
+    assert_equal 3, names("fuel").uniq.size
+    assert_not_includes names("fuel"), "Both Co"
+  end
+
+  test "a company shown under one category waits its turn under its others too" do
+    fuel = role("fuel")
+    cite!(company("Kairos Power", roles: [ @vendor, fuel ], **READY))
+    developers(5, **READY)
+    8.times { |n| cite!(company("Fuel #{n}", roles: [ fuel ], **READY)) }
+    days = (0...30).map { |n| HomeCategories.cards(day: DAY + n).reject { |c| c.category.plants }.flat_map { |c| c.records.map(&:name) } }
+
+    assert(days.all? { |all| all.size == 6 && all.uniq.size == 6 })
+    days.each_cons(2) { |today, tomorrow| assert_not((today & tomorrow).include?("Kairos Power")) }
+  end
+
+  test "a company shows on one card only: a later card skips it and another fills the spot, counts unchanged" do
+    fuel = role("fuel")
+    cite!(company("Kairos Power", roles: [ @vendor, fuel ]))
+    others = %w[Centrus Orano Urenco].each { |name| cite!(company(name, roles: [ fuel ])) }
+
+    10.times do |n|
+      assert_equal [ "Kairos Power" ], names("reactor-developers", day: DAY + n)
+      assert_equal others, names("fuel", day: DAY + n).sort, "Kairos already shows under Developers, an earlier card"
+    end
+    assert_equal 4, card("fuel").count, "the count is still the category's real total"
     assert card("fuel").more?
   end
 
@@ -48,26 +126,6 @@ class HomeCategoriesTest < ActiveSupport::TestCase
     assert_equal shown.uniq, shown
     assert_empty card("fuel").records, "both fuel companies already show under Developers"
     assert_equal 2, card("fuel").count
-  end
-
-  test "unsourced or unpublished links don't count" do
-    quiet = cite!(company("Quiet Co", roles: [ @vendor ]))
-    link(quiet, "owns", @plant) # no source
-    3.times { |i| link(quiet, "supplies", cite!(company("Hidden #{i}", verified: false))) }
-    loud = cite!(company("Loud Co", roles: [ @vendor ]))
-    cite!(link(loud, "owns", @plant))
-
-    assert_equal [ "Loud Co", "Quiet Co" ], names("reactor-developers")
-  end
-
-  test "investors rank by how many companies they fund, not by their links" do
-    a, b, c = %w[A B C].map { |name| cite!(company("Startup #{name}")) }
-    big = cite!(company("Big Fund"))
-    cite!(link(big, "funds", a), link(big, "invests_in", a), link(big, "supplies", b), link(big, "supplies", c)) # 4 links, funds 1
-    spread = cite!(company("Spread Ventures"))
-    cite!(link(spread, "invests_in", a), link(spread, "invests_in", b)) # 2 links, funds 2
-
-    assert_equal [ "Spread Ventures", "Big Fund" ], names("investors")
   end
 
   test "Plants and sites is the last card, ranked by sourced links" do

@@ -1,6 +1,6 @@
 # "Report a correction" (#44): a short anonymous form, prefilled with the
 # fact or page it's about. A hidden honeypot field catches bots, and a
-# rate limit keyed on a salted hash of the visitor's IP (kept only in the
+# rate limit keyed on a salted hash of the visitor's IP, or its IPv6 /64 (kept only in the
 # cache, never in the database) stops floods.
 class CorrectionsController < ApplicationController
   RATE_LIMIT = 5
@@ -9,7 +9,7 @@ class CorrectionsController < ApplicationController
   RATE_LIMIT_STORE = Rails.env.test? ? ActiveSupport::Cache::MemoryStore.new : Rails.cache
 
   rate_limit to: RATE_LIMIT, within: 10.minutes, only: :create, store: RATE_LIMIT_STORE,
-    by: -> { Digest::SHA256.hexdigest("#{request.remote_ip}:#{Date.current}:#{Rails.application.secret_key_base}") },
+    by: -> { Digest::SHA256.hexdigest("#{PublicRateLimit.client_key(request.remote_ip)}:#{Date.current}:#{Rails.application.secret_key_base}") },
     with: -> { too_many }
 
   def new

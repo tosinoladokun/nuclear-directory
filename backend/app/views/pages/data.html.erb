@@ -30,6 +30,7 @@
       <% published_dataset[:tables].each do |table| %>
         <li><%= table.tr("_", " ").upcase_first %>: <%= link_to "CSV", "#{raw}/#{table}.csv", class: "nd-link", rel: "noopener noreferrer" %> · <%= link_to "JSON", "#{raw}/#{table}.json", class: "nd-link", rel: "noopener noreferrer" %></li>
       <% end %>
+      <li>To look up one company or plant instead of downloading a table, use <%= link_to "the API", api_docs_path, class: "nd-link" %>.</li>
       <li>Every release, with its README, data dictionary and changelog: <%= link_to "the data repository", repo, class: "nd-link", rel: "noopener noreferrer" %>.</li>
       <li>Archived with a DOI on <%= link_to "Zenodo", "https://doi.org/#{StructuredDataHelper::DATASET_DOI}", class: "nd-link", rel: "noopener noreferrer" %>.</li>
     </ul>

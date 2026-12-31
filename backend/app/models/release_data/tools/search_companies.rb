@@ -25,9 +25,15 @@ class ReleaseData::Tools::SearchCompanies < ReleaseData::Tools::Base
   end
 
   def call(query: nil, bucket: nil, role: nil, technology: nil, hq_state: nil, limit: nil)
-    words = query.to_s.squish.downcase.presence
-    raise ReleaseData::Tools::Refused, "Give at least one of #{INPUTS.join(', ')}." unless [ words, bucket, role, technology, hq_state ].any?(&:present?)
+    raise ReleaseData::Tools::Refused, "Give at least one of #{INPUTS.join(', ')}." unless [ query.to_s.squish, bucket, role, technology, hq_state ].any?(&:present?)
 
+    found = matching(query:, bucket:, role:, technology:, hq_state:)
+    { total: found.size, companies: found.first(capped(limit, default: DEFAULT_LIMIT, max: MAX_LIMIT)).map { |company| company.slice(*FIELDS) } }
+  end
+
+  # Every company that fits, in order; the public API (ReleaseData::PublicApi) pages through them.
+  def matching(query: nil, bucket: nil, role: nil, technology: nil, hq_state: nil)
+    words = query.to_s.squish.downcase.presence
     found = release.companies.values.select do |company|
       (words.nil? || names(company).any? { |name| name.include?(words) }) &&
         (bucket.blank? || Array(company["buckets"]).include?(bucket)) &&
@@ -36,8 +42,7 @@ class ReleaseData::Tools::SearchCompanies < ReleaseData::Tools::Base
         (hq_state.blank? || company["hq_state"] == hq_state.upcase)
     end
     # A name that is or starts with the words comes first.
-    found = found.sort_by { |company| [ words && names(company).any? { |name| name.start_with?(words) } ? 0 : 1, company["name"].downcase ] }
-    { total: found.size, companies: found.first(capped(limit, default: DEFAULT_LIMIT, max: MAX_LIMIT)).map { |company| company.slice(*FIELDS) } }
+    found.sort_by { |company| [ words && names(company).any? { |name| name.start_with?(words) } ? 0 : 1, company["name"].downcase ] }
   end
 
   private

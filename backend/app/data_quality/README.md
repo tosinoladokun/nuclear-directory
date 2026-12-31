@@ -166,6 +166,10 @@ A nightly crawl doesn't put facts back in the review queue when they haven't cha
     quote is still in the stored source isn't dropped, even if the latest read has no claim for it.
   - A read that would drop more than a quarter of them flags nothing (`plugin.max_dropped_share`; NRC
     decommissioning's site pages, a few facts each, allow any share).
+  - Of a document with editions (`plugin.earlier_editions`), only the newest one read is checked, against all the earlier
+    ones: a plant missing from one month and back in the next isn't gone.
+  - Where a plug-in no longer proposes a kind it once did, only the kinds it still does are checked
+    (`plugin.dropped_check_kinds`; EIA's monthly file: plants and units, not the operators read before #227).
   - `plugin.dropped(kind)` suggests the change. For NRC, a unit gone from the operating
     list is suggested as shut down.
 
@@ -184,7 +188,9 @@ For each `new` or `matched` candidate:
      unedited approval from the same kind of source (`Differences.written_by_person`): the source is
      updating its own value, so the verifier checks it. A seed, an admin edit, a repair, a merge, an
      edited approval or another source makes a value a person's, and one such value keeps the whole
-     claim a conflict
+     claim a conflict. A facility's capacity that differs by under 1 MW, or coordinates that both differ by
+     under 0.01 degrees, isn't a conflict (`Differences.worth_review`, #243): the verifier checks it, and
+     the admin still shows both values
    - its quote isn't in the source as stored. Each plug-in defines that: `quote_in_source?`, by default
      the page's visible text, and for NRC a whole table row
    - its plug-in holds it for a person (`hold_for_review`), e.g. a unit NRC lists as decommissioning whose
@@ -464,6 +470,8 @@ reads them; an item naming nothing we have besides DOE isn't proposed. Every ite
 Nuclear Fission and Nuclear Fusion sub-areas. Each project is stored as its own source at its public page, as
 one labelled line, written only when new or changed. ARPA-E itself is proposed (alias ARPA-E); a name ending
 "(ACRONYM)" keeps the acronym as an alias. Each project is an award term under one link per recipient.
+An award starts on the project's release date or, when ARPA-E gives none, on the project's own start date; with neither,
+or with no amount, no award is proposed.
 Cancelled projects propose nothing. At most 5 new project pages are read a night.
 
 ## DOE loans
@@ -524,6 +532,19 @@ A plug-in can say a claim already includes everything another page says (`Plugin
 default); only `usaspending_doe_awards` does. Its link claim gives one total for every recipient that is the
 same company, and passes only while it matches all of those pages as the latest crawl read them. One such
 claim per company goes to a person; the others wait, then close themselves and add their pages as evidence.
+
+USAspending's search only goes back five years, so an old award leaves its answer. An award that's on the site
+stays in its recipient's stored rows, as last read, so the total doesn't fall (`kept_awards`). "On the site" means the
+company's DOE link is published, since its total counts the award, even while the award's own term waits for a person. It stays on one page
+only, the one with its newest claim, so an award that moved to another recipient isn't counted twice. The crawl's
+stats count these as `kept`, and as `kept_unreadable` when neither the stored rows nor a claim's quote has its row.
+A waiting award that today's searches would leave out, because it isn't about nuclear work, isn't kept
+(`not_kept_off_topic`).
+
+One that isn't over yet is also counted as `kept_still_running`. It may have been cut below the search's smallest
+amount, or cancelled, so each gets one "no longer listed" item for a person (`asked`). If more than `MAX_ASKED` not
+asked about yet have left like that, nobody is asked: the search is probably missing something, as when USAspending added the award type codes
+F001 and F002 in late 2026.
 
 "Similar" means the same leading distinctive word, ignoring unit numbers and
 generic words ("Vogtle 3" vs "Plant Vogtle Units 3 & 4", "Southern Nuclear

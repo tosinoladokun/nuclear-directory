@@ -201,5 +201,11 @@ class RelayTest < ActionDispatch::IntegrationTest
     assert_response :too_many_requests
     get "/relay/static/array.js", env: { "REMOTE_ADDR" => "8.8.8.8" }
     assert_response :success, "another visitor isn't held back"
+
+    # An IPv6 block (/64) has one count.
+    RelayController::RATE_LIMIT.times { |n| get "/relay/static/array.js", env: { "REMOTE_ADDR" => "2001:db8:1:2::a#{n}" } }
+    assert_response :success
+    get "/relay/static/array.js", env: { "REMOTE_ADDR" => "2001:db8:1:2::ffff" }
+    assert_response :too_many_requests
   end
 end

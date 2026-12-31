@@ -127,6 +127,16 @@ class CorrectionsTest < ActionDispatch::IntegrationTest
     assert_select ".nd-alert[role=alert]", /Wait a few minutes/
   end
 
+  test "an IPv6 block of addresses (/64) counts as one visitor" do
+    send_from = ->(ip) { post corrections_path, params: { subject: "x", page_path: "/", message: "m" }, env: { "REMOTE_ADDR" => ip } }
+    CorrectionsController::RATE_LIMIT.times { |n| send_from.("2001:db8:1:2::a#{n}") }
+    assert_response :redirect
+    send_from.("2001:db8:1:2::ffff")
+    assert_response :too_many_requests
+    send_from.("2001:db8:1:3::1")
+    assert_response :redirect
+  end
+
   test "a company page has one Report a correction, in the quiet line, with the page as its subject" do
     kairos = company("Kairos Power")
     cite!(link(company("Google"), "offtake_with", kairos))
