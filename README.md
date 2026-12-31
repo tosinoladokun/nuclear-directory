@@ -32,9 +32,10 @@ public sources ──crawl──▶ extract ──▶ match ──▶ verify ─
 
 1. **Seed data.** Hand-checked companies and plants in `backend/db/seeds/`,
    each fact with its source and quote, load with `bin/rails db:seed`.
-2. **Daily crawl.** At 3 a.m. New York time, a job reads public records from the
-   NRC, EIA, DOE and SEC, extracts facts with an AI model, matches them to
-   existing records, and checks each against its source with a second model.
+2. **Daily crawl.** At 3 a.m. New York time, a job reads public records from
+   agencies such as the NRC, EIA, DOE and SEC, and companies' own pages and
+   industry news, then extracts facts with an AI model, matches them to existing
+   records, and checks each against its source with a second model.
 3. **Review.** The second model only recommends. Every new or changed fact waits
    in the admin (`/admin`) until a person approves or rejects it, with the
    evidence alongside.
