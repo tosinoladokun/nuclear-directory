@@ -112,7 +112,7 @@ module Dataset
 
         ## Limits
 
-        - The data covers the US only, and some companies and facilities are still missing.
+        - The data covers the US nuclear industry only, including some companies based abroad. Some companies and facilities are still missing.
         - If a value is blank, it isn't confirmed or it doesn't apply. Blanks are never filled with a guess.
         - Capacity is net summer capacity in MW, from EIA, for reactor units. A site's capacity is the sum of its operating units.
         - Buckets come from each company's sourced categories and links, so a company can be in several. Count companies, not the sum of buckets.
