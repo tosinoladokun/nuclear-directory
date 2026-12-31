@@ -111,7 +111,8 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
   def waiting_claim(attrs, earlier_claims)
     earlier_claims.find do |claim|
       next false unless claim.kind == attrs[:kind].to_s && claim.status.in?(%w[new matched needs_review rejected])
-      # Closed as a copy isn't a no to what it says.
+      # Only a person's no, and closed as a copy isn't a no to what it says.
+      next false if claim.status_rejected? && !claim.reviewed_by.to_s.start_with?("human:")
       next false if claim.status_rejected? && claim.notes.to_s.match?(DataQuality::Plugins::EiaOwners::DUPLICATE)
 
       # An organization's place and website are left out once it has them, so a claim that also gave them says it too.

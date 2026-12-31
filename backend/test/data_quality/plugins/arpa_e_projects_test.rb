@@ -208,13 +208,17 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
   test "a changed line asks again only what changed: a claim still open or refused isn't repeated" do
     crawl
     read_night
-    shine_claims.where(kind: "relationship").update_all(status: "rejected")
+    shine_claims.where(kind: "relationship").update_all(status: "rejected", reviewed_by: "human:tosin")
     before = shine_claims.where.not(kind: "deal_term").count
     next_day("status" => "Alumni")
 
     assert_equal before, shine_claims.where.not(kind: "deal_term").count
     assert_equal 1, shine_claims.where(kind: "deal_term").count
     assert_includes shine_claims.find_by!(kind: "deal_term").quote, "Status: Alumni"
+
+    shine_claims.where(kind: "relationship").update_all(reviewed_by: nil)
+    travel(1.day) { next_day("status" => "Active") }
+    assert_equal before + 1, shine_claims.where.not(kind: "deal_term").count, "one no person refused is asked again"
   end
 
   test "the night's claims match without write errors (29 Oct: awards lacked a start)" do
