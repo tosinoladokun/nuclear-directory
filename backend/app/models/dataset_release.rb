@@ -4,10 +4,12 @@
 # them.
 class DatasetRelease < ApplicationRecord
   STATUSES = %w[draft published failed].freeze
+  # A real year and month: the release note names the month.
+  VERSION = /\A\d{4}\.(0[1-9]|1[0-2])\z/
 
   has_many :files, -> { order(:path) }, class_name: "DatasetReleaseFile", inverse_of: :release, dependent: :delete_all
 
-  validates :version, presence: true, uniqueness: true, format: { with: /\A\d{4}\.\d{2}\z/ }
+  validates :version, presence: true, uniqueness: true, format: { with: VERSION }
   validates :status, inclusion: { in: STATUSES }
 
   scope :newest_first, -> { order(version: :desc) }
