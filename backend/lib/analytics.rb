@@ -87,7 +87,9 @@ module Analytics
 
     # A program's name (the start of its User-Agent), by the same rule: some put an email address there.
     def recorded_client(name)
-      name.to_s.first(60).presence unless name.to_s.unicode_normalize(:nfkc).match?(PERSONAL)
+      # A real server hands headers over as binary, which unicode_normalize refuses.
+      name = name.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+      name.first(60).presence unless name.unicode_normalize(:nfkc).match?(PERSONAL)
     end
 
     private

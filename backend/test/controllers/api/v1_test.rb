@@ -135,6 +135,13 @@ class Api::V1Test < ActionDispatch::IntegrationTest
     end
     get "/api/v1/categories", headers: { "User-Agent" => "jane@example.com script" }
     assert_nil @events.pop[:properties]["client"]
+    # Puma hands headers over as binary; the test client doesn't unless told to.
+    { "curl/8.5" => "curl", "caf\u00E9/1" => "caf\u00E9", "bad\xFF/1" => "bad\uFFFD", "jane@example.com x" => nil }.each do |agent, client|
+      get "/api/v1/categories", headers: { "User-Agent" => agent.b }
+      assert_response :success
+      recorded = @events.pop[:properties]["client"]
+      client.nil? ? assert_nil(recorded) : assert_equal(client, recorded)
+    end
     get "/api/v1/plants/plant-vogtle"
     first, second = @events.map { |event| event[:properties] }
     assert_equal [ "api_called" ] * 2, @events.map { |event| event[:event] }

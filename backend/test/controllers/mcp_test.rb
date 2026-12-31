@@ -25,7 +25,7 @@ class McpTest < ActionDispatch::IntegrationTest
 
   def rpc(method, params = {}, id: 1)
     post "/mcp", params: JSON.generate(jsonrpc: "2.0", id:, method:, params:),
-      headers: { "Content-Type" => "application/json", "Accept" => "application/json, text/event-stream", "User-Agent" => "claude-code/2.0" }
+      headers: { "Content-Type" => "application/json", "Accept" => "application/json, text/event-stream", "User-Agent" => "claude-code/2.0".b } # binary, as Puma gives it
     JSON.parse(response.body) if response.media_type == "application/json"
   end
 
