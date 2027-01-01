@@ -203,6 +203,33 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     Directory::FactWriter.write(:organization, { id: company.id, hq_city: nil, hq_state: nil }, verification: { status: "verified", by: "human:tosin", reason: "Not there" })
     assert_nil company.reload.hq_city
     assert_equal [ nil, nil ], place.call, "a person cleared it"
+
+    state_only = Organization.create!(name: "State Only", hq_state: "CA", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    state_only.aliases.find_or_create_by!(alias: "State Only")
+    Directory::FactWriter.write(:organization, { id: state_only.id, hq_state: nil }, verification: { status: "verified", by: "human:tosin", reason: "Not there" })
+    line = "Project: X | Organization: State Only | Location: Berkeley, CA"
+    refute plugin.extract(Source.new(url: "https://x", content_text: line), nil)[1][:payload].key?("hq_city"), "only its state, cleared"
+  end
+
+  test "an organization a person refused: nothing from its projects is proposed; one the pipeline retired still is" do
+    company = Organization.create!(name: "UT-Batelle LLC", verification_status: "rejected", verified_by: "human:tosin", verified_at: Time.current)
+    company.aliases.find_or_create_by!(alias: "UT-Batelle LLC")
+    source = Source.new(url: "https://x", content_text: "Project: X | Organization: UT-Batelle LLC | Award: $5 | Status: Active | Started: Sep 08 2025")
+    assert_empty plugin.extract(source, nil)
+
+    company.update_columns(verified_by: "pipeline")
+    assert_includes plugin.extract(source, nil).map { |claim| claim[:kind] }, "deal_term"
+  end
+
+  test "an award a person refused isn't asked about again when only its dates change; a new amount is" do
+    crawl
+    read_night
+    shine_claims.where(kind: "deal_term").update_all(status: "rejected", reviewed_by: "human:tosin")
+    next_day("term_start" => "Sep 15 2025", "term_end" => "Sep 14 2028")
+    assert_equal 1, shine_claims.where(kind: "deal_term").count
+
+    travel(1.day) { next_day("term_start" => "Sep 15 2025", "term_end" => "Sep 14 2028", "award" => "5,000,000") }
+    assert_equal 2, shine_claims.where(kind: "deal_term").count
   end
 
   test "a changed line asks again only what changed: a claim still open or refused isn't repeated" do

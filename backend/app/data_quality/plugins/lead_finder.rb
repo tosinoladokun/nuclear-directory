@@ -241,7 +241,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     name ||= site_name(links)
     found["name"] = name
     if name.blank?
-      return unconfirmed(name, nil, found["checked"] ? "No company name to look for (#{checked_summary(found)})" : "No company name to look for", found)
+      return unconfirmed(name, nil, found["checked"] ? "No company name to look for (#{checked_summary(found)})" : no_name_reason, found)
     end
 
     if (known = @directory.organization(name:))
@@ -704,6 +704,13 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
     def outcome(kind, name:, found:, website: nil, organization_id: nil, candidate_id: nil, reason: nil)
       Outcome.new(outcome: kind, candidate_id:, organization_id:, name:, website:, reason:, found:)
+    end
+
+    # A lead that is only a web address is named by its site: when that couldn't be read, say so and why
+    # (Data Quality, 1 Jan 2027: two sites redirected to another company's, which the plain reason hid).
+    def no_name_reason
+      why = @last_read&.status_reason.presence
+      why ? "Its website couldn't be read, so there's no company name to look for (#{why.truncate(200)})" : "No company name to look for"
     end
 
     def unconfirmed(name, website, reason, found) = outcome(:unconfirmed, name:, website:, reason:, found:)

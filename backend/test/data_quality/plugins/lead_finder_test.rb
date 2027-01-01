@@ -29,6 +29,15 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_empty @searched, "a first-party site needs no search"
   end
 
+  # ansys.com and cwnuclear.com, 1 Jan 2027: their robots.txt redirects to another company's site, so it isn't followed.
+  test "a web address alone whose site can't be read says so and why, not only that there's no name" do
+    stub_request(:get, %r{\Ahttps://(www\.)?movedvalve\.example/robots\.txt\z}).to_return(status: 301, headers: { "Location" => "https://www.parent.example/robots.txt" })
+    result = Plugin.call(lead("movedvalve.example", url: "https://movedvalve.example").id, finder: finder)
+    assert_equal :unconfirmed, result.outcome
+    assert_match "Its website couldn't be read, so there's no company name to look for (robots.txt returned 301", result.reason
+    assert_not_requested :get, %r{parent\.example}
+  end
+
   test "a name only: found by the search API, then checked" do
     result = Plugin.call(lead("Fresh Fission").id, finder: finder(results: [ "https://www.linkedin.com/company/fresh", "#{HOME}/team" ]))
     assert_equal :proposed, result.outcome
