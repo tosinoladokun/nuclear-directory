@@ -70,6 +70,8 @@ unless Rails.env.test?
   end
   # Approved values the files disagree with (#947): kept, and listed so the files can be brought into line.
   loader.kept.each { |line| puts "Kept: #{line}" }
+  # Facts a person rejected, took off or merged away that a file still states: not written.
+  loader.left_alone.each { |line| puts "Left alone: #{line}" }
   # For bin/deploy-data (#301), which posts them for Data Quality to check.
   File.write(Rails.root.join("tmp/seed_counts.json"), JSON.pretty_generate(counts))
   puts JSON.generate(counts) if ENV["SEED_COUNTS_JSON"] == "1"
