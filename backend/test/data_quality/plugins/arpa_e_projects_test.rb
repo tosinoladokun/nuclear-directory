@@ -221,6 +221,18 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     assert_includes plugin.extract(source, nil).map { |claim| claim[:kind] }, "deal_term"
   end
 
+  # UC Davis, Wisconsin-Madison, NC State and Stony Brook (Data Quality, 1 Jan 2027).
+  test "a record merged into the one we kept isn't a refusal: its projects still come through" do
+    kept = Organization.create!(name: "Stony Brook University", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    copy = Organization.create!(name: "SUNY University at Stony Brook", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    [ kept, copy ].each { |company| company.aliases.find_or_create_by!(alias: company.name) }
+    Directory::FactWriter.merge_organization(from_id: copy.id, into_id: kept.id, by: "human:tosin", reason: "The same university")
+    assert copy.reload.closed?, "the copy is off the site"
+
+    source = Source.new(url: "https://x", content_text: "Project: X | Organization: SUNY University at Stony Brook | Award: $5 | Started: Sep 08 2025")
+    assert_includes plugin.extract(source, nil).map { |claim| claim[:kind] }, "deal_term"
+  end
+
   test "an award a person refused isn't asked about again when only its dates change; a new amount is" do
     crawl
     read_night
