@@ -161,7 +161,7 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     assert_select "meta[property='og:image:alt'][content^='Plant Vogtle: Power plant']"
   end
 
-  test "a card is a PNG cached for a year; an old address moves to the current card; a hidden page's is not found" do
+  test "a card is a PNG cached for a year; an old address answers with the current card; a hidden page's is not found" do
     cite!(plant("Plant Vogtle", facility_type: "power_reactor", status: "operating", state: "GA"))
     get plant_path(slug: "plant-vogtle")
     path = URI(og_image).path
@@ -174,8 +174,14 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     assert_match "immutable", response.headers["Cache-Control"]
     assert_match "public", response.headers["Cache-Control"]
 
+    # A queued LinkedIn post still carries the address its card had when it was approved (Buffer may not follow a redirect).
+    current = response.body.b
     get path.sub(/\h{16}\.png\z/, "0000000000000000.png")
-    assert_redirected_to path
+    assert_response :success
+    assert_equal "image/png", response.media_type
+    assert response.body.b == current, "the old address shows the current card"
+    assert_match "max-age=#{1.hour.to_i}", response.headers["Cache-Control"]
+    assert_no_match(/immutable/, response.headers["Cache-Control"])
 
     plant("Hidden Plant", verified: false)
     get "/cards/plants/hidden-plant/0000000000000000.png"
