@@ -369,7 +369,11 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
     # A home page with no address: its own contact or about page (at most two, robots and spacing as always) may show one.
     CONTACT = %r{contact|about|company|locations?|offices?|investors?}i
-    def blocks(html) = Nokogiri::HTML(html.to_s).css("p, li, h1, h2, h3, h4").map { |node| node.xpath(".//text()").map(&:text).join(" ").squish }
+    def blocks(html) = readable(html).css("p, li, h1, h2, h3, h4").map { |node| node.xpath(".//text()").map(&:text).join(" ").squish }
+
+    # The page without its code (noscript stays: some sites write only there, #1015). A style tag inside a heading had put its
+    # code in a quote, which then wasn't found on the page (Data Quality, 1 Jan 2027: burnsmcd.com).
+    def readable(html) = Nokogiri::HTML(html.to_s).tap { |doc| doc.css("script, style, template").remove }
 
     # A full stop ends a sentence, except a legal ending's when the sentence goes on in lower case: "NuCube Energy,
     # Inc. is an advanced-nuclear …" is one (#1021), "… NuCube Energy, Inc. Acme Grid develops …" two (Copilot).
@@ -390,7 +394,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     def we_sentence(page, name)
       # "Our team at Acme Nuclear sells solar panels": its name alone is no nuclear work.
       own_names = Regexp.union([ name.to_s.squish, brand(name), *short_names(page, name) ].compact_blank.sort_by { |each_name| -each_name.length }.map { |each_name| /#{Regexp.escape(each_name)}/i })
-      Nokogiri::HTML(page.content_text).xpath("//p[not(#{CUSTOMER_WORDS})] | //li[not(#{CUSTOMER_WORDS})]")
+      readable(page.content_text).xpath("//p[not(#{CUSTOMER_WORDS})] | //li[not(#{CUSTOMER_WORDS})]")
         .flat_map { |node| node.xpath(".//text()").map(&:text).join(" ").squish.split(SENTENCE_END) }
         .select { |sentence| sentence.length.between?(20, 400) && sentence.match?(WE) && !sentence.match?(QUOTED) && !sentence.match?(NO_WORK) }
         .select { |sentence| certified?(sentence) || sentence.gsub(own_names, " ").gsub(MEDICAL, " ").gsub(OTHER_NUCLEAR, " ").match?(WE_NUCLEAR) }
@@ -584,7 +588,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     def own_releases(name)
       Array(@release_links).first(2).filter_map do |url|
         page = snapshot(url) or next
-        nodes = Nokogiri::HTML(page.content_text).css("p, h2, h3, h4, b, strong, li")
+        nodes = readable(page.content_text).css("p, h2, h3, h4, b, strong, li")
         start = nodes.index { |node| (about = node.text.squish[ABOUT_HEADING, 1]) && (names?(about, name) || names?(name, brand(about))) } or next
         section = nodes[(start + 1)..].take_while { |node| !node.text.squish.match?(ABOUT_HEADING) }
         section.map { |node| node.text.squish }.join("\n").presence
@@ -619,7 +623,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     BLOCK_TAGS = %w[p li h2 h3 h4 h5 h6].freeze
     def release_parts(page)
       text_of = ->(nodes) { nodes.flat_map { |node| node.text? ? [ node.text ] : node.xpath(".//text()").map(&:text) }.join(" ").squish }
-      Nokogiri::HTML(page.content_text).css(BLOCK_TAGS.join(", ")).reject { |node| node.ancestors.any? { |up| BLOCK_TAGS.include?(up.name) } }
+      readable(page.content_text).css(BLOCK_TAGS.join(", ")).reject { |node| node.ancestors.any? { |up| BLOCK_TAGS.include?(up.name) } }
         .flat_map do |node|
           text = text_of.([ node ])
           next [] if text.blank?

@@ -722,6 +722,18 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     end
   end
 
+  test "a quote leaves out style and script text, so it's found on the page as a reader sees it (burnsmcd.com)" do
+    button = "<style>.buttonArrow { stroke-width: 2px; }</style><script>track()</script>"
+    stub_request(:get, HOME).to_return(body: PAGE.sub("for remote sites.", "#{button} for remote sites."), headers: { "Content-Type" => "text/html" })
+    result = Plugin.call(lead("Fresh Fission", url: HOME).id, finder: finder)
+    claim = Candidate.find(result.candidate_id)
+    assert_equal "Fresh Fission designs microreactors for remote sites.", claim.quote
+    assert finder.quote_in_source?(claim.source, claim.quote)
+
+    we = Source.new(content_text: "<p>#{button} We build parts for nuclear power plants.</p>")
+    assert_equal "We build parts for nuclear power plants.", finder.send(:we_sentence, we, "Fresh Fission")
+  end
+
   test "a generic first word never matches another company's address alone (DQ on #985)" do
     plugin = Plugin.new(search_key: nil)
     assert_not plugin.send(:host_names?, "https://www.advancedenergy.example", "Advanced Fission")
