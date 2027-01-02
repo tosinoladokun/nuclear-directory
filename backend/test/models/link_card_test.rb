@@ -33,16 +33,21 @@ class LinkCardTest < ActiveSupport::TestCase
     assert_equal [ 140, [ "Florida Power", "& Light Co." ] ], name_lines("Florida Power & Light Co.")
   end
 
+  test "a name with no line over it takes two lines at 140, as one with a line does" do
+    assert_equal [ 140, [ "Centrus Energy" ] ], LinkCard.new(name: "Centrus Energy").send(:name_lines)
+    assert_equal 140, LinkCard.new(name: "Energy Northwest").send(:name_lines).first
+  end
+
   test "a tail on the first line clears a tall letter under it" do
     require "vips"
     [ "Energy Northwest", "Susquehanna Nuclear, LLC", "University of Missouri/Columbia", "University of Illinois, Urbana-Champaign" ].each do |name|
       svg = LinkCard.new(name:).svg
       first, second = svg.scan(%r{<g fill.*?</g>}).map do |line|
         Vips.block("VipsForeignLoadSvgBuffer", false)
-        Vips::Image.svgload_buffer(%(<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">#{line}</svg>)).extract_band(3) > 0
+        Vips::Image.svgload_buffer(%(<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">#{line}</svg>)).extract_band(3) > 127 # the letters, without their soft edges
       end
-      # The first line's ink grown by 2px on each side still misses the second's.
-      near = first.dilate(Vips::Image.new_from_array(Array.new(5) { Array.new(5, 255) }))
+      # The first line's ink grown by 4px on each side still misses the second's.
+      near = first.dilate(Vips::Image.new_from_array(Array.new(9) { Array.new(9, 255) }))
       assert_equal 0, (near & second).max, name
     end
   end
