@@ -536,6 +536,9 @@ class DataQuality::DirectoryClient
     write_result(result)
   end
 
+  # Puts back a role, technology or link Data Quality's own undo closed, for a new proposal of it. Returns whether it did.
+  def reopen_undone(type:, id:, reason:) = "Directory::UndoneProposal".constantize.reopen(type:, id:, reason:)
+
   # Add a fact and Publish (#202): see Directory::Lookup.
   def company_fact_key?(kind, key) = lookup.company_fact_key?(kind, key)
   def company_fact_status(organization_id:, kind:, key:) = lookup.company_fact_status(organization_id:, kind:, key:)

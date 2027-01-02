@@ -11,6 +11,8 @@ module Verifiable
   VERIFICATION_STATUSES = %w[pending verified rejected unpublished].freeze
   # Facts in these states only change by a human's hand.
   CLOSED_STATUSES = %w[rejected unpublished].freeze
+  # Data Quality's agent, which may put back what it rejected itself by undoing its own proposal (Directory::UndoneProposal).
+  PROPOSER = "agent:data-quality"
 
   included do
     enum :verification_status, VERIFICATION_STATUSES.index_by(&:itself), default: "pending", validate: true
@@ -146,6 +148,8 @@ module Verifiable
       return if decided_by.to_s.start_with?("human:")
 
       from = verification_status_in_database
+      return if from == "rejected" && pending? && [ decided_by, verified_by_in_database ].uniq == [ PROPOSER ]
+
       if unpublished?
         errors.add(:verification_status, "can only be set to unpublished by a human")
       elsif CLOSED_STATUSES.include?(from)
