@@ -1,8 +1,8 @@
 # Text for link cards (#245), measured and drawn from glyph outlines
-# exported from lib/link_card/fonts (lib/link_card/glyphs.json, written by
-# script/build_og_glyphs.py). Faces: :anton, :mono, :mono_medium, :serif.
-# tracking is letter-spacing in ems, as in CSS. No kerning, as in the
-# site's wordmark.
+# exported from the site's fonts (lib/link_card/glyphs.json, written by
+# script/build_og_glyphs.py). Faces: :display (Libertinus Serif) and :text
+# (Public Sans). size is the CSS size: the export already holds the site's
+# size-adjust. tracking is letter-spacing in ems, as in CSS.
 module LinkCard::Font
   GLYPHS = Rails.root.join("lib/link_card/glyphs.json")
   ELLIPSIS = "…"
@@ -16,8 +16,13 @@ module LinkCard::Font
 
   def self.width(text, font:, size:, tracking: 0)
     face = face(font)
-    scale = size.to_f / face["upm"]
-    text.each_char.sum { |char| glyph(face, char)[0] * scale + tracking * size }
+    advances(face, text).sum * size / face["upm"] + text.length * tracking * size
+  end
+
+  # Each character's advance, with the kerning to the next one, in font units.
+  def self.advances(face, text)
+    chars = text.chars
+    chars.each_with_index.map { |char, i| glyph(face, char)[0] + face["kern"].fetch("#{char}#{chars[i + 1]}", 0) }
   end
 
   # The baseline that centres a line's ascent and descent on center.
@@ -31,8 +36,8 @@ module LinkCard::Font
     face = face(font)
     scale = size.to_f / face["upm"]
     cursor = x.to_f
-    glyphs = text.each_char.filter_map do |char|
-      advance, outline = glyph(face, char)
+    glyphs = text.each_char.zip(advances(face, text)).filter_map do |char, advance|
+      outline = glyph(face, char)[1]
       drawn = %(<path transform="translate(#{cursor.round(2)} #{baseline}) scale(#{scale.round(6)} #{(-scale).round(6)})" d="#{outline}"/>) if outline.present?
       cursor += advance * scale + tracking * size
       drawn
@@ -54,6 +59,16 @@ module LinkCard::Font
       end
     end
     lines
+  end
+
+  # The same words in as many lines, but as even as they can be: wrapped to the
+  # narrowest width that needs no more lines (CSS's text-wrap: balance).
+  def self.balance(lines, **style)
+    return lines if lines.size < 2
+
+    words = lines.join(" ").split
+    widths = words.each_index.flat_map { |from| (from...words.size).map { |to| width(words[from..to].join(" "), **style) } }
+    widths.sort.lazy.filter_map { |max| wrap(words.join(" "), max, **style) }.find { |even| even.size <= lines.size } || lines
   end
 
   # The text, or as much of it as fits with "…" after it: whole words when a

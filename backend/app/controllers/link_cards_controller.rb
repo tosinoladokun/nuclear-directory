@@ -1,8 +1,10 @@
 # A page's link-preview image (#245). The address carries the card's digest
 # (a hash of everything drawn), so it's cached for a year by browsers,
 # Cloudflare and link previewers, and a page whose facts change gets a new
-# address. An old digest moves to the current card; a hidden or unknown page
-# is "Not found", as its page is. Drawn once per digest, then cached.
+# address. An old digest answers with the current card itself, not a redirect:
+# an approved LinkedIn post carries the address its card had when it was graded,
+# and Buffer may not follow one. A hidden or unknown page is "Not found", as its
+# page is. Drawn once per digest, then cached.
 class LinkCardsController < ApplicationController
   def show
     # A category that became a tag page (#281) had its own card; its tag page
@@ -12,10 +14,9 @@ class LinkCardsController < ApplicationController
     end
 
     card = find_card or raise ActiveRecord::RecordNotFound
-    return redirect_to(self.class.url_for_card(card, params[:kind], params[:key]), status: :moved_permanently) if card.digest != params[:digest]
-
     png = Rails.cache.fetch([ "link_card", card.digest ]) { card.png }
-    expires_in 1.year, public: true, immutable: true
+    # Only the card's own address never changes; an old one is asked for again within the hour.
+    card.digest == params[:digest] ? expires_in(1.year, public: true, immutable: true) : expires_in(1.hour, public: true)
     send_data png, type: "image/png", disposition: "inline"
   end
 
