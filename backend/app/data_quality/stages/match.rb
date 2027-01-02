@@ -417,6 +417,8 @@ class DataQuality::Stages::Match < DataQuality::Stage
       # An operator change (#930) is for the exact plant or unit it named, never its site's link (Copilot).
       existing = directory.existing_fact(candidate.kind, attributes) ||
         (site_link(candidate.kind, attributes) unless DataQuality::Review.operator_change?(candidate))
+      return if existing&.rejected? && !closed_end && propose_again(candidate, existing)
+
       if existing && (existing.closed? || closed_end)
         reason = closed_end&.reason || "#{existing.name.upcase_first} was #{existing.decision}. The same thing again?"
         return settle_closed(candidate, existing, reason)
@@ -1019,6 +1021,32 @@ class DataQuality::Stages::Match < DataQuality::Stage
           @stats["confirmed"] = @stats.fetch("confirmed", 0) + 1
         end
       end
+    end
+
+    # Data Quality proposing again what its own undo closed: that fact goes back
+    # to pending with the new quote, as this claim's proposal, so a rejection
+    # or another undo closes it again. False when anyone else closed it. True
+    # too, with nothing written, when the claim was decided since it was read:
+    # match stops there, so that decision stands.
+    def propose_again(candidate, record)
+      done = decided = false
+      Candidate.transaction(requires_new: true) do
+        # The source, the claim, then the fact, as a decision locks them.
+        ::Source.lock("FOR KEY SHARE").find(candidate.source_id)
+        candidate.lock!
+        next decided = true unless candidate.status_new?
+        next unless DqAction.where(candidate:, action: DataQuality::Matching::PROPOSALS, undone_at: nil).exists?
+        next unless directory.reopen_undone(type: record.type, id: record.id, reason: "Data Quality proposed it again (claim ##{candidate.id})")
+
+        result = directory.write_pending(candidate.kind, { id: record.id }, candidate:, crawl_run: @run)
+        raise ActiveRecord::Rollback unless result.success?
+
+        candidate.update!(status: "matched", subject_type: record.type, subject_id: record.id, proposed_subject: true,
+          notes: noted(candidate, "Proposed again, after Data Quality undid its first proposal"))
+        done = true
+      end
+      @stats["proposed"] += 1 if done
+      done || decided
     end
 
     # A record or link a human rejected or unpublished: the same claim again

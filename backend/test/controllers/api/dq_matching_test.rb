@@ -457,6 +457,96 @@ class Api::DqMatchingTest < ActionDispatch::IntegrationTest
     assert_match "decided since", DataQuality::Matching.undo(DqAction.find_by!(request_key: "role-1").id)
   end
 
+  # Nucleon Power's components category, 2 Jan 2027.
+  test "what Data Quality proposed and undid can be proposed again, with only the new quote; a person's no stays" do
+    Role.find_by(key: "reactor_vendor") || Role.create!(key: "reactor_vendor", name: "Reactor vendor")
+    Technology.find_by(key: "microreactor") || Technology.create!(key: "microreactor", name: "Microreactors")
+    other = Organization.create!(name: "Fresh Fission", verification_status: "verified", verified_by: "human:tosin")
+    other.aliases.create!(alias: "Fresh Fission")
+    page = Source.create!(url: "https://holtecinternational.com/smr", source_kind: "dummy", crawl_status: "ok", content_sha256: "smr", content_text: "Old quote. New quote.")
+    base = { target: @holtec.id, source_url: page.url, reason: "Holtec's own page" }
+    rematch = -> { DataQuality::Stages::Match.call(plugin: DummyPlugin.new) }
+
+    [ { action: "propose_role", role: "reactor_vendor" }, { action: "propose_technology", technology: "microreactor" },
+      { action: "propose_link", other: other.id, relationship_type: "supplies" } ].each do |what|
+      propose = ->(quote) { act(base.merge(what, quote:)); assert results.sole["ok"], results.inspect; rematch.(); Candidate.find(results.sole["id"]) }
+      undo = ->(claim) { DataQuality::Matching.undo(DqAction.find_by!(candidate: claim).id) }
+      first = propose.("Old quote.")
+      fact = first.subject_type.constantize.find(first.subject_id)
+      assert_nil undo.(first)
+      assert fact.reload.rejected?
+
+      again = propose.("New quote.")
+      assert_equal [ "matched", fact.id, true ], again.values_at(:status, :subject_id, :proposed_subject), again.notes
+      assert_equal [ "pending", [ "New quote." ] ], [ fact.reload.verification_status, fact.evidence.reload.pluck(:quote) ]
+      assert_equal %w[rejected pending], fact.verification_events.order(:id).last(2).map(&:to_status)
+
+      assert_nil undo.(again), "and undone again"
+      assert fact.reload.rejected?
+      third = propose.("New quote.")
+      assert DataQuality::Review.reject([ third.id ], by: "human:tosin", reason: "No").sole.errors.empty?
+      assert_equal [ "rejected", "human:tosin" ], fact.reload.values_at(:verification_status, :verified_by)
+      assert_not_equal "matched", propose.("New quote.").status
+      assert_equal [ "rejected", "human:tosin" ], fact.reload.values_at(:verification_status, :verified_by)
+    end
+  end
+
+  test "proposing again keeps a quote a person gave, and the history names the one it took away" do
+    Role.find_by(key: "reactor_vendor") || Role.create!(key: "reactor_vendor", name: "Reactor vendor")
+    page = Source.create!(url: "https://holtecinternational.com/smr", source_kind: "dummy", crawl_status: "ok", content_sha256: "smr", content_text: "Old quote. New quote.")
+    row = { action: "propose_role", role: "reactor_vendor", target: @holtec.id, source_url: page.url, reason: "Holtec's own page" }
+    act(row.merge(quote: "Old quote."))
+    DataQuality::Stages::Match.call(plugin: DummyPlugin.new)
+    fact = OrganizationRole.find(Candidate.find(results.sole["id"]).subject_id)
+    Evidence.create!(subject: fact, source: @page, quote: "Licensee: Holtec.", found_by: "human")
+    assert_nil DataQuality::Matching.undo(DqAction.sole.id)
+    act(row.merge(quote: "New quote."))
+    DataQuality::Stages::Match.call(plugin: DummyPlugin.new)
+
+    assert_equal [ "Licensee: Holtec.", "New quote." ], fact.reload.evidence.pluck(:quote).sort
+    assert_equal [ "#{page.url}: Old quote.", nil ], fact.verification_events.order(:id).last.changed_values["evidence"]
+  end
+
+  test "a new proposal decided or undone after match read it stays as it was decided, and the fact stays closed" do
+    Role.find_by(key: "reactor_vendor") || Role.create!(key: "reactor_vendor", name: "Reactor vendor")
+    page = Source.create!(url: "https://holtecinternational.com/smr", source_kind: "dummy", crawl_status: "ok", content_sha256: "smr", content_text: "Old quote. New quote.")
+    row = { action: "propose_role", role: "reactor_vendor", target: @holtec.id, source_url: page.url, reason: "Holtec's own page" }
+    act(row.merge(quote: "Old quote."))
+    DataQuality::Stages::Match.call(plugin: DummyPlugin.new)
+    fact = OrganizationRole.find(Candidate.find(results.sole["id"]).subject_id)
+    assert_nil DataQuality::Matching.undo(DqAction.sole.id)
+
+    { "human:tosin" => ->(id) { DataQuality::Review.reject([ id ], by: "human:tosin", reason: "No") },
+      "agent:data-quality" => ->(id) { DataQuality::Matching.undo(DqAction.find_by!(candidate_id: id).id) } }.each do |by, decide|
+      act(row.merge(quote: "New quote."))
+      read = Candidate.find(results.sole["id"])
+      decide.(read.id)
+      stage = DataQuality::Stages::Match.new(plugin: DummyPlugin.new)
+      stage.instance_variable_set(:@stats, Hash.new(0))
+      stage.send(:match, read)
+      assert_equal [ "rejected", by, nil ], Candidate.find(read.id).values_at(:status, :reviewed_by, :subject_id)
+      assert fact.reload.rejected?
+    end
+  end
+
+  test "only Data Quality's own undo is put back: not the checker's no, nor for a crawler's claim" do
+    role = Role.find_by(key: "reactor_vendor") || Role.create!(key: "reactor_vendor", name: "Reactor vendor")
+    fact = OrganizationRole.create!(organization: @holtec, role:)
+    fact.reject!(by: "agent:verifier/test", reason: "Not stated")
+    reopen = -> { Directory::UndoneProposal.reopen(type: "OrganizationRole", id: fact.id, reason: "again") }
+    assert_not reopen.()
+    assert_raises(ActiveRecord::RecordInvalid) { fact.update!(verification_status: "pending", verified_by: "agent:data-quality", verified_at: nil, decided_by: "agent:data-quality") }
+
+    fact = OrganizationRole.create!(organization: Organization.create!(name: "Fresh Fission"), role:)
+    fact.reject!(by: "agent:data-quality", reason: "Data Quality undid propose_role")
+    page = Source.create!(url: "https://example.com/fresh", source_kind: "dummy", crawl_status: "ok", content_sha256: "f", content_text: "Fresh Fission designs reactors.")
+    Candidate.create!(source: page, kind: "organization_role", status: "new", quote: "Fresh Fission designs reactors.",
+      payload: { "organization" => { "name" => "Fresh Fission" }, "role" => "reactor_vendor" })
+    DataQuality::Stages::Match.call(plugin: DummyPlugin.new)
+    assert fact.reload.rejected?
+    assert reopen.()
+  end
+
   test "new takes a company claim out of a wrong match into its own new company; Undo puts it back" do
     power = Organization.create!(name: "Standard Power", verification_status: "verified", verified_by: "human:tosin")
     wrong = Candidate.create!(source: @page, kind: "organization", status: "matched", quote: "Licensee: Fresh Fission LLC.",
