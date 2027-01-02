@@ -10,7 +10,9 @@
 #     "items" => [ { "k" => "c" or "p", "s" => slug, "n" => name, "sn" => short name, "a" => [ other names ],
 #                    "d" => short description, "m" => "Reactor designer · Seattle, WA", "i" => icon key,
 #                    "b" => "nd-bucket--fuel", "c" => connection count,
-#                    "x" => [ IDs people search by: ticker; NRC dockets and EIA plant ID of a site and its units ] } ],
+#                    "x" => [ IDs people search by: ticker; NRC dockets and EIA plant ID of a site and its units ],
+#                    "u" => [ [ unit slug, name, other names and docket... ] ],   # the units its page lists (#136)
+#                    "o" => how many of "a", from the first, are the plant's own names, not its units' (with "u" only) } ],
 #     "tags" => [ { "s" => tag key, "n" => "Small modular reactors", "a" => [ "smr", "small modular" ],
 #                   "c" => company count, "i" => icon key } ] }   # a topic page: /companies?tag=key
 #
@@ -18,7 +20,7 @@
 class SearchIndex
   # Changes whenever anything the index shows may have changed: a row
   # updated, added or deleted (the count) in any table it reads.
-  FORMAT = "hq-v2"
+  FORMAT = "units-v3"
 
   def self.version
     stamps = [ Organization, Facility, OrganizationAlias, FacilityAlias, OrganizationRole, OrganizationTechnology, Relationship, FacilityRelationship,
@@ -91,11 +93,15 @@ class SearchIndex
   def plants
     list = DirectoryListing.new(category: "plants").plants.to_a
     aliases = other_names(FacilityAlias.where(facility_id: list.map(&:id)).pluck(:facility_id, :alias), list)
-    units = Facility.published.where(parent_id: list.map(&:id)).pluck(:id, :parent_id, :name, :nrc_docket)
+    units = Facility.published.where(parent_id: list.map(&:id)).order(:name).pluck(:id, :parent_id, :name, :nrc_docket, :slug)
     # A published unit's name and aliases find its site ("VEGP-3" finds Plant Vogtle), as the instant search does.
     unit_aliases = FacilityAlias.where(facility_id: units.map(&:first)).pluck(:facility_id, :alias).group_by(&:first)
-    unit_names = units.group_by(&:second).transform_values { |rows| rows.flat_map { |id, _, name, _| [ name, *unit_aliases[id]&.map(&:last) ] } }
-    units = units.group_by(&:second).transform_values { |rows| rows.map { |_, _, _, docket| docket } }
+    unit_names = units.group_by(&:second).transform_values { |rows| rows.flat_map { |id, _, name| [ name, *unit_aliases[id]&.map(&:last) ] } }
+    # Each unit's own words with its slug, so a search for one unit opens the page at its row. Only units with a source: the page lists no others.
+    sourced = Evidence.where(subject_type: "Facility", subject_id: units.map(&:first)).distinct.pluck(:subject_id).to_set
+    unit_words = units.select { |id, *| sourced.include?(id) }.group_by(&:second)
+      .transform_values { |rows| rows.map { |id, _, name, docket, slug| [ slug, name, *unit_aliases[id]&.map(&:last), docket ].compact_blank } }
+    units = units.group_by(&:second).transform_values { |rows| rows.map(&:fourth) }
     list.map do |plant|
       shown = plant.verified?
       sourced = shown && plant.try(:site_sourced)
@@ -105,7 +111,8 @@ class SearchIndex
         "i" => icon_key("nd-#{name}-20") { h.icon(name, set: :nd, size: 20) },
         "m" => ([ h.facility_type_label(plant.facility_type), h.location(plant.city, plant.state) ].compact.join(" · ").presence if shown),
         "c" => plant.try(:connections_count).to_i,
-        "x" => [ plant.nrc_docket, plant.eia_plant_id, *units[plant.id] ].compact_blank.uniq.presence)
+        "x" => [ plant.nrc_docket, plant.eia_plant_id, *units[plant.id] ].compact_blank.uniq.presence, "u" => unit_words[plant.id],
+        "o" => (aliases[plant.id].to_a.size if unit_words[plant.id]))
     end
   end
 

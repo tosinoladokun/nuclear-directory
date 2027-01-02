@@ -136,13 +136,13 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the about page's summary is one sentence: what the directory is (Tosin, 27 Nov)" do
     get about_path
-    assert_select "p.nd-info__summary", text: "Nuclear Directory is a free reference to the companies and plants of the US nuclear industry."
+    assert_select "p.nd-info__summary", text: "Nuclear Directory is a reference to the companies and facilities of the US nuclear industry."
   end
 
   test "the about page lists the public sources a fact needs, as a list (Tosin, 27 Nov)" do
     get about_path
     assert_select "section[aria-labelledby=built]" do
-      assert_select "p", text: "A fact is published only with a public source:"
+      assert_select "p", text: "Every fact here has a public source:"
       assert_equal [ "A regulator or agency record", "A regulatory filing", "The party's own announcement", "Named news or trade reporting" ],
         css_select("ul > li").map { |item| item.text.strip }
     end
@@ -158,27 +158,29 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the info pages are one About set: a menu, a plain summary, glance facts, short sections and a last-updated line (#660)" do
     { about_path => %w[what built data who contact], data_path => %w[what download schema agents licence cite],
+      api_docs_path => %w[start companies plants categories answers limits licence],
       privacy_path => %w[collect counts agents cookie corrections errors hosting contact], bot_path => %w[identity behaviour blocking contact],
       disclaimer_path => %w[sources currency advice endorsement mistakes] }.each do |path, sections|
       get path
-      assert_select "nav.nd-idx[aria-label='About this site'] a", 5
+      assert_select "nav.nd-idx[aria-label='About this site'] a", 6
       assert_select "nav.nd-idx a[aria-current=page]", 1
       assert_select "h1.nd-info__title + p.nd-info__summary"
       assert_select "strong", text: "In short:", count: 0
       assert_select ".nd-glance dt", minimum: 3
       assert_equal sections, css_select("section h2").map { |h| h["id"] }, path
-      assert_select ".nd-info__updated", path == privacy_path ? /Last updated December 2026/ : /Last updated October 2026/
+      assert_select ".nd-info__updated", path.in?([ about_path, privacy_path, api_docs_path ]) ? /Last updated December 2026/ : /Last updated October 2026/
     end
 
     get privacy_path
-    assert_equal [ "What we collect", "Analytics", "AI agents (MCP)", "Cookies", "Corrections", "Error reports", "Hosting", "Questions" ], css_select("section h2").map(&:text)
+    assert_equal [ "What we collect", "Analytics", "AI agents and the API", "Cookies", "Corrections", "Error reports", "Hosting", "Questions" ], css_select("section h2").map(&:text)
     get disclaimer_path
     assert_equal %w[Sources Accuracy Advice Endorsement Corrections], css_select("section h2").map(&:text)
   end
 
   test "the about page: the facts, who runs it with a link to Tosin, and no profit line" do
     get about_path
-    %w[Covers Sources Data\ licence Code\ licence Dataset Price].each { |label| assert_select ".nd-glance dt", text: /#{label}/ }
+    %w[Covers Sources Data\ licence Code\ licence Dataset].each { |label| assert_select ".nd-glance dt", text: /#{label}/ }
+    assert_select ".nd-glance dt", text: "Price", count: 0
     assert_select ".nd-glance", text: /v2026\.11/
     assert_select "#who ~ p, #who + p", /builds and runs Nuclear Directory\. Hosting is supported by Render\./
     assert_select "a[href='https://tosinoladokun.com']", "Tosin Oladokun"
@@ -318,10 +320,10 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "text/plain", response.media_type
     body = response.body
-    assert_match(/\A# Nuclear Directory\n\n> A directory of the organizations and facilities in the US nuclear industry/, body)
+    assert_match(/\A# Nuclear Directory\n\n> A reference to the companies and facilities of the US nuclear industry/, body)
     assert_includes body, "- 1 companies:"
     assert_includes body, "- 1 plants and sites:"
-    assert_includes body, "A fact with no public source is not published."
+    assert_includes body, "A fact without a public source isn't published."
     assert_includes body, "[Reactor developers](http://www.example.com/companies?category=reactor-developers)"
     assert_includes body, "(http://www.example.com/sitemap.xml)"
     assert_includes body, "(http://www.example.com/updates.atom)"
@@ -347,7 +349,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "the privacy page says what an AI agent's question records, and for how long (#1058)" do
     get privacy_path
-    assert_select "section[aria-labelledby=agents] h2", "AI agents (MCP)"
+    assert_select "section[aria-labelledby=agents] h2", "AI agents and the API"
     assert_select "section[aria-labelledby=agents] p", /which tool it used.*those words aren't recorded/
     assert_select "section[aria-labelledby=agents] p", /don't receive your conversation.*holds no IP address/
     assert_select "section[aria-labelledby=agents] p", /held in our server's memory to count requests over one minute/

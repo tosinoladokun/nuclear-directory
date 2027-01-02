@@ -5,6 +5,7 @@
 #   waiting for that source's next run (Pipeline.sweep_all_abandoned)
 # - queues today's daily crawl again, from the first source the daily job
 #   started but never finished (cut off), or never started by CATCH_UP_AFTER
+# - queues titles for pages cited by hand that have none (#279, TitleJob)
 #
 # Each source is caught up at most once a day, so a source that keeps
 # killing the instance waits for a person instead of looping. Fetching is
@@ -28,6 +29,7 @@ class DataQuality::CatchUpJob < ApplicationJob
     # Claims a crawl attached mid-merge, if match didn't catch them (#325).
     DataQuality::DirectoryClient.new.repoint_merged_claims
     requeue_stuck_claims(now)
+    DataQuality::TitleJob.perform_later if DataQuality::TitleBackfill.due(now:).exists?
 
     local = now.in_time_zone(ZONE)
     return if local.hour < CATCH_UP_AFTER

@@ -24,6 +24,7 @@ module AdminHelper
     "doe_programs" => "DOE",
     "nrc_research_reactors" => "NRC", "nrc_research_reactors_index" => "NRC",
     "nrc_fuel_cycle" => "NRC", "nrc_fuel_cycle_index" => "NRC",
+    "nrc_vendor_inspections" => "NRC", "nrc_vendor_inspections_index" => "NRC",
     "company_newsrooms" => "Newsroom", "federal_register_nrc" => "Federal Register", "federal_register_index" => "Federal Register", "trade_press" => "Trade press", "wire_press" => "PR Newswire", "lead_finder" => "Lead finder", "newsletters" => "Newsletter", "newsletter_stories" => "Primary source", "lead_forwards" => "Forwarded email", "sec_ticker_ciks" => "SEC", "usaspending_recipients" => "USAspending", "nrc_news" => "NRC", "nrc_adams" => "NRC", "nrc_adams_index" => "NRC", "newsroom_homepage" => "Newsroom", "doe_loans" => "DOE", "arpa_e_projects" => "ARPA-E", "arpa_e_index" => "ARPA-E", "doe_nuclear_news" => "DOE", "doe_nuclear_news" => "DOE", "nasa_nuclear_news" => "NASA",
     "web_page" => "Research"
   }.freeze
@@ -125,6 +126,12 @@ module AdminHelper
     end
   end
 
+  # A record the nightly data check named (DataAudit), opened as Live opens it.
+  def audit_record_path(record)
+    page = record.is_a?(Organization) || (record.is_a?(Facility) && record.parent_id.nil?)
+    page ? admin_record_path(type: record.class.name, id: record.id, back: admin_health_path) : admin_fact_path(type: record.class.name, id: record.id, from: "live", back: admin_health_path)
+  end
+
   # The flash after a decision made on an item page, on the next one:
   # "Approved. 4 of 6." (the count as the list is now).
   def admin_notice
@@ -198,8 +205,27 @@ module AdminHelper
     NextStep.new(group: "decide", verb: "Decide", why:)
   end
 
+  # One page of Checks in its groups, in the order shown: { "ready" => [...], … }.
+  # Facts added by hand are the admin's to decide, after the claims.
+  def check_groups(items, facts, restating:)
+    grouped = items.group_by { |item| check_next_step(item, restating: restating.include?(item.candidate_id)).group }
+    CHECK_GROUPS.keys.index_with { |group| Array(grouped[group]) + (group == "decide" ? facts : []) }
+  end
+
   # A claim's number as the admin sees it ("#1234"), so "do 1234" is easy to find (Tosin, 21 Oct).
   def claim_number(*ids) = tag.span(ids.map { |id| "##{id}" }.join(", "), class: "nd-claim-no type-data nd-num")
+
+  # What a crawl got from a helper source it reads on the way (SourceCatalog::HELPERS), in words.
+  def helper_read(kind, run)
+    case (read = run.stats[SourceCatalog::HELPERS.dig(kind, :read)])
+    when "changed" then "Read, changed"
+    when "unchanged" then "Read, no change"
+    when "ok" then "Read"
+    when *Today::FAILED_READS.keys then "Not read: #{Today::FAILED_READS.fetch(read)}"
+    when nil then "Not read: #{(run.error.presence || run.stats["stopped"].presence || "the crawl stopped first").truncate(200)}"
+    else "Not read: it answered #{read.to_s.truncate(200)}"
+    end
+  end
 
   # A source's crawl status in one wording, wherever it's shown.
   def crawl_status_label(status) = CRAWL_STATUS_LABELS.fetch(status.to_s, status.to_s.humanize)
@@ -212,6 +238,26 @@ module AdminHelper
     return "the verifier (#{by.delete_prefix('agent:verifier/')})" if by.start_with?("agent:verifier/")
 
     by
+  end
+
+  DECIDED_WORDS = { "merged" => "Approved", "rejected" => "Rejected", "confirmed" => "Closed: already on the site" }.freeze
+
+  # How a claim was decided (Review.decision_of): "Approved by tosin · 21 Oct 14:05".
+  def decision_line(decided)
+    word = DECIDED_WORDS.fetch(decided[:status])
+    word = "Closed" if decided[:status] == "confirmed" && !decided[:by]
+    line = decided[:by] ? "#{word}#{',' if word.include?(':')} by #{who(decided[:by])}" : "#{word} automatically"
+    return line unless decided[:at]
+
+    safe_join([ line, " · ", tag.span(decided[:at].strftime("%-d %b %H:%M"), class: "type-data") ])
+  end
+
+  # The note kept with a rejected or closed claim, as the screen words it.
+  # An approved one's is what the claim said before, so it isn't shown.
+  def decision_note(decided)
+    return if decided[:status] == "merged"
+
+    decided[:note].to_s.gsub(/\bhuman:/, "").gsub(/\bcandidate #/i, "#").presence
   end
 
   # Reply to a visitor's correction: their address, a subject, and the page.
@@ -297,7 +343,12 @@ module AdminHelper
   # its group: its notes may predate the value being decided.
   def check_value(item)
     if (difference = item.differences.first)
-      _, (stored, incoming) = difference
+      name, (stored, incoming) = difference
+      if DataQuality::Differences::COORDINATES.include?(name)
+        return item.differences.values_at(*DataQuality::Differences::COORDINATES).compact.transpose.map { |place| place.join(", ") }.join(" → ")
+      end
+      return "#{[ stored, incoming ].map { |mw| number_with_delimiter(mw) }.join(" → ")} MW" if name == "capacity_mw"
+
       return "#{stored.presence || "Not set"} → #{incoming.presence || "Not set"}"
     end
 

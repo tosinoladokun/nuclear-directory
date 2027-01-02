@@ -1,25 +1,25 @@
 <% content_for :title, "About · Nuclear Directory" %>
-<% description = "Nuclear Directory is a free, sourced reference to the companies and plants of the US nuclear industry. How it is built, how to use the data and who runs it." %>
+<% description = "Nuclear Directory is a sourced reference to the companies and facilities of the US nuclear industry. How it is built, how to use the data and who runs it." %>
 <% content_for :og_description, description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= about_url %>">
   <meta name="description" content="<%= description %>">
 <% end %>
-<%= render layout: "pages/frame", locals: { current: :about, title: "About", updated: "October 2026",
-      summary: "Nuclear Directory is a free reference to the companies and plants of the US nuclear industry.",
-      facts: [ { label: "Covers", value: "US nuclear industry" }, { label: "Sources", value: "Public records" }, { label: "Price", value: "Free" },
+<%= render layout: "pages/frame", locals: { current: :about, title: "About", updated: "December 2026",
+      summary: "Nuclear Directory is a reference to the companies and facilities of the US nuclear industry.",
+      facts: [ { label: "Covers", value: "US nuclear industry" }, { label: "Sources", value: "Public records", wide: true },
                { label: "Data licence", value: "CC BY 4.0" }, { label: "Code licence", value: "MIT" },
                { label: "Dataset", value: "v#{published_dataset[:version]}", note: "DOI 10.5281/zenodo.23703377", wide: true } ] } do %>
   <section class="nd-info__sec" aria-labelledby="what">
     <h2 id="what" class="nd-info__h">What it is</h2>
-    <p>The directory lists US companies, power plants and sites across the whole industry, from fuel and reactor developers to waste, research and investors. It also shows how they are connected: who owns, operates, supplies or buys from whom.</p>
+    <p>We keep track of the companies, power plants and sites in the US nuclear industry, from fuel and reactor developers to waste, research and investors. You can see who owns a plant, who runs it, who supplies it and who buys its power.</p>
     <%# A plain link, no Google script on our pages (#774). %>
     <p><%= link_to "Add Nuclear Directory as a preferred source on Google", "https://www.google.com/preferences/source?q=nuclear-directory.org", class: "nd-link", rel: "noopener noreferrer" %> to see its pages more often in Top stories.</p>
   </section>
 
   <section class="nd-info__sec" aria-labelledby="built">
     <h2 id="built" class="nd-info__h">How it's built</h2>
-    <p>A fact is published only with a public source:</p>
+    <p>Every fact here has a public source:</p>
     <ul>
       <li>A regulator or agency record</li>
       <li>A regulatory filing</li>
@@ -30,7 +30,7 @@
 
   <section class="nd-info__sec" aria-labelledby="data">
     <h2 id="data" class="nd-info__h">How to use the data</h2>
-    <p>Every published fact is free to download as CSV or JSON from the <%= link_to "data page", data_path, class: "nd-link" %>, which also has the schema. The data is open under <%= link_to "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", class: "nd-link", rel: "noopener noreferrer" %>. Feel free to reuse it with credit. The code is open source under the <%= link_to "MIT License", "https://github.com/tosinoladokun/nuclear-directory/blob/main/LICENSE", class: "nd-link", rel: "noopener noreferrer" %>. Short source quotations stay the property of their owners.</p>
+    <p>You can download the data for free as CSV or JSON from the <%= link_to "data page", data_path, class: "nd-link" %>, which also has the schema. The data is open under <%= link_to "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", class: "nd-link", rel: "noopener noreferrer" %>. You can reuse it for anything, with credit. The code is open source under the <%= link_to "MIT License", "https://github.com/tosinoladokun/nuclear-directory/blob/main/LICENSE", class: "nd-link", rel: "noopener noreferrer" %>. Short source quotations stay the property of their owners.</p>
     <p>To cite the dataset, name the release you used and the day you downloaded it: Nuclear Directory (2026), <%= link_to "doi:10.5281/zenodo.23703377", "https://doi.org/10.5281/zenodo.23703377", class: "nd-link", rel: "noopener noreferrer" %>. That DOI covers every release. Each release has its own version DOI on Zenodo, and its README gives the full citation.</p>
   </section>
 

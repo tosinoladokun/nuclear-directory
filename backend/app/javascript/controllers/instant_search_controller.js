@@ -143,7 +143,9 @@ export default class extends Controller {
       items.forEach((item) => {
         const row = make("li")
         const link = make("a", "nd-instant__row")
-        link.href = `${path}/${encodeURIComponent(item.s)}`
+        link.href = `${path}/${encodeURIComponent(item.s)}${item.unit ? `#unit-${encodeURIComponent(item.unit)}` : ""}`
+        // A full load, so the unit's row is the browser's target and is shaded (as DirectoryHelper#unit_link_data).
+        if (item.unit) link.dataset.turbo = "false"
         const square = make("span", `nd-catsq${item.b ? ` ${item.b}` : ""}`)
         square.setAttribute("aria-hidden", "true")
         square.innerHTML = this.index.icons[item.i] || ""

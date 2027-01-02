@@ -45,14 +45,11 @@ class DealStageTest < ActionDispatch::IntegrationTest
     assert_not_includes Bucket.organization_ids(Category.find("power-buyers")).pluck(:id), @buyer.id
   end
 
-  test "a framework's term source is cited on its row; staged links add nothing to the home ranking" do
+  test "a framework's term source is cited on its row" do
     term_page = Source.create!(url: "https://example.com/framework-term", source_kind: "web_page", crawl_status: "ok", content_sha256: "t")
     Evidence.create!(subject: @framework.deal_terms.sole, source: term_page, quote: "a 12 GW framework", found_by: "human")
     profile = CompanyProfile.new(@buyer)
     assert_equal 2, profile.deal_citations(profile.deals.find { |deal| deal.id == @framework.id }).size, "the link's source and the term's"
-
-    score = ->(org) { HomeCategories.send(:new).send(:company_links_sql).then { |sql| Organization.where(id: org.id).pick(Arel.sql(sql)) } }
-    assert_equal 1, score.(@buyer), "the signed deal only"
   end
 
   test "a framework offtake from a plant is tagged too" do

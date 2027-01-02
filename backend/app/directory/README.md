@@ -44,7 +44,9 @@ Directory::Lookup.facility(name: "Three Mile Island Unit 1")  # or any alias: Cr
 - `Directory::Lookup.fact_state(type:, id:)`: any fact's current decision, as `FactStateRef(type, id, name, verification_status, verified_by, verified_at)` (a link's name is a short label)
 
 Every verification status is returned, so check `verification_status` before
-treating a match as public.
+treating a match as public. By name, a live plant comes before a rejected or
+unpublished one, and a merged-away plant's name finds the plant it was merged
+into.
 
 ```ruby
 Directory::Lookup.similar_facilities("Vogtle 3")                       # => [FacilityRef, …] (up to 10)
@@ -100,7 +102,8 @@ Pass `id:` to update a fact you already know. Get ids for other records from
   `domain` defaults to the website's; pass `domain: nil` to leave it blank,
   for example when several organizations share one website.
 - **Relationship types**: `supplies`, `invests_in` (equity), `funds` (grants
-  and awards), `offtake_with`, `subsidiary_of` (child → parent).
+  and awards), `offtake_with`, `subsidiary_of` (child → parent),
+  `co_owns` (owner → joint venture).
 - **Facility link types**: `owns`, `operates`, `vendor_for`, `offtakes_from`.
 
 ### Filling blanks
@@ -216,7 +219,9 @@ write, in order. Each write is audited as usual.
 Every change of a fact's verification is recorded in `verification_events`
 (who, when, from → to, reason, context, and the attribute values the same
 write changed, before → after), append-only: events can't be edited or
-deleted, and they outlive their fact. A human editing values without changing
+deleted, and they outlive their fact. The database refuses it too, raw SQL
+included (`AppendOnlyEvents`, #99); a one-off that must correct history says so
+with `VerificationEvent.correct_history { … }`. A human editing values without changing
 the decision is recorded too. Decisions on one fact are made one at a time
 (the row is locked), so the history is in the order they happened. Read it
 with:

@@ -28,7 +28,7 @@ class RelatedItems
   STATUS_OF = { "verified" => "Live", "pending" => "Waiting", "unpublished" => "Removed", "rejected" => "Rejected" }.freeze
   # Links read in this order on the page, then by share (high first).
   LINK_ORDER = %w[owns operates vendor_for offtakes_from].freeze
-  DEAL_KINDS = { "supplies" => "Supply", "invests_in" => "Investment", "funds" => "Funding", "offtake_with" => "Power deal", "subsidiary_of" => "Subsidiary" }.freeze
+  DEAL_KINDS = { "supplies" => "Supply", "invests_in" => "Investment", "funds" => "Funding", "offtake_with" => "Power deal", "subsidiary_of" => "Subsidiary", "co_owns" => "Joint venture" }.freeze
 
   attr_reader :record
 

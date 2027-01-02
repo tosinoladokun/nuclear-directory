@@ -114,7 +114,8 @@ Fetch with `DataQuality::Snapshot.take(source, fetcher: DataQuality::Fetcher.new
 - **Extract skips** sources whose content hash hasn't changed since the last extraction.
 - **Titles:** a fetched HTML page's `<title>` (or `og:title`) becomes `sources.title`. For sources that
   were never fetched (e.g. the hand-checked seed), run the one-off
-  `bin/rails data_quality:backfill_titles`: one polite, conditional fetch per untitled URL (never a second fetch of a source on the same day), keeping only the title.
+  the hourly `CatchUpJob` queues `TitleJob` for the ones cited by hand (at most 20 pages an hour, an hour after a
+  page is added, and again a week later if it gave none), and `bin/rails data_quality:backfill_titles` does all of them at once: one polite, conditional fetch per untitled URL (never a second fetch of a source on the same day), keeping only the title.
   A page without one (a PDF) gets "site, date", and a block leaves the title empty.
 
 Never work around a block. `plugins/nrc_reactor_list.rb` is the reference plug-in.
@@ -161,8 +162,14 @@ A nightly crawl doesn't put facts back in the review queue when they haven't cha
   - It only runs after a complete read: the snapshot was extracted, and every row was
     placed. A blocked fetch flags nothing.
   - It only covers facts approved or confirmed from that source.
+  - Where a plug-in holds back rows whose claim is still open (`plugin.earlier_claims`), a fact whose approved
+    quote is still in the stored source isn't dropped, even if the latest read has no claim for it.
   - A read that would drop more than a quarter of them flags nothing (`plugin.max_dropped_share`; NRC
     decommissioning's site pages, a few facts each, allow any share).
+  - Of a document with editions (`plugin.earlier_editions`), only the newest one read is checked, against all the earlier
+    ones: a plant missing from one month and back in the next isn't gone.
+  - Where a plug-in no longer proposes a kind it once did, only the kinds it still does are checked
+    (`plugin.dropped_check_kinds`; EIA's monthly file: plants and units, not the operators read before #227).
   - `plugin.dropped(kind)` suggests the change. For NRC, a unit gone from the operating
     list is suggested as shut down.
 
@@ -181,7 +188,9 @@ For each `new` or `matched` candidate:
      unedited approval from the same kind of source (`Differences.written_by_person`): the source is
      updating its own value, so the verifier checks it. A seed, an admin edit, a repair, a merge, an
      edited approval or another source makes a value a person's, and one such value keeps the whole
-     claim a conflict
+     claim a conflict. A facility's capacity that differs by under 1 MW, or coordinates that both differ by
+     under 0.01 degrees, isn't a conflict (`Differences.worth_review`, #243): the verifier checks it, and
+     the admin still shows both values
    - its quote isn't in the source as stored. Each plug-in defines that: `quote_in_source?`, by default
      the page's visible text, and for NRC a whole table row
    - its plug-in holds it for a person (`hold_for_review`), e.g. a unit NRC lists as decommissioning whose
@@ -376,6 +385,16 @@ role: a licensee row doesn't say the company runs the site or what it does. A ro
 read is held for a person at verify; a row missing any value holds the whole read. The page's table of Agreement-State sites isn't read: NRC says it was last updated in
 2018 and makes no claim about it. Those sites come from each state's own list (#384).
 
+## NRC vendor inspections
+
+`plugins/nrc_vendor_inspections.rb` reads the NRC's yearly lists of the suppliers it has inspected, from 2018
+on: the two newest pages once a day, older ones every 30 days, found through an index page that's never
+extracted. Each finished "limited scope inspection" of a company at a US place gives the company, quoting the
+row's sentence, and the `components` category only when that sentence says it fabricates or manufactures
+equipment. The place is the one inspected, so it's never proposed as a headquarters. A division goes by its
+company's name, and a company the directory has, or a person turned down, isn't proposed. One year's page is
+read for the first time each night (`new_sources_per_run`), newest first. No model is asked.
+
 ## Company newsrooms (#128)
 
 `plugins/company_newsrooms.rb` reads each company's own news feed (RSS or Atom) in its `FEEDS` list once a
@@ -451,7 +470,12 @@ reads them; an item naming nothing we have besides DOE isn't proposed. Every ite
 Nuclear Fission and Nuclear Fusion sub-areas. Each project is stored as its own source at its public page, as
 one labelled line, written only when new or changed. ARPA-E itself is proposed (alias ARPA-E); a name ending
 "(ACRONYM)" keeps the acronym as an alias. Each project is an award term under one link per recipient.
-Cancelled projects propose nothing. At most 5 new project pages are read a night.
+An award starts and ends on the project's own dates or, when ARPA-E gives no start, starts on the day ARPA-E released it;
+with neither date, or with no amount, no award is proposed. An end that isn't after the start is ignored. An award
+whose amount or dates ARPA-E later blanks isn't raised as "no longer listed".
+An organization's place is proposed only when it has none and no person cleared it: ARPA-E gives the place at the time of the award.
+Cancelled projects propose nothing, nor do projects of an organization a person refused or took off. An award a person
+refused isn't asked about again when only its dates change. At most 5 new project pages are read a night.
 
 ## DOE loans
 
@@ -506,6 +530,24 @@ A link claim that would change a link which already cites **another page of the 
 goes to review instead of attaching ("… already cites …, another page of this source"), because
 approving it would replace what that page says: two USAspending recipients that are one company each
 describe only their own awards (#390). A page that only restates the link isn't held.
+
+A plug-in can say a claim already includes everything another page says (`Plugin#includes_page?`, off by
+default); only `usaspending_doe_awards` does. Its link claim gives one total for every recipient that is the
+same company, and passes only while it matches all of those pages as the latest crawl read them. One such
+claim per company goes to a person; the others wait, then close themselves and add their pages as evidence.
+
+USAspending's search only goes back five years, so an old award leaves its answer. An award that's on the site
+stays in its recipient's stored rows, as last read, so the total doesn't fall (`kept_awards`). "On the site" means the
+company's DOE link is published, since its total counts the award, even while the award's own term waits for a person. It stays on one page
+only, the one with its newest claim, so an award that moved to another recipient isn't counted twice. The crawl's
+stats count these as `kept`, and as `kept_unreadable` when neither the stored rows nor a claim's quote has its row.
+A waiting award that today's searches would leave out, because it isn't about nuclear work, isn't kept
+(`not_kept_off_topic`).
+
+One that isn't over yet is also counted as `kept_still_running`. It may have been cut below the search's smallest
+amount, or cancelled, so each gets one "no longer listed" item for a person (`asked`). If more than `MAX_ASKED` not
+asked about yet have left like that, nobody is asked: the search is probably missing something, as when USAspending added the award type codes
+F001 and F002 in late 2026.
 
 "Similar" means the same leading distinctive word, ignoring unit numbers and
 generic words ("Vogtle 3" vs "Plant Vogtle Units 3 & 4", "Southern Nuclear

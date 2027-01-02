@@ -9,6 +9,8 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
   setup do
     stub_request(:get, "#{HOME}/robots.txt").to_return(status: 404)
     stub_request(:get, HOME).to_return(body: PAGE, headers: { "Content-Type" => "text/html" })
+    # A lead whose home page links no nuclear page: its sitemap is asked for.
+    stub_request(:get, %r{/sitemap\.xml\z}).to_return(status: 404)
     @searched = []
     @pipeline_runs = 0
   end
@@ -25,6 +27,15 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_equal({ "name" => "Fresh Fission", "website" => "https://www.freshfission.example" }, claim.payload)
     assert_equal "Fresh Fission designs microreactors for remote sites.", claim.quote
     assert_empty @searched, "a first-party site needs no search"
+  end
+
+  # ansys.com and cwnuclear.com, 1 Jan 2027: their robots.txt redirects to another company's site, so it isn't followed.
+  test "a web address alone whose site can't be read says so and why, not only that there's no name" do
+    stub_request(:get, %r{\Ahttps://(www\.)?movedvalve\.example/robots\.txt\z}).to_return(status: 301, headers: { "Location" => "https://www.parent.example/robots.txt" })
+    result = Plugin.call(lead("movedvalve.example", url: "https://movedvalve.example").id, finder: finder)
+    assert_equal :unconfirmed, result.outcome
+    assert_match "Its website couldn't be read, so there's no company name to look for (robots.txt returned 301", result.reason
+    assert_not_requested :get, %r{parent\.example}
   end
 
   test "a name only: found by the search API, then checked" do
@@ -421,7 +432,8 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     home = "https://www.capped.example"
     stub_request(:get, "#{home}/robots.txt").to_return(status: 404)
     stub_request(:get, "#{home}/").to_return(body: %(<html><body><p>Capped builds plants.</p><a href="/nuclear">Nuclear</a></body></html>), headers: { "Content-Type" => "text/html" })
-    assert_equal :unconfirmed, Plugin.call(lead("Capped", url: home).id, finder: finder).outcome
+    result = Plugin.call(lead("Capped", url: home).id, finder: finder)
+    assert_equal [ :retry, Plugin::PAGES_CAPPED ], [ result.outcome, result.reason ], "waits for tomorrow, not one of its tries"
     assert_not_requested :get, "#{home}/nuclear"
   end
 
@@ -710,6 +722,18 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     end
   end
 
+  test "a quote leaves out style and script text, so it's found on the page as a reader sees it (burnsmcd.com)" do
+    button = "<style>.buttonArrow { stroke-width: 2px; }</style><script>track()</script>"
+    stub_request(:get, HOME).to_return(body: PAGE.sub("for remote sites.", "#{button} for remote sites."), headers: { "Content-Type" => "text/html" })
+    result = Plugin.call(lead("Fresh Fission", url: HOME).id, finder: finder)
+    claim = Candidate.find(result.candidate_id)
+    assert_equal "Fresh Fission designs microreactors for remote sites.", claim.quote
+    assert finder.quote_in_source?(claim.source, claim.quote)
+
+    we = Source.new(content_text: "<p>#{button} We build parts for nuclear power plants.</p>")
+    assert_equal "We build parts for nuclear power plants.", finder.send(:we_sentence, we, "Fresh Fission")
+  end
+
   test "a generic first word never matches another company's address alone (DQ on #985)" do
     plugin = Plugin.new(search_key: nil)
     assert_not plugin.send(:host_names?, "https://www.advancedenergy.example", "Advanced Fission")
@@ -816,5 +840,108 @@ class DataQuality::Plugins::LeadFinderTest < ActiveSupport::TestCase
     assert_includes found.keys, listed.id
     assert_empty found.keys & Organization.where("name LIKE 'Shelved Fission%'").ids
     assert_empty searched.grep(/Shelved Fission/)
+  end
+
+  def listed(host) = Lead.sighted!(name: "https://#{host}", kind: "company", key: "gain-2026-08:#{host}", label: "Lead list", url: "https://#{host}")
+  def site(host, pages)
+    stub_request(:get, "https://#{host}/robots.txt").to_return(status: 404)
+    pages.each { |path, html| stub_request(:get, "https://#{host}#{path}").to_return(body: html, headers: { "Content-Type" => path.end_with?(".xml") ? "application/xml" : "text/html" }) }
+  end
+  FOOTER = "<footer><p>© 2026 Acme Valve Works, Inc. All rights reserved.</p><p>1 Main St, Akron, OH 44301</p></footer>".freeze
+
+  test "an industry list's lead: named by its footer, its nuclear work in 'we' words on an inner page (Nutherm, 28 Dec 2026)" do
+    site("acmevalve.example", "/" => %(<html><head><title>acmevalve.example</title></head><body><p>Valves since 1950.</p><a href="/mission">Mission</a>#{FOOTER}</body></html>),
+      "/mission" => "<html><body><blockquote><p>We love their nuclear valves.</p></blockquote><p>We are dedicated to providing valves to the nuclear power industry.</p></body></html>")
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal [ :proposed, "Acme Valve Works, Inc" ], [ result.outcome, result.name ], result.reason
+    claim = Candidate.find(result.candidate_id)
+    assert_equal "We are dedicated to providing valves to the nuclear power industry.", claim.quote
+    assert_equal({ "name" => "Acme Valve Works, Inc", "website" => "https://acmevalve.example" }, claim.payload)
+    assert_match(/"we" and "our" on it mean Acme Valve Works, Inc\./, finder.source_facts(claim.source))
+  end
+
+  test "a sentence stating a nuclear certificate is quoted before a general one (Tosin, 28 Dec 2026)" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works serves nuclear plants.</p>
+      <p>Acme Valve Works holds an ASME N-Stamp and an NQA-1 certificate.</p>#{FOOTER}</body></html>))
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal "Acme Valve Works holds an ASME N-Stamp and an NQA-1 certificate.", Candidate.find(result.candidate_id).quote
+  end
+
+  test "no nuclear sentence, no company: chemical reactors, a fusion of ideas, nuclear medicine or a denial never count as 'we'" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>We build reactors for chemical plants.</p>
+      <p>Our fusion of design and technology wins.</p><p>We supply nuclear medicine clinics.</p><p>We do not serve nuclear plants.</p>#{FOOTER}</body></html>))
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal :unconfirmed, result.outcome
+    assert_empty Candidate.where(kind: "organization")
+  end
+
+  test "a nuclear page the home page doesn't link is found in the sitemap, through the one for pages; news is left out (Burns & McDonnell)" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works builds plants.</p>#{FOOTER}</body></html>),
+      "/sitemap.xml" => "<sitemapindex><sitemap><loc>https://acmevalve.example/post-sitemap.xml</loc></sitemap><sitemap><loc>https://acmevalve.example/page-sitemap.xml</loc></sitemap></sitemapindex>",
+      "/page-sitemap.xml" => "<urlset><url><loc>https://acmevalve.example/news/nuclear-day</loc></url><url><loc>https://acmevalve.example/services/nuclear</loc></url></urlset>",
+      "/services/nuclear" => "<html><body><p>We provide support to the operating nuclear fleet.</p></body></html>")
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal "We provide support to the operating nuclear fleet.", Candidate.find(result.candidate_id).quote
+    assert_not_requested :get, "https://acmevalve.example/news/nuclear-day"
+  end
+
+  test "a bare address that only sends you on is read at www.; a block never is (ansys.com, cwnuclear.com)" do
+    stub_request(:get, "https://acmevalve.example/robots.txt").to_return(status: 301, headers: { "Location" => "http://www.acmevalve.example/robots.txt" })
+    site("www.acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works makes nuclear valves.</p>#{FOOTER}</body></html>))
+    assert_equal :proposed, Plugin.call(listed("acmevalve.example").id, finder:).outcome
+
+    stub_request(:get, "https://blockedvalve.example/robots.txt").to_return(status: 404)
+    stub_request(:get, "https://blockedvalve.example/").to_return(status: 403)
+    assert_equal :unconfirmed, Plugin.call(listed("blockedvalve.example").id, finder:).outcome
+    assert_not_requested :get, %r{www\.blockedvalve}
+  end
+
+  test "an industry list's foreign company, its nuclear work on an inner page, is never proposed: NEA's list is international" do
+    site("acmevalve.example", "/" => %(<html><head><title>Acme Valve Works</title></head><body><p>Acme Valve Works, valves since 1950.</p><a href="/nuclear">Nuclear</a><p>1 Rue de Lyon, Paris, France</p></body></html>),
+      "/nuclear" => "<html><body><p>Acme Valve Works makes nuclear valves.</p></body></html>")
+    result = Plugin.call(listed("acmevalve.example").id, finder:)
+
+    assert_equal :unconfirmed, result.outcome
+    assert_match(/not US/, result.reason)
+    assert_empty Candidate.where(kind: "organization")
+  end
+
+  # The sentence quoted from a page saying only these, or nil.
+  def quoted(*sentences)
+    page = Source.new(url: "https://acmevalve.example", title: "Acme Valve Works", content_text: "<html><body>#{sentences.map { |sentence| "<p>#{sentence}</p>" }.join}</body></html>")
+    page.url += Plugin::LEAD_MARK
+    finder.extract(page, nil).first&.fetch(:quote)
+  end
+
+  test "a denial, a plan, a job advert or another kind of nuclear is no proof (Data Quality, 28 Dec 2026)" do
+    [ "We don't serve the nuclear industry.", "We don\u2019t serve the nuclear industry.", "We cannot supply nuclear parts.", "We formerly supplied nuclear plants.",
+      "We sold our nuclear business in 2019.", "We have no involvement in nuclear power.", "Acme Valve Works does not serve nuclear plants.", "Acme Valve Works no longer holds an N-stamp.",
+      "We are working toward NQA-1 certification.", "We plan to become NQA-1 certified.", "Acme Valve Works is pursuing an ASME Section III certificate.",
+      "Our NQA-1 certification is in progress.", "We rent nuclear density gauges to road crews.", "We service nuclear imaging equipment.", "We deliver to nuclear pharmacy customers.",
+      "We make probes for nuclear magnetic resonance.", "Acme Valve Works serves non-nuclear customers only.", "We are hiring a nuclear engineer in Akron."
+    ].each { |sentence| assert_nil quoted(sentence), sentence }
+  end
+
+  test "the usual ways to write a nuclear certificate count, and come before a plan for one or a general sentence" do
+    [ "We build to the ASME Boiler and Pressure Vessel Code, Section III.", "We build to ASME Code Section III.", "We hold an N stamp for valves.", "We hold N, NPT and NS stamps.",
+      "Our program meets 10 CFR 50 (Appendix B).", "Our program meets 10 CFR Part 50, Appendix B.", "Our program meets Appendix B to 10 CFR Part 50.", "Our shop is NQA-1 compliant.", "We work to NQA-1 on every order."
+    ].each { |sentence| assert_equal sentence, quoted("We serve nuclear plants.", sentence) }
+
+    assert_equal "We serve nuclear plants.", quoted("We serve nuclear plants.", "We plan to be NQA-1 certified for nuclear work.")
+  end
+
+  test "words that only look like a denial still count" do
+    [ "We not only make valves, we serve the nuclear industry.", "Acme Valve Works, formerly known as Acme Iron, makes nuclear valves." ].each { |sentence| assert_equal sentence, quoted(sentence) }
+  end
+
+  test "a 'we' sentence that says nuclear only in the company's name is no proof; a 'we' certificate comes before a general named sentence" do
+    page = Source.new(url: "https://acmenuclear.example#{Plugin::LEAD_MARK}", title: "Acme Nuclear", content_text: "<html><body><p>Our team at Acme Nuclear sells solar panels to homeowners.</p></body></html>")
+    assert_empty finder.extract(page, nil)
+
+    assert_equal "We hold an NQA-1 certificate.", quoted("Acme Valve Works serves nuclear plants.", "We hold an NQA-1 certificate.")
   end
 end

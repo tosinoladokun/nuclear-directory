@@ -32,7 +32,7 @@ class DeployData::IsolationTest < ActiveSupport::TestCase
   teardown do
     FileUtils.rm_rf(@root)
     connection = ActiveRecord::Base.connection
-    connection.execute("DELETE FROM verification_events WHERE subject_type = 'Organization' AND subject_id = #{@organization.id}")
+    VerificationEvent.correct_history { connection.execute("DELETE FROM verification_events WHERE subject_type = 'Organization' AND subject_id = #{@organization.id}") }
     connection.execute("DELETE FROM organizations WHERE id = #{@organization.id}")
     connection.execute("DELETE FROM data_deploys")
   end

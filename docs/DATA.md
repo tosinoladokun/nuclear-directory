@@ -4,7 +4,7 @@ The rules for every fact in Nuclear Directory: what each record is, what each li
 
 **The one rule:** every published fact has a public source and a quote that states it. If we can't source it, we don't publish it.
 
-Sections 1–5 say what to record. Section 6 lists every rule as a check, marked **enforced** (the database or `Directory::FactWriter` refuses a violation) or **audited** (to be flagged by `data_quality:audit` and the admin's Live screen; both are planned, M10 and Admin v2, so today these are run by hand from the audit queries). Section 7 lists the decisions and who made them.
+Sections 1–5 say what to record. Section 6 lists every rule as a check, marked **enforced** (the database or `Directory::FactWriter` refuses a violation) or **audited** (looked for every morning by the data check, and a filter on the admin's Live screen). Section 7 lists the decisions and who made them.
 
 ## 1. Records
 
@@ -65,7 +65,8 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 | `invests_in` | invests in | Takes equity | Amazon invests in X-energy | A grant or award (`funds`), or an investment only a LinkedIn post claims |
 | `funds` | funds | Grants, awards, cost-shared programs and loans (Tosin, 26 Oct). A loan is always marked as one: the description quotes it ("$1.52 billion loan, closed September 2024") and, once the `loan` deal-term kind exists, its deal term says so | DOE funds X-energy (ARDP); DOE funds Holtec Palisades ($1.52 billion loan) | Equity |
 | `offtake_with` | offtakes from | Agreed to buy power from the company's existing or future fleet | Meta offtakes from Constellation | A power deal tied to one plant (use the plant link `offtakes_from`) |
-| `subsidiary_of` | is a subsidiary of | Points from the child to its parent | Georgia Power is a subsidiary of Southern Company | A partnership or joint venture |
+| `subsidiary_of` | is a subsidiary of | Points from the child to its parent | Georgia Power is a subsidiary of Southern Company | A partnership or joint venture (use `co_owns`) |
+| `co_owns` | co-owns | Holds part of a joint venture or partnership. Points from each owner to the venture, one link per owner, each with a quote that names both. If a source calls it a joint venture, use `co_owns` for every owner, even when one holds more than half | General Atomics co-owns ConverDyn | A company with one controlling parent (`subsidiary_of`); a share of a plant (the plant link `owns`); a minority investor (`invests_in`) |
 
 **Deal stage** goes in the deal term (#256): its `agreement` (`ppa`, `supply_agreement`, `tariff_subscription`, `development_agreement`, `prepayment`, `framework`, `mou`, `loi`, `option` or `preorder`) and its `status` (`announced`, `signed`, `active`, `completed` or `terminated`). A **counted** deal is a PPA, supply agreement or tariff subscription that's signed, active or completed, with no open `conditions` (an approval it still waits for, named: "NRC approval", "Georgia PSC approval"); one with a condition shows as signed, pending. Development agreements, prepayments, frameworks, MOUs, letters of intent, options and preorders are listed by stage, never counted. Funding and equity are funding terms, not offtakes, and have no agreement. `capacity_mw` is the headline MW; `firm_mw` is what's firmly contracted, blank when the source doesn't state it (never estimated); `term_years` is the length when a source gives no dates. A deal listed by stage may state no MW. The link's description still says it in words, but amounts, MW and dates are deal terms, never free text alone. In the seed, each agreement is a `terms:` entry under its link, with a stable `key` (e.g. `google-kairos-mpda-2024`).
 
@@ -118,6 +119,11 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 
 ### Location, short descriptions and short names (Design, 26 Oct)
 - **Location is only what a source states.** A city needs its state (a US company) or its country in a quote that says it, such as "Alameda, California United States". `country_code` stays blank unless a source states it. Never fill a state or country from a nearby fact, the company's other offices or what's likely.
+- **`description` says what the company does in nuclear (Tosin's hard rule, 27 Dec):** one or two plain sentences on what it contributes to the nuclear industry or its supply chain, and what that is used for. A company that also works outside nuclear is described by its nuclear work, even if that is one division, and the text says so. Planned and past work count when the text says which. Every part is in the quote; no marketing words.
+  - **The check** (`DataQuality::NuclearWork`): with the company's own names taken out, the description must have a nuclear word, and the checker must answer yes to "does it say what the company does, is developing, or has done for the nuclear industry?" A description that fails either, or isn't answered yet, is held for Data Quality. It never shows in Today or on an Enrich page and can't be approved as it is.
+  - **Overruling the checker:** Data Quality recommends the claim with a reason after the checker's no. A description with no nuclear word is reworded, or the word is added to the list.
+  - **Already waiting on 27 Dec:** those stay where Tosin can see them until the checker has answered.
+  - **Not covered:** descriptions already published, and ones Tosin types.
 - **`short_description`** is a noun phrase of at most 40 characters, no final full stop, no company name, no hype: "Uranium mining in Wyoming", not "Mines uranium". It is sourced like the description, with a quote that supports it.
 - **`short_name`** is a display label for a long legal or registered name, only where the company itself uses the short form. It never replaces the name and is never a source of identity.
 - **A company with no current role** (defunct, or absorbed) gets status `acquired` or `defunct`, backed by a primary-source quote, so it leaves the lists. It is never given a role it doesn't have.
@@ -136,7 +142,7 @@ The verb is fixed (VOICE.md). Each link needs a quote that states that relations
 | Power plant owners and operators | Owns or runs nuclear power plants. Its slug stays `utilities` | `utility` or `operator`, or a published owns/operates link to an **operating power plant** | 33 |
 | Reactor developers | Builds new nuclear: designs or sells reactors (fission or fusion), or develops, finances and will own or run new nuclear plants. Its slug stays `reactor-developers`. One category, told apart by the role shown on each company: **Reactor designer** (`reactor_vendor`, designs the reactor) and **Project developer** (`project_developer`, builds and develops plants); a company with both shows both (Tosin, 21 Oct) | `reactor_vendor` or `project_developer` | 19 |
 | Fuel and materials | Mines, converts, enriches or fabricates fuel; ships fresh fuel; supplies materials such as coolant; produces isotopes (medical and industrial) | `fuel` or its stages, `coolant` or its kinds, `isotopes` (new key), or the sourced tag "fresh-fuel transport" | 11 |
-| Components and manufacturing | Makes equipment: pumps, valves, forgings, steam generators, instrumentation and control hardware, naval and defense nuclear components | `components` (new key) | 0 |
+| Components and manufacturing | Makes equipment: pumps, valves, forgings, steam generators, instrumentation and control hardware, naval and defense nuclear components; also nuclear batteries | `components` (new key) | 0 |
 | Waste and decommissioning | Stores, transports and disposes of spent fuel and waste; decommissions plants | `waste_decommissioning` (new key), or the sourced tag "spent-fuel transport" | 0 |
 | Services and engineering | Maintains, builds, licenses or advises, and other professional services to the industry | `reactor_services`, `regulatory_consultant`, or a sourced activity tag: construction (EPC), licensing and consulting, legal, insurance, software | 6 |
 | Power buyers | Buys nuclear power, mostly hyperscalers and data centers | `data_center_offtaker`, or a published power deal as the buyer, **unless the buyer is a utility** (TVA buying from Kairos is a utility deal) | 4 |
@@ -230,7 +236,7 @@ The lead finder and Data Quality decide that a company is in scope (US) from its
 
 ## 6. Checks
 
-The admin's Live screen and the nightly `data_quality:audit` are planned (Admin v2, M10). When built, both read the same definitions (#238 comments), so the screen and the report never disagree.
+The admin's Live screen and the morning data check read the same definitions (`Directory::Checks`), so the screen and the report never disagree.
 
 ### Enforced (a write that breaks them is refused)
 
@@ -246,28 +252,32 @@ The admin's Live screen and the nightly `data_quality:audit` are planned (Admin 
 
 - **Read-only access:** Metabase's read-only role reads only the tables on `Metabase::ReadonlyRole::READABLE_TABLES`, never sign-in data, visitors' correction reports or the deploy's records. There are no default privileges. A migration that creates a public-data table adds it to the list and grants it (`Metabase::ReadonlyRole.grant!`); a test fails while any table is on neither list (PM and Data Quality, 18 Oct).
 
-### Audited (planned: the Live screen and `data_quality:audit`, #277)
+### Audited (the Live screen and the morning data check, #277)
+
+The data check looks at every live record at 6:30 am Pacific, or later if the night's crawl is still running. It keeps each day's counts (`DataAudit`), and Admin > Health shows them beside the time before, with the Highest and High findings by name. It only looks: nothing is changed or taken off. `bin/rails data_quality:audit` runs the same checks at any time and stores nothing. A finding someone has looked at and accepted can't be dismissed yet.
 
 | Check | Severity | Rule |
 |---|---|---|
-| `no-quote` | Highest | A public fact with no quoted evidence |
+| `no-quote` | Highest | A public fact with no quoted evidence. A company is flagged when nothing about it is quoted, when it has a description but no quote of its own, or when a live role, technology or funding round of its own has no quote. A deal term with no quote is counted on its link |
 | `ineligible-source` | Highest | A public fact with **no eligible evidence**: none of its quotes comes from a citable source (leads-only sources such as LinkedIn, SMR Intel, ANS Buyers Guide, GAIN, GEM and WNA never count), or, for a deal, investment or award, none comes from tier 1 or 2 (section 5). Mixed ineligible evidence (say LinkedIn plus news) is flagged. Uses a leads-only domain list and the news domains in #166's publisher lookup |
 | `source-disagrees` | High | A source now states a different value, or a person's decision overrides one |
 | `dropped-by-source` | High | A complete read of its source no longer lists it |
 | `stale` | Medium | Not re-confirmed in 14 days (NRC, EIA) or 365 days (web, hand research) |
-| duplicate site | High | Two live sites share an EIA plant ID or coordinates within 50 m |
-| duplicate company | High | Two live companies share a normalized name, alias or domain |
+| `duplicate-site` | High | Two live sites share an EIA plant ID or coordinates within 50 m |
+| `duplicate-company` | High | Two live companies share a name, alias or website. Names are compared without punctuation, legal words ("Co", "LLC") or state tags, and with EIA's and NRC's short forms written out ("Optg" as "Operating"). A subsidiary linked to its parent may share the parent's website |
+| `possible-duplicate` | Medium | A live company's name starts with another's ("Duke Energy Progress" and "Duke Energy"), and no `subsidiary_of` or `co_owns` link joins the two. It may be an alias, or a subsidiary to link |
 | `single-source` | Low | Rests on one source |
 | `unquoted-docket-place`, `unquoted-hq`, `unquoted-legal-name` | Low | A plant's docket or place, or a company's headquarters or legal name, that none of the record's own quotes states (#407). A docket or legal name must appear as written, case, spacing and dash style aside; a docket also counts in NRC's short forms (05000254 as "50-254" or "050-00254"). A place needs the city as written and the state as its code (in capitals), full name or AP abbreviation ("Tenn.", "N.C."), in one quote. The fact itself stays on the page: only the line under its key facts leaves it out of "from these sources". Also counted by `seed:check`, which doesn't fail on them |
+| `quote-on-role-only` | Low | A company with no description and no quote of its own, but a quoted role, technology or link. If any live role, technology or funding round of its own has no quote, it's under `no-quote` instead |
 | `idle-all-year` | High | A reactor marked `operating` that NRC's daily status report shows at 0% on all of the last 365 days (#296) |
 | `no-operator` | Medium | An operating reactor or plant with no published operator, on it or its site |
-| `no-capacity` | Medium | An operating reactor with no capacity |
+| `no-capacity` | Medium | An operating power reactor with an NRC docket and no capacity, or a research reactor with a docket and no thermal power (section 4) that is operating or has no stated status. Fuel plants don't, because they have no megawatts |
 | `no-location` | Medium | Any plant or reactor without coordinates or a state |
-| `no-site` | Medium | Any reactor with an NRC docket that isn't under a site |
-| `no-owner`, `no-share` | Low | An operating plant with no published owner, or co-owners without shares |
+| `no-site` | Medium | A power reactor with an NRC docket that isn't under a site. A research reactor is one record with its own docket, never a unit |
+| `no-owner`, `no-share` | Low | An operating power plant with no published owner, or co-owners without shares |
 | `ownership-over-100` | High | A plant's current owners' shares add up to more than 100% (owners with an `ended_on` date before today aren't counted, so successive owners don't add together) |
 | `no-category`, `no-links` | Low | Companies that don't show up anywhere useful |
-| state mismatch | High | A unit's state differs from its site's |
+| `state-mismatch` | High | A unit's state differs from its site's |
 
 ## 7. Decisions
 
@@ -283,6 +293,7 @@ The admin's Live screen and the nightly `data_quality:audit` are planned (Admin 
 | Reactor design types: planned values, roadmap only | Tosin | #238, #263 |
 | Fuel recycling is its own fuel tag, the sixth; Exodys Energy is the first company | Tosin | 27 Dec |
 | Microreactor is its own technology, separate from SMR (the EIA counts it as a kind of SMR). The size line, one reactor of 20 MW electric or less, is the EIA's | Tosin | 27 Dec |
+| Every company description says what the company does in nuclear; one that doesn't never reaches Tosin | Tosin | 27 Dec |
 | Display names are ours; a source's spelling never renames | PM, Backend | #241 |
 | Data Quality may propose a pending company's display name, with a quote; Create uses it and the crawler's spelling stays an alias; never a published company's | Tosin | #1000 |
 | Company display name is the brand it uses; every other spelling is an alias (D1) | Tosin | #238 |

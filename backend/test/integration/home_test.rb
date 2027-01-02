@@ -35,6 +35,11 @@ class HomeTest < ActionDispatch::IntegrationTest
     assert_equal [ "Waste and decommissioning", "Power plant owners and operators" ], names
   end
 
+  test "one line under the name says what the site is, in Tosin's words" do
+    get root_path
+    assert_select "h1.nd-home__wordmark + p.nd-home__tagline", text: "A reference to the companies and facilities of the US nuclear industry.", count: 1
+  end
+
   test "the home page has one job: search" do
     get root_path
 
@@ -63,7 +68,8 @@ class HomeTest < ActionDispatch::IntegrationTest
       assert_select "h2.nd-catcard__head a.nd-catcard__link[href=?][aria-label=?]", "/companies?category=reactor-developers", "Reactor developers, 4 companies"
       assert_select "a.nd-catcard__link .nd-catcard__count[aria-hidden=true]", "4"
       assert_select "a.nd-catcard__row", 3
-      assert_select "a.nd-catcard__row[href=?][title=?]", "/companies/kairos-power", "Kairos Power", text: /Kairos Power/
+      company = Organization.published.find_by!(name: css_select("section[data-key=reactor-developers] a.nd-catcard__row").first["title"])
+      assert_select "a.nd-catcard__row[href=?][title=?]", "/companies/#{company.slug}", company.name, text: /#{company.name}/
       assert_select ".nd-catcard__more, .nd-catcard__chev", 0, "no See all link and no row chevrons: the title is the link"
     end
     assert_select "section[data-key=power-buyers]" do

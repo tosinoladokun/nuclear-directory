@@ -8,7 +8,8 @@ module DirectoryHelper
     "invests_in" => "invests in",
     "funds" => "funds",
     "offtake_with" => "offtakes from",
-    "subsidiary_of" => "is a subsidiary of"
+    "subsidiary_of" => "is a subsidiary of",
+    "co_owns" => "co-owns"
   }.freeze
 
   # "<company> <verb> <plant>", e.g. "Westinghouse is the reactor developer for Plant Vogtle".
@@ -105,7 +106,14 @@ module DirectoryHelper
     "mailto:#{CORRECTIONS_EMAIL}?" + { subject: "Correction: #{subject}", body: "Page: #{request.base_url}#{page}\n\nWhat should change:\n" }
       .to_query.gsub("+", "%20")
   end
-  def plant_url_for(facility) = plant_path(slug: facility.slug)
+
+  # The key facts that have something to show; a page with none leaves its Glance panel out, not an empty box.
+  def glance_facts(facts) = facts.select { |fact| fact[:value].present? || fact[:list].present? }
+
+  # unit: one of its reactor units, to open the page at that unit's row in the units table (#136).
+  def plant_url_for(facility, unit: nil) = plant_path(slug: facility.slug, anchor: ("unit-#{unit.slug}" if unit))
+  # A link to a unit's row loads the page in full: after a Turbo visit the browser doesn't mark the row as the target, so it wouldn't be shaded.
+  def unit_link_data(unit) = ({ turbo: false } if unit)
 
   def relationship_verb(type) = RELATIONSHIP_VERBS.fetch(type.to_s)
   # A company page groups its deals under a label that carries the verb, so a
@@ -366,6 +374,10 @@ module DirectoryHelper
   # rare longest keeps one size (Tosin, 28 Oct). [text, small?]
   LINE_NAME_FULL = 26
   LINE_NAME_SMALL = 31
+  # An owner row with no units beside any name: 360px at 15px (components.css, nd-crow__full).
+  OWNER_NAME_FULL = 42
+  # A row on a 320px phone: 141px at 15px. A longer name shows its short one below 375px.
+  PHONE_NAME_FULL = 18
   LIST_NAME_FULL = 33
   LIST_NAME_SMALL = 38
   def line_name(name, short_name = nil, full: LINE_NAME_FULL, small: LINE_NAME_SMALL)
@@ -507,10 +519,10 @@ module DirectoryHelper
   DESCRIPTION_MIN = 120
   # The longest is for the shortest records ("ARC: Site." is 10 characters).
   CLOSINGS = [
-    "Free to read in Nuclear Directory, a reference to the companies, power plants and sites of the US nuclear industry.",
-    "Free to read in Nuclear Directory, a reference to the companies and power plants of the US nuclear industry.",
-    "Free to read in Nuclear Directory, a US nuclear industry reference.",
-    "Free to read in Nuclear Directory."
+    "Read more in Nuclear Directory, a reference to the companies, power plants and other facilities of the US nuclear industry.",
+    "Read more in Nuclear Directory, a reference to the companies and facilities of the US nuclear industry.",
+    "Read more in Nuclear Directory, a US nuclear industry reference.",
+    "Read more in Nuclear Directory."
   ].freeze
 
   def page_description(head, facts = [])
@@ -558,7 +570,8 @@ module DirectoryHelper
     end
     # A legal name that ends in its own full stop ("Energy Fuels Inc.") keeps just that one (#999).
     legal = "Legal name: #{profile.legal_name.end_with?('.') ? profile.legal_name : "#{profile.legal_name}."}" if profile.legal_name.present? && profile.legal_name != profile.name
-    place = company_place_fact(profile) if lead
+    # When the role and place stood in for a long description, the place is already said.
+    place = company_place_fact(profile) if lead && head.include?(lead)
     page_description(head, [ counts_sentence(head, counts), place, legal ])
   end
 

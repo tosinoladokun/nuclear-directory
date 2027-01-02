@@ -30,9 +30,11 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
   # Leads (Backend gates them at 50) plus the nightly pending-company sites (SITES_PER_NIGHT).
   FINDS_PER_DAY = 100
   FINDS = "finds".freeze
-  # Extra same-site pages read for person-added leads, a day (Infra: a big batch can't spike the crawl).
+  # Extra same-site pages read for a lead, a day (Infra: a big batch can't spike the crawl): about eight for each of
+  # the night's leads that need them. A lead that meets the limit waits for tomorrow.
   NUCLEAR_PAGES = "nuclear_pages".freeze
-  NUCLEAR_PAGES_PER_DAY = 30
+  PAGES_CAPPED = "Today's limit of extra pages is reached; tried again tomorrow".freeze
+  NUCLEAR_PAGES_PER_DAY = 120
   LEAD_MARK = "#lead-finder".freeze
   # A company's own wire release that gave the nuclear-work quote (#1021), copied as this kind's source: the release's
   # address, this mark, then the host of the company's own site, which the claim's website is.
@@ -93,6 +95,9 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
   # company may be foreign with US nuclear operations (Cameco, Framatome,
   # Orano; PM, 11 Nov), so its home page needn't show a US address.
   PERSON_KEYS = /\A(?:admin:|list:|leads-md:)/
+  # Leads from an industry list (GAIN's, NEA's): a big engineering firm's home page rarely says nuclear, so its other
+  # pages are read too (28 Dec 2026: Burns & McDonnell, Parsons). They must still show they're a US company.
+  LIST_KEYS = /\A(?:gain|nea)-/
 
   # Pending companies created from a name alone (NRC, DOE, ARPA-E) have no
   # website, so Enrich can't read them for a category (DQ, 19 Nov: 50 of 50).
@@ -217,7 +222,9 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     end
     lead = lead.with(name: input) if input.present?
     @power_buyer = @site_for_pending = false
-    @us_shown_elsewhere = @person_added = lead.keys.to_a.any? { |key| key.match?(PERSON_KEYS) }
+    @us_shown_elsewhere = person_added = lead.keys.to_a.any? { |key| key.match?(PERSON_KEYS) }
+    @look_inside = person_added || lead.keys.to_a.any? { |key| key.match?(LIST_KEYS) }
+    @pages_capped = false
     # What a person said about it ("Austin microreactor startup"; Backend #806), for the search.
     @hints = Array(lead.respond_to?(:hints) ? lead.hints : nil).join(" ").squish.first(80)
     found = {}
@@ -234,7 +241,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     name ||= site_name(links)
     found["name"] = name
     if name.blank?
-      return unconfirmed(name, nil, found["checked"] ? "No company name to look for (#{checked_summary(found)})" : "No company name to look for", found)
+      return unconfirmed(name, nil, found["checked"] ? "No company name to look for (#{checked_summary(found)})" : no_name_reason, found)
     end
 
     if (known = @directory.organization(name:))
@@ -249,10 +256,12 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       if verdict == :listed
         return outcome(:duplicate, name:, website: @listed[:website], organization_id: @listed[:organization_id], reason: why, found:)
       end
-      # A lead a person typed: the sentence may be on another page of its site (DQ, 20 Nov: Fluor's nuclear page).
+      # A lead a person typed, or from an industry list: the sentence may be on another page of its site (DQ, 20 Nov: Fluor's nuclear page).
       # Any lead whose home page passed: the sentence may be on its investor or about page (#1015: Deep Fission, Hadron).
-      if page && ((@person_added && verdict == :not_nuclear) || (verdict == :ok && !nuclear_sentence?(page, name))) && (inner = nuclear_page(page, name))
-        verdict, page, why = :ok, inner, nil
+      if page && ((@look_inside && verdict == :not_nuclear) || (verdict == :ok && !nuclear_sentence?(page, name))) && (inner = nuclear_page(page, name))
+        # verify stops at "no nuclear work", before its US check.
+        us = verdict == :ok || @us_shown_elsewhere || us_shown?(page, name)
+        verdict, page, why = us ? [ :ok, inner, nil ] : [ :not_us, page, NOT_US ]
       end
       (found["checked"] ||= []) << { "verdict" => verdict.to_s, "why" => why }.merge(found.key?("searched") ? {} : { "website" => website })
       next unless verdict == :ok
@@ -261,12 +270,17 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         return propose(name, website, page, found, release:)
       end
 
+      # A page left unread for today's limit may have it: tomorrow, not one of its tries.
+      return outcome(:retry, name:, reason: PAGES_CAPPED, found:) if @pages_capped && !nuclear_sentence?(page, name) && !we_sentence(page, name)
+
       return propose(name, website, page, found)
     end
     # Today's searches used up, or Brave's limit hit: the lead waits for tomorrow, not one of its tries
     # (Backend, 10 Nov). "search limit" in the reason is what the health check counts (#821).
     return outcome(:retry, name:, reason: "Today's search limit is reached; tried again tomorrow", found:) if @search_capped && !found["checked"]
     return outcome(:retry, name:, reason: "The search service was busy; tried again later", found:) if @search_failed && !found["checked"]
+
+    return outcome(:retry, name:, reason: PAGES_CAPPED, found:) if @pages_capped
 
     unconfirmed(name, nil, found["checked"] ? "No site checked out as this US nuclear company (#{checked_summary(found)})" : "No website found", found)
   end
@@ -282,7 +296,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     # for a university, national lab or power buyer the sentence need only name it (Tosin, 20 Nov).
     target = (@directory.organization(id: source.enrich_organization_id) if source.enrich_organization_id)
     sentences = self_naming_sentences(source, name)
-    quote = (sentences.find { |sentence| nuclear?(sentence, brand(name)) } || (sentences.first if target && (institution?(source.url.delete_suffix(LEAD_MARK)) || power_buyer?(target.id, target.name)))) or return []
+    proof = sentences.select { |sentence| nuclear_work?(sentence, brand(name)) } + [ we_sentence(source, name) ].compact
+    quote = (proof_first(proof).first || (sentences.first if target && (institution?(source.url.delete_suffix(LEAD_MARK)) || power_buyer?(target.id, target.name)))) or return []
     claimed = target ? target.name : page_name(quote.strip, name, site_names(source))
     [ { kind: "organization", quote: quote.strip, payload: { "name" => claimed, "website" => "https://#{URI(source.url).host}" } } ]
   end
@@ -331,8 +346,8 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         "section that names the company and its nuclear work. It isn't evidence for the company's website."
     end
 
-    "This is a company's own home page, read to confirm the company a lead names: its name, its website and that it " \
-      "does nuclear work."
+    "This is a company's own home page, or another page of its own website, read to confirm the company a lead names: its name, its website and that it " \
+      "does nuclear work. The website is #{source.title}'s own, so \"we\" and \"our\" on it mean #{source.title}."
   end
 
   private
@@ -354,14 +369,37 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
     # A home page with no address: its own contact or about page (at most two, robots and spacing as always) may show one.
     CONTACT = %r{contact|about|company|locations?|offices?|investors?}i
-    def blocks(html) = Nokogiri::HTML(html.to_s).css("p, li, h1, h2, h3, h4").map { |node| node.xpath(".//text()").map(&:text).join(" ").squish }
+    def blocks(html) = readable(html).css("p, li, h1, h2, h3, h4").map { |node| node.xpath(".//text()").map(&:text).join(" ").squish }
+
+    # The page without its code (noscript stays: some sites write only there, #1015). A style tag inside a heading had put its
+    # code in a quote, which then wasn't found on the page (Data Quality, 1 Jan 2027: burnsmcd.com).
+    def readable(html) = Nokogiri::HTML(html.to_s).tap { |doc| doc.css("script, style, template").remove }
 
     # A full stop ends a sentence, except a legal ending's when the sentence goes on in lower case: "NuCube Energy,
     # Inc. is an advanced-nuclear …" is one (#1021), "… NuCube Energy, Inc. Acme Grid develops …" two (Copilot).
     SENTENCE_END = /(?<=[.!?])\s+(?![a-z])|(?<=[.!?])(?<!\bInc\.)(?<!\bCorp\.)(?<!\bCo\.)(?<!\bLtd\.)(?<!\bLLC\.)\s+/
     def naming_sentences(blocks, name) = blocks.flat_map { |block| block.split(SENTENCE_END) }.select { |sentence| names?(sentence, name) }
 
-    def nuclear_sentence?(page, name) = self_naming_sentences(page, name).any? { |sentence| nuclear?(sentence, brand(name)) }
+    def nuclear_sentence?(page, name) = self_naming_sentences(page, name).any? { |sentence| nuclear_work?(sentence, brand(name)) }
+
+    # "We provide support to the operating nuclear fleet": the site is the company's own (own_site?), so "we" is the
+    # company (Data Quality, 28 Dec 2026). Stricter words than a sentence that names it: a metal shop's "our reactors"
+    # are often chemical ones, and "our fusion of design and technology" is no fusion. Never a customer's words.
+    WE = /\b(?:we|our)\b/i
+    WE_NUCLEAR = /\b(?:nuclear|uranium|fission|fusion (?:energy|power|reactors?|plants?)|microreactors?|HALEU|TRISO)\b/i
+    # Someone else's words, or a hospital's kind of nuclear.
+    QUOTED = /["\u201C\u201D]/
+    MEDICAL = /\bnuclear[ -](?:medicine|imaging|cardiology|pharmac\w+)/i
+    CUSTOMER_WORDS = "ancestor-or-self::blockquote or ancestor-or-self::*[contains(@class, 'testimonial') or contains(@class, 'quote')]".freeze
+    def we_sentence(page, name)
+      # "Our team at Acme Nuclear sells solar panels": its name alone is no nuclear work.
+      own_names = Regexp.union([ name.to_s.squish, brand(name), *short_names(page, name) ].compact_blank.sort_by { |each_name| -each_name.length }.map { |each_name| /#{Regexp.escape(each_name)}/i })
+      readable(page.content_text).xpath("//p[not(#{CUSTOMER_WORDS})] | //li[not(#{CUSTOMER_WORDS})]")
+        .flat_map { |node| node.xpath(".//text()").map(&:text).join(" ").squish.split(SENTENCE_END) }
+        .select { |sentence| sentence.length.between?(20, 400) && sentence.match?(WE) && !sentence.match?(QUOTED) && !sentence.match?(NO_WORK) }
+        .select { |sentence| certified?(sentence) || sentence.gsub(own_names, " ").gsub(MEDICAL, " ").gsub(OTHER_NUCLEAR, " ").match?(WE_NUCLEAR) }
+        .then { |sentences| proof_first(sentences).first }
+    end
 
     # Sentences naming the company by its name or by the short name its own site uses for itself (#987: "FANCO is
     # not merely developing a reactor" on First American Nuclear's home page).
@@ -383,29 +421,55 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     end
 
     NUCLEAR_LINK = /nuclear|reactor|fission|\bsmr/i
-    # Up to 3 pages of the same site whose link or address says nuclear, the
-    # first with a sentence naming the company and its nuclear work.
+    # Pages a company describes its work on, besides its contact, about and investor pages.
+    WORK = /quality|certif|mission|who we are|who-we-are|what we do|what-we-do|industr|markets?|sectors?/i
+    # Up to 3 pages of the same site whose link or address says nuclear (from its sitemap when its home page links
+    # none), then its contact, about or investor pages, where a company often says what it builds (#1015), then its
+    # quality, mission and markets pages: the first with a sentence naming the company and its nuclear work, else the first saying
+    # "we" do it. The daily budget, not a cap here, limits how many are read (Copilot).
     def nuclear_page(home, name)
-      base = home.final_url.presence || home.url
-      host = URI(base).host.to_s.downcase.delete_prefix("www.")
-      links = Nokogiri::HTML(home.content_text).css("a[href]").filter_map do |link|
-        url = URI.join(base, link["href"].to_s).to_s.split("#").first rescue next
-        # The page already checked never takes one of the places (Copilot).
-        url if URI(url).host.to_s.downcase.delete_prefix("www.") == host && "#{URI(url).path} #{link.text}".match?(NUCLEAR_LINK) &&
-          Source.bare_homepage(url) != Source.bare_homepage(base)
-      end.uniq.first(3)
-      # Then its contact, about or investor pages, where a company often says what it builds (#1015); the daily
-      # budget, not a cap here, limits how many are read (Copilot).
-      links = (links + own_links(home, CONTACT, 3)).uniq
-      links.each do |url|
-        break unless reserve(NUCLEAR_PAGES, NUCLEAR_PAGES_PER_DAY)
+      links = own_links(home, NUCLEAR_LINK, 3)
+      links = sitemap_links(home) if links.empty? && @look_inside
+      ours = nil
+      (links + own_links(home, CONTACT, 3) + own_links(home, WORK, 3)).uniq.each do |url|
+        break @pages_capped = true unless reserve(NUCLEAR_PAGES, NUCLEAR_PAGES_PER_DAY)
 
         page = snapshot(url) or next
         return page if nuclear_sentence?(page, name)
+
+        ours ||= page if we_sentence(page, name)
       end
-      nil
+      ours
+    end
+
+    SITEMAP_BYTES = 1.megabyte
+    # Up to 3 nuclear pages from the site's sitemap.xml, or from the one for its pages when that's an index. Read only
+    # for its addresses, never stored: company_pages keeps its own copy.
+    def sitemap_links(home)
+      base = home.final_url.presence || home.url
+      host = URI(base).host.to_s.downcase.delete_prefix("www.")
+      read = lambda do |url|
+        next [] unless URI(url).host.to_s.downcase.delete_prefix("www.") == host
+        next (@pages_capped = true) && [] unless reserve(NUCLEAR_PAGES, NUCLEAR_PAGES_PER_DAY)
+
+        response = @fetcher.get(url, max_bytes: SITEMAP_BYTES)
+        response.kind == :ok ? response.body.scan(%r{<loc>\s*(?:<!\[CDATA\[)?\s*(https?://[^\s<\]]+)}i).flatten : []
+      rescue URI::Error
+        []
+      end
+      found = read.(URI.join(base, "/sitemap.xml").to_s)
+      if found.any? && found.all? { |url| url.match?(/\.xml(?:\.gz)?\z/i) }
+        pages = found.find { |url| url.match?(/page[^\/]*\.xml\z/i) }
+        found = pages ? read.(pages) : []
+      end
+      found.select do |url|
+        uri = URI(url)
+        uri.host.to_s.downcase.delete_prefix("www.") == host && uri.path.match?(NUCLEAR_LINK) && !uri.path.match?(%r{/(?:news|blog|press|events?|careers?|jobs?)/})
+      rescue URI::Error
+        false
+      end.sort_by(&:length).first(3)
     rescue URI::Error
-      nil
+      []
     end
 
     # The company's own pages show it's a US company (DATA.md, "Is it a US company?"): the home page, up to three of
@@ -524,7 +588,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     def own_releases(name)
       Array(@release_links).first(2).filter_map do |url|
         page = snapshot(url) or next
-        nodes = Nokogiri::HTML(page.content_text).css("p, h2, h3, h4, b, strong, li")
+        nodes = readable(page.content_text).css("p, h2, h3, h4, b, strong, li")
         start = nodes.index { |node| (about = node.text.squish[ABOUT_HEADING, 1]) && (names?(about, name) || names?(name, brand(about))) } or next
         section = nodes[(start + 1)..].take_while { |node| !node.text.squish.match?(ABOUT_HEADING) }
         section.map { |node| node.text.squish }.join("\n").presence
@@ -550,7 +614,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         background = parts.index { |part| part[:heading]&.match?(BACKGROUND_HEADING) }
         texts += section(parts, background) if background
       end
-      naming_sentences(texts, name).find { |sentence| nuclear?(sentence, brand(name)) }
+      naming_sentences(texts, name).find { |sentence| nuclear_work?(sentence, brand(name)) }
     end
 
     # The page's blocks in order, none inside another (Copilot): { heading:, text:, parent: }. A heading is an h2-h6,
@@ -559,7 +623,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     BLOCK_TAGS = %w[p li h2 h3 h4 h5 h6].freeze
     def release_parts(page)
       text_of = ->(nodes) { nodes.flat_map { |node| node.text? ? [ node.text ] : node.xpath(".//text()").map(&:text) }.join(" ").squish }
-      Nokogiri::HTML(page.content_text).css(BLOCK_TAGS.join(", ")).reject { |node| node.ancestors.any? { |up| BLOCK_TAGS.include?(up.name) } }
+      readable(page.content_text).css(BLOCK_TAGS.join(", ")).reject { |node| node.ancestors.any? { |up| BLOCK_TAGS.include?(up.name) } }
         .flat_map do |node|
           text = text_of.([ node ])
           next [] if text.blank?
@@ -620,10 +684,37 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
     end
 
     # Nuclear work stated beyond the company's own name ("Fresh Fission" alone isn't).
-    def nuclear?(text, name) = text.gsub(/#{Regexp.escape(name)}/i, " ").match?(NUCLEAR)
+    def nuclear?(text, name) = text.gsub(/#{Regexp.escape(name)}/i, " ").then { |rest| rest.gsub(OTHER_NUCLEAR, " ").match?(NUCLEAR) || certified?(rest) }
+
+    # The same, in one sentence that doesn't deny it or only advertise a job (Data Quality, 28 Dec 2026).
+    def nuclear_work?(sentence, name) = nuclear?(sentence, name) && !sentence.match?(NO_WORK)
+
+    # Words that say nuclear and aren't nuclear industry work: a road builder's gauge, a chemist's scanner.
+    OTHER_NUCLEAR = /\bnon-?\s?nuclear\b|\bnuclear[ -](?:famil\w+|magnetic resonance|(?:moisture[ \/-]*)?densit\w+|gauges?)/i
+    # "Not only", "not merely" and "formerly known as" deny nothing.
+    DENIAL = /\bnot\b(?! (?:only|merely|just|simply|limited))|\bcannot\b|n['\u2019]t\b|\b(?:never|no longer|neither|(?:have|has|had) no|no nuclear|no involvement|ceased|discontinued)\b|\bsold (?:our|its|their)\b|\bformerly (?!known|called|named|\w+ (?:as|by|at|in)\b)(?:\w+ed|made|built|sold|ran|did)\b/i
+    HIRING = /\b(?:hiring|recruiting|job openings?|apply now)\b|\b(?:looking for|seeking) [^.;]*\b(?:engineer|operator|technician|welder|manager|inspector)s?\b/i
+    NO_WORK = Regexp.union(DENIAL, HIRING)
+
+    # The nuclear quality rules a supplier works to or is certified for: the strongest proof on its own site, so a
+    # sentence stating one is quoted first (Tosin, 28 Dec 2026: "they must show nuclear … certified"). It is still the
+    # company's own claim, not a certificate.
+    N_STAMP = /N(?:PT|[ASV3])?/
+    CERTIFIED = /\bNQA[ -]?1\b|\b#{N_STAMP}(?:(?:, | and | & |, and )#{N_STAMP})*[ -]?stamps?\b|\bASME III\b|\bASME\b[^.;]{0,60}?\b(?:Section|Sec\.?) ?III\b|\b10 ?CFR ?(?:Part ?)?50[,\s(]*App(?:endix|\.)? ?B\b|\bAppendix B (?:to|of) 10 ?CFR\b/i
+    # One it only plans for, or is waiting for, isn't one it has.
+    PLANNED = /\b(?:working towards?|plan(?:s|ning)?|pursu(?:e|es|ing)|seek(?:s|ing)?|in the process of|will (?:be|become|have|obtain|earn)|intend(?:s|ing)?|expect(?:s|ing)?|aim(?:s|ing)?|on track|prepar(?:e|es|ing)|appl(?:ied|ying) for|goal)\b[^.;]*#{CERTIFIED}|#{CERTIFIED}[^.;]*\b(?:pending|in progress|under ?way|goal)\b/i
+    def certified?(text) = text.gsub(PLANNED, " ").match?(CERTIFIED)
+    def proof_first(sentences) = sentences.partition { |sentence| certified?(sentence) }.flatten(1)
 
     def outcome(kind, name:, found:, website: nil, organization_id: nil, candidate_id: nil, reason: nil)
       Outcome.new(outcome: kind, candidate_id:, organization_id:, name:, website:, reason:, found:)
+    end
+
+    # A lead that is only a web address is named by its site: when that couldn't be read, say so and why
+    # (Data Quality, 1 Jan 2027: two sites redirected to another company's, which the plain reason hid).
+    def no_name_reason
+      why = @last_read&.status_reason.presence
+      why ? "Its website couldn't be read, so there's no company name to look for (#{why.truncate(200)})" : "No company name to look for"
     end
 
     def unconfirmed(name, website, reason, found) = outcome(:unconfirmed, name:, website:, reason:, found:)
@@ -647,22 +738,38 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
 
     # A website alone is named by the part of its title, og:site_name or header logo that its address carries
     # ("Home | NuCube Energy" on nucube.energy is "NuCube Energy"; #987), else its og:site_name, else its title's
-    # first part that isn't "Home" or a page's own name.
+    # first part that isn't "Home" or a page's own name. A name the page also writes in its text comes first, since the
+    # check looks for it there (28 Dec 2026: "nutherm.com" and "beaudrey-edited" are titles, not names).
     GENERIC_TITLE = /\A(?:home(?: ?page)?|about(?: us)?|welcome|contact(?: us)?|index)\z/i
     def site_name(links)
       news = links.find { |link| (URI.parse(link).host.to_s.downcase rescue "").match?(NEWS_HOSTS) }
       return about_name(news) if news
 
       site = links.filter_map { |link| own_host(link) }.first or return
-      page = snapshot(site) or return
+      page = home_page(site) or return
       doc = Nokogiri::HTML(page.content_text)
+      split = ->(text) { text.to_s.split(/\s+[|\u2013\u2014-]\s+|:\s+/).map { |part| part.squish.sub(/\Awelcome to (?:the )?/i, "") } }
       site_name = doc.at_css("meta[property='og:site_name']")&.[]("content").to_s.squish.presence
-      parts = doc.at_css("title")&.text.to_s.split(/\s+[|\u2013\u2014-]\s+|:\s+/).map(&:squish)
+      parts = split.(doc.at_css("title")&.text)
       logos = doc.css("header img[alt], nav img[alt]").map { |img| img["alt"].to_s.sub(/\s*logo\z/i, "").squish }
       fits = ->(part) { part.length.between?(2, 80) && !part.match?(GENERIC_TITLE) }
       address = page.final_url.presence || page.url
-      ([ site_name ] + parts + logos).compact.find { |part| fits.(part) && host_names?(address, part) } ||
-        (site_name if site_name && fits.(site_name)) || parts.find(&fits)
+      text = visible_text(page)
+      # "PMT Nuclear (Preferred Metal Technologies)" is also "PMT Nuclear".
+      named = [ site_name, *split.(site_name), *parts, *logos, *copyright_names(doc) ].compact
+        .flat_map { |part| [ part, part.sub(/\s*\([^)]*\)\z/, "") ] }.uniq.select { |part| fits.(part) && host_names?(address, part) }
+      names, addresses = named.partition { |part| !part.match?(NOT_A_NAME) }
+      names.find { |part| names?(text, part) } || names.first ||
+        [ site_name, *parts ].compact.find { |part| fits.(part) && !part.match?(NOT_A_NAME) } || addresses.first
+    end
+
+    # A web address or a file name in a title: "nutherm.com", "beaudrey-edited".
+    NOT_A_NAME = /\A\S+\.[a-z]{2,6}\z|\A[a-z0-9]+(?:-[a-z0-9]+)+\z/i
+    # Who the page's footer says holds its copyright: "© 2026 Fauske & Associates, LLC. All rights reserved."
+    COPYRIGHT = /(?:©|\(c\)|\bcopyright\b)(?:[\s©,|]|\(c\)|copyright|by\b|(?:19|20)\d\d|[-\u2013]|present)*(?<name>[[:upper:]\d][^©|]{1,80}?)(?=\.?\s*(?:\||©|\ball rights\b|\b(?:19|20)\d\d\b|\z)|\.\s+[[:upper:]])/i
+    def copyright_names(doc)
+      doc.xpath("//body//text()[contains(., '©') or contains(., 'opyright') or contains(., 'OPYRIGHT')]")
+        .filter_map { |text| text.parent.text.squish.then { |line| line[COPYRIGHT, :name] if line.length < 400 }&.squish&.presence }
     end
 
     # A news page's single "About <Company>" heading names it.
@@ -831,7 +938,7 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       # A web agency's staging or preview copy is never the company's website (#932: WSC on public-stag.3keysoft.com).
       return [ :staging, nil, "#{URI(website).host} is a staging or preview host" ] if staging_host?(website)
       # (The Fetcher never follows a redirect to another host, so the page's own host is the one checked.)
-      page = snapshot(website) or return [ :not_found, nil, "Couldn't read the site" ]
+      page = home_page(website) or return [ :not_found, nil, "Couldn't read the site" ]
       text = visible_text(page)
       # A home page built by script shows almost nothing but links to the brand's main domain
       # (terrestrialusa.com to terrestrialenergy.com): that domain is checked, once, and becomes the source (Copilot).
@@ -857,12 +964,13 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
         return [ :not_nuclear, page, "The page states no nuclear work" ]
       end
       unless @us_shown_elsewhere || us_shown?(page, name)
-        return [ :not_us, page, "Neither its own pages nor its own releases show a US headquarters, office or address" ]
+        return [ :not_us, page, NOT_US ]
       end
 
       [ :ok, page, nil ]
     end
 
+    NOT_US = "Neither its own pages nor its own releases show a US headquarters, office or address".freeze
     # Fewer visible characters than this: a page drawn by script (#987).
     SCRIPT_SHELL = 200
     # A subdomain word that marks a copy for testing or review ("staging.", "public-stag.", "dev2.").
@@ -905,14 +1013,29 @@ class DataQuality::Plugins::LeadFinder < DataQuality::Plugin
       false
     end
 
+    # A site's home page: at its www. address when the bare one gives nothing (ansys.com and cwnuclear.com only send a
+    # visitor on, in a way the Fetcher doesn't follow). Never after a block or a robots.txt refusal.
+    def home_page(website)
+      page = snapshot(website) and return page
+
+      host = URI(website).host.to_s
+      return if host.start_with?("www.") || PublicSuffix.parse(host, ignore_private: true).trd.present?
+      return if @last_read&.crawl_blocked? || @last_read&.crawl_needs_human?
+
+      snapshot(website.sub(host, "www.#{host}"))
+    rescue URI::Error, PublicSuffix::Error
+      nil
+    end
+
     # A page as a source of this kind, read through the shared Fetcher.
     def snapshot(url)
+      @last_read = nil
       return if Source.ours?(url)
 
       # Read as a plain web page, so Enrich (company_pages) can take it over later; only a verified copy is this kind's.
       source = Source.find_or_create_by!(url:) { |row| row.source_kind = "web_page" }
       DataQuality::Snapshot.take(source, fetcher: @fetcher)
-      source.reload
+      @last_read = source.reload
       source if source.crawl_ok? && source.content_text.present?
     end
 

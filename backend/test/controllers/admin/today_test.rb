@@ -118,6 +118,8 @@ class Admin::TodayTest < ActionDispatch::IntegrationTest
   end
 
   test "plain words only; the reviewers' names come from their keys" do
+    # Loads the app's own words first: loaded later, as when this test runs first, they'd replace these names.
+    I18n.t("admin.reviewers.checker")
     I18n.backend.store_translations(:en, admin: { reviewers: { checker: "Ada", reviewer: "Bea" } })
     CrawlRun.create!(stage: "crawl", source_kind: "nrc_reactor_list", status: "succeeded", started_at: 1.hour.ago)
     [ nil, "crawl", "list" ].each do |step|

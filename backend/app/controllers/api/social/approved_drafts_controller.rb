@@ -26,13 +26,28 @@ class Api::Social::ApprovedDraftsController < ActionController::API
     end
   end
 
+  # Another source page for a post still waiting for its day, when the server can't open the one it has. Only the address changes.
+  #   POST /api/social/approved_drafts/:id/source { source_url } => 200 { id, source_url, previous_source_url } or 422 { errors: [...], codes: [...] }
+  #   Data Quality's PASS of this address for this post must be on file first: POST /api/dq/social_approvals with the post's platform and
+  #   company and sha256 = SHA-256 of "<approved_sha256>\n<source_url>" (SocialAgent::SourceChange.approval_hash). The server opens the page before it changes anything.
+  def source
+    post = SocialPost.find_by(id: params[:id]) or return render(json: { errors: [ "no such post" ], codes: [ "not_found" ] }, status: :not_found)
+
+    result = SocialAgent::SourceChange.call(post:, source_url: params[:source_url], by: "agent:gtm")
+    if result.errors.any?
+      render json: { errors: result.errors, codes: result.codes }, status: :unprocessable_entity
+    else
+      render json: { id: post.id, source_url: post.source_url, previous_source_url: post.source_changes.last["from"] }
+    end
+  end
+
   # What waits and what went out, for the loader's readback (GTM): the queue by day with its hashes, then the last ten sent.
   #   GET /api/social/approved_drafts => { queue: [{ id, send_on, platform, company, status, text_sha256, approved_sha256, content_payload_sha256, opener_pattern_id,
-  #     exact_text, warnings }], sent: [{ id, platform, company, status, sent_on, permalink }] }
+  #     exact_text, warnings, source_url }], sent: [{ id, platform, company, status, sent_on, permalink }] }
   def index
     row = ->(post) { { id: post.id, send_on: post.send_on, platform: post.platform, company: post.subject.try(:slug), status: post.status, text_sha256: Digest::SHA256.hexdigest(post.text.to_s),
                        approved_sha256: post.approved_sha256, content_payload_sha256: post.content_payload_sha256, opener_pattern_id: post.opener_pattern_id, exact_text: post.exact_text,
-                       image_sha256: post.image_sha256, warnings: post.warnings.to_s.split("\n") } }
+                       image_sha256: post.image_sha256, warnings: post.warnings.to_s.split("\n"), source_url: post.source_url } }
     sent = SocialPost.where.not(approved_sha256: nil).where(status: SocialPost::SENT).order(Arel.sql("COALESCE(sent_on, created_at::date) DESC"), id: :desc).limit(10).includes(:subject).map do |post|
       { id: post.id, platform: post.platform, company: post.subject.try(:slug), status: post.status, sent_on: post.sent_on, permalink: post.permalink }
     end

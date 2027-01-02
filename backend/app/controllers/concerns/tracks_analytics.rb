@@ -17,7 +17,8 @@ module TracksAnalytics
   UNTRACKED_PATHS = %r{\A/(admin|design|up|rails|assets|cable)(/|\z)}
 
   included do
-    helper_method :analytics_snippet?
+    # live_admin_session? is for the "View in admin" link (#1024). Here, not in AdminVisitor: the relay has no views.
+    helper_method :analytics_snippet?, :live_admin_session?
   end
 
   private

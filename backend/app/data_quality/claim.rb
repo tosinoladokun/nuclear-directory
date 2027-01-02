@@ -8,7 +8,7 @@
 module DataQuality::Claim
   RELATIONSHIP_VERBS = {
     "supplies" => "supplies", "invests_in" => "invests in", "funds" => "funds",
-    "offtake_with" => "has an offtake agreement with", "subsidiary_of" => "is a subsidiary of",
+    "offtake_with" => "has an offtake agreement with", "subsidiary_of" => "is a subsidiary of", "co_owns" => "co-owns",
     "owns" => "owns", "operates" => "operates", "vendor_for" => "is a vendor for", "offtakes_from" => "offtakes from"
   }.freeze
   # Roles in visitors' words (VOICE.md), each with its article: the same
@@ -25,7 +25,8 @@ module DataQuality::Claim
     "sodium" => "a sodium coolant supplier", "lead" => "a lead coolant supplier",
     "heavy_water" => "a heavy water supplier", "regulatory_consultant" => "a regulatory consultant",
     "venture_capital" => "a venture capital investor", "government_agency" => "a government agency",
-    "national_lab" => "a national lab", "waste_decommissioning" => "a waste and decommissioning company"
+    "national_lab" => "a national lab", "waste_decommissioning" => "a waste and decommissioning company",
+    "components" => "a nuclear equipment manufacturer"
   }.freeze
   # Microreactor or SMR (Tosin, 27 Dec: the EIA's line; docs/DATA.md, Technology): said to every model that picks or checks one.
   REACTOR_SIZES = "microreactor and smr go by the electric output of ONE reactor, never of a plant with several: 20 MW or less is " \

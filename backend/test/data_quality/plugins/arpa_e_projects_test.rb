@@ -44,6 +44,16 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
     assert_empty projects
   end
 
+  test "an index that doesn't answer fails the run, with the connection's own error (23 nights from 6 Dec said succeeded)" do
+    stub_request(:get, "https://arpa-e.energy.gov/robots.txt").to_raise(OpenSSL::SSL::SSLError.new("certificate verify failed (unable to get local issuer certificate)"))
+    run = crawl
+
+    assert_equal [ "failed", { "index" => "error" } ], [ run.status, run.stats ]
+    assert_equal "Couldn't read the source: robots.txt unreachable (OpenSSL::SSL::SSLError: certificate verify failed (unable to get local issuer " \
+      "certificate)); not crawling arpa-e.energy.gov", run.error
+    assert_equal "succeeded", crawl.status, "a rerun that day only skips it"
+  end
+
   test "each project: the organization and ARPA-E's funds link, described as ARPA-E states the award" do
     crawl
     funder, company, link, term = plugin.extract(projects.find_by!(url: SHINE), nil)
@@ -104,6 +114,150 @@ class DataQuality::Plugins::ArpaEProjectsTest < ActiveSupport::TestCase
   test "a project without an award amount or a readable release date proposes no award term" do
     source = Source.new(url: "https://x", content_text: "Project: X | Organization: Y Inc | Status: Active | Released: soon | Award: $5 | Area: nuclear fission")
     refute_includes plugin.extract(source, nil).map { |c| c[:kind] }, "deal_term"
+  end
+
+  # Johns Hopkins, as ARPA-E's index gave it on 31 Dec 2026 (trimmed).
+  test "a project takes its own start date, with or without a release date; one with neither proposes no award" do
+    fields = { "title" => "Addressing the Cesium Problem for Negative Hydrogen Ion Sources", "award" => "500,000", "release_date" => nil,
+      "location" => "Baltimore, MD", "status" => "Active", "term_start" => "May 22 2026", "term_end" => "May 21 2028",
+      "organization" => [ { "attributes" => { "title" => "Johns Hopkins University" } } ], "related_programs" => [ { "fields" => { "title" => "IGNIITE 2025" } } ] }
+    waiting = fields.merge("title" => "HORNIG", "award" => nil, "status" => "Selected", "term_start" => nil)
+    data = [ fields, waiting ].each_with_index.map { |each, n| { attributes: { fields: each.merge("urls" => [ "/programs-and-initiatives/#{n}" ]) } } }
+    stub_request(:get, %r{technology_sub%5D=81}).to_return(body: { data: }.to_json)
+    crawl
+
+    active, selected = Array.new(2) { |n| projects.find_by!(url: "https://arpa-e.energy.gov/programs-and-initiatives/#{n}") }
+    assert_includes active.content_text, "Started: May 22 2026"
+    term = plugin.extract(active, nil).find { |claim| claim[:kind] == "deal_term" }
+    assert_equal [ "500000", "2026-05-22" ], term[:payload].values_at("amount_usd", "starts_on")
+    assert_equal %w[organization organization relationship], plugin.extract(selected, nil).map { |claim| claim[:kind] }
+  end
+
+  test "an award's dates are the project's own, then ARPA-E's release date; an end before the start is ignored" do
+    line = "Project: X | Organization: Y Inc | Award: $5 | Status: Active | Released: May 19 2021"
+    dates = ->(more) { plugin.extract(Source.new(url: "https://x", content_text: line + more), nil).last[:payload].values_at("starts_on", "ends_on") }
+
+    assert_equal [ "2022-07-15", "2026-08-05" ], dates.call(" | Started: Jul 15 2022 | Ended: Aug 05 2026")
+    assert_equal [ "2022-07-15", nil ], dates.call(" | Started: Jul 15 2022 | Ended: Dec 31 1969")
+    assert_equal [ "2022-07-15", nil ], dates.call(" | Started: Jul 15 2022")
+    assert_equal [ "2021-05-19", nil ], dates.call(" | Ended: Aug 05 2026"), "no start: the release date, as before"
+  end
+
+  # What a night does with SHINE's project once a person has approved everything it said.
+  def approve_shine
+    crawl
+    read_night
+    results = DataQuality::Review.approve(shine_claims.order(:id).ids, by: "human:tosin", reason: "Checked against ARPA-E")
+    assert_equal %w[merged], shine_claims.distinct.pluck(:status), results.inspect
+    DealTerm.find_by!(external_id: SHINE)
+  end
+
+  def read_night
+    DataQuality::Stages::Extract.call(plugin:)
+    DataQuality::Stages::Match.call(plugin:)
+  end
+
+  # The index the next day, with SHINE's fields changed.
+  def next_day(changes)
+    body = JSON.parse(file_fixture("arpa_e/fission.json").read)
+    body["data"].find { |row| row.dig("attributes", "fields", "urls").to_a.any? { |url| SHINE.end_with?(url) } }["attributes"]["fields"].merge!(changes)
+    stub_request(:get, %r{technology_sub%5D=74}).to_return(body: body.to_json)
+    Source.find_by!(url: Plugin::API_URL).update_columns(fetched_at: 1.day.ago)
+    crawl
+    read_night
+  end
+
+  def shine_claims = Candidate.where(source: projects.find_by!(url: SHINE))
+
+  test "an award already on the project's dates closes its own claim: nothing waits for a person" do
+    term = approve_shine
+    term.update_columns(starts_on: "2025-09-15", ends_on: "2028-09-14")
+    next_day("term_start" => "Sep 15 2025", "term_end" => "Sep 14 2028")
+
+    assert_empty shine_claims.where(status: %w[new matched needs_review]).pluck(:kind, :notes)
+    assert_equal "confirmed", shine_claims.where(kind: "deal_term").order(:id).last.status
+    assert_includes Evidence.where(subject: term).pluck(:quote).join, "Started: Sep 15 2025"
+  end
+
+  test "a project whose amount and dates go blank proposes no award and doesn't mark the award as gone" do
+    term = approve_shine
+    assert_no_difference -> { Candidate.where(review_origin: "dropped").count } do
+      next_day("award" => nil, "release_date" => nil, "term_start" => nil, "term_end" => nil, "status" => "Selected")
+    end
+    assert_equal 1, shine_claims.where(kind: "deal_term").count
+    assert_equal "verified", term.reload.verification_status
+  end
+
+  test "ARPA-E's place only for a company without one that no person cleared (it's the place at the time of the award)" do
+    place = ->(at = "Berkeley, CA") {
+      plugin.extract(Source.new(url: "https://x", content_text: "Project: X | Organization: Deep Isolation | Location: #{at}"), nil)[1][:payload].values_at("hq_city", "hq_state")
+    }
+    assert_equal %w[Chantilly VA], place.call("Chantilly , VA"), "not listed yet; ARPA-E's stray space"
+    company = Organization.create!(name: "Deep Isolation", hq_city: "Plano", hq_state: "TX", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    company.aliases.find_or_create_by!(alias: "Deep Isolation")
+    assert_equal [ nil, nil ], place.call, "ours stays"
+
+    company.update_columns(hq_city: nil, hq_state: nil)
+    assert_equal %w[Berkeley CA], place.call, "a blank nobody decided is filled"
+    company.update_columns(hq_city: "Plano", hq_state: "TX")
+    Directory::FactWriter.write(:organization, { id: company.id, hq_city: nil, hq_state: nil }, verification: { status: "verified", by: "human:tosin", reason: "Not there" })
+    assert_nil company.reload.hq_city
+    assert_equal [ nil, nil ], place.call, "a person cleared it"
+
+    state_only = Organization.create!(name: "State Only", hq_state: "CA", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    state_only.aliases.find_or_create_by!(alias: "State Only")
+    Directory::FactWriter.write(:organization, { id: state_only.id, hq_state: nil }, verification: { status: "verified", by: "human:tosin", reason: "Not there" })
+    line = "Project: X | Organization: State Only | Location: Berkeley, CA"
+    refute plugin.extract(Source.new(url: "https://x", content_text: line), nil)[1][:payload].key?("hq_city"), "only its state, cleared"
+  end
+
+  test "an organization a person refused: nothing from its projects is proposed; one the pipeline retired still is" do
+    company = Organization.create!(name: "UT-Batelle LLC", verification_status: "rejected", verified_by: "human:tosin", verified_at: Time.current)
+    company.aliases.find_or_create_by!(alias: "UT-Batelle LLC")
+    source = Source.new(url: "https://x", content_text: "Project: X | Organization: UT-Batelle LLC | Award: $5 | Status: Active | Started: Sep 08 2025")
+    assert_empty plugin.extract(source, nil)
+
+    company.update_columns(verified_by: "pipeline")
+    assert_includes plugin.extract(source, nil).map { |claim| claim[:kind] }, "deal_term"
+  end
+
+  # UC Davis, Wisconsin-Madison, NC State and Stony Brook (Data Quality, 1 Jan 2027).
+  test "a record merged into the one we kept isn't a refusal: its projects still come through" do
+    kept = Organization.create!(name: "Stony Brook University", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    copy = Organization.create!(name: "SUNY University at Stony Brook", verification_status: "verified", verified_by: "human:tosin", verified_at: Time.current)
+    [ kept, copy ].each { |company| company.aliases.find_or_create_by!(alias: company.name) }
+    Directory::FactWriter.merge_organization(from_id: copy.id, into_id: kept.id, by: "human:tosin", reason: "The same university")
+    assert copy.reload.closed?, "the copy is off the site"
+
+    source = Source.new(url: "https://x", content_text: "Project: X | Organization: SUNY University at Stony Brook | Award: $5 | Started: Sep 08 2025")
+    assert_includes plugin.extract(source, nil).map { |claim| claim[:kind] }, "deal_term"
+  end
+
+  test "an award a person refused isn't asked about again when only its dates change; a new amount is" do
+    crawl
+    read_night
+    shine_claims.where(kind: "deal_term").update_all(status: "rejected", reviewed_by: "human:tosin")
+    next_day("term_start" => "Sep 15 2025", "term_end" => "Sep 14 2028")
+    assert_equal 1, shine_claims.where(kind: "deal_term").count
+
+    travel(1.day) { next_day("term_start" => "Sep 15 2025", "term_end" => "Sep 14 2028", "award" => "5,000,000") }
+    assert_equal 2, shine_claims.where(kind: "deal_term").count
+  end
+
+  test "a changed line asks again only what changed: a claim still open or refused isn't repeated" do
+    crawl
+    read_night
+    shine_claims.where(kind: "relationship").update_all(status: "rejected", reviewed_by: "human:tosin")
+    before = shine_claims.where.not(kind: "deal_term").count
+    next_day("status" => "Alumni")
+
+    assert_equal before, shine_claims.where.not(kind: "deal_term").count
+    assert_equal 1, shine_claims.where(kind: "deal_term").count
+    assert_includes shine_claims.find_by!(kind: "deal_term").quote, "Status: Alumni"
+
+    shine_claims.where(kind: "relationship").update_all(reviewed_by: nil)
+    travel(1.day) { next_day("status" => "Active") }
+    assert_equal before + 1, shine_claims.where.not(kind: "deal_term").count, "one no person refused is asked again"
   end
 
   test "the night's claims match without write errors (29 Oct: awards lacked a start)" do

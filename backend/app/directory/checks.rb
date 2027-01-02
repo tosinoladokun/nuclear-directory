@@ -1,5 +1,5 @@
 # The tags Data Quality defined for the directory's records (#238): status,
-# quality flags, coverage gaps, source and who decided. One definition for
+# industry group, quality flags, coverage gaps, source and who decided. One definition for
 # two uses: the admin's Live filters and counts (#201), and the coming
 # data_quality:audit report, so the screen and the nightly report never
 # disagree.
@@ -18,7 +18,7 @@ module Directory::Checks
     def ids(model) = applies_to?(model) ? queries.fetch(model.name).call.pluck(:id) : []
   end
 
-  GROUPS = { "status" => "Status", "flags" => "Flags", "gaps" => "Gaps", "source" => "Source", "decided" => "Decided by" }.freeze
+  GROUPS = { "status" => "Status", "group" => "Industry group", "flags" => "Flags", "gaps" => "Gaps", "source" => "Source", "decided" => "Decided by" }.freeze
   # Status is one choice; the other groups are several (OR within a group, AND across).
   SINGLE = %w[status].freeze
 
@@ -36,7 +36,7 @@ module Directory::Checks
 
     private
       def build
-        status_tags + flag_tags + gap_tags + source_tags + decided_tags
+        status_tags + industry_group_tags + flag_tags + gap_tags + source_tags + decided_tags
       end
 
       # The same query for every fact model.
@@ -59,9 +59,15 @@ module Directory::Checks
         ]
       end
 
+      # The groups visitors browse companies by (#281), as Bucket works them out:
+      # a company can be in several, and only one that visitors see is in any.
+      def industry_group_tags
+        Category.buckets.map do |category|
+          Tag.new(category.key, category.short_name, "group", nil, category.name, { "Organization" => -> { Organization.where(id: Bucket.organization_ids(category)) } })
+        end
+      end
+
       def flag_tags
-        # A quote of only spaces or newlines is no quote.
-        quoted = ->(model) { evidence(model).where("evidence.quote ~ '[^[:space:]]'").select(:subject_id) }
         fresh = lambda do |model|
           checked = "COALESCE(evidence.last_confirmed_at, evidence.created_at)"
           evidence(model).joins(:source).where(
@@ -81,7 +87,7 @@ module Directory::Checks
         end
         [
           Tag.new("no-quote", "No quote", "flags", 1, "Live, with no quote",
-            each_model { |model| model.published.where.not(id: quoted.call(model)) }),
+            each_model { |model| Directory::Checks::Quotes.missing(model) }),
           Tag.new("source-disagrees", "Source disagrees", "flags", 2, "A source says something else than a person decided",
             each_model { |model| model.where(id: open_claims(model).where("candidates.notes ILIKE 'human-verified %'").select(:subject_id)).or(model.where(id: overruled.call(model))) }),
           Tag.new("dropped-by-source", "Dropped by source", "flags", 3, "Its source no longer lists it",
@@ -99,7 +105,31 @@ module Directory::Checks
               model.where("#{model.table_name}.verified_by IS NULL OR #{model.table_name}.verified_by NOT LIKE 'human:%'")
                 .where("#{model.table_name}.confidence < 0.7")
             end),
-          *unquoted_tags
+          *unquoted_tags,
+          Tag.new("quote-on-role-only", "Quote on role only", "flags", 11, "No quote on the company, but a role, technology or link of its own has one",
+            { "Organization" => -> { Directory::Checks::Quotes.on_role_only } }),
+          *conflict_tags
+        ]
+      end
+
+      # Records that can't all be right (#277).
+      def conflict_tags
+        conflicts = Directory::Checks::Conflicts
+        [
+          Tag.new("ineligible-source", "No source we can cite", "flags", 1, "Live, and every quote is from a source we never cite for it",
+            each_model { |model| Directory::Checks::Quotes.ineligible(model) }),
+          Tag.new("idle-all-year", "Idle all year", "flags", 3, "Marked operating, but at 0% power every day for a year in NRC's report",
+            { "Facility" => -> { conflicts.idle_all_year } }),
+          Tag.new("ownership-over-100", "Owners over 100%", "flags", 3, "Its current owners' shares add up to more than 100%",
+            { "Facility" => -> { conflicts.over_owned } }),
+          Tag.new("duplicate-site", "Same place twice", "flags", 3, "Another live plant has its EIA plant ID or is within 50 meters",
+            { "Facility" => -> { conflicts.duplicate_sites } }),
+          Tag.new("duplicate-company", "Same company twice", "flags", 3, "Another live company has the same name or website",
+            { "Organization" => -> { conflicts.duplicate_companies } }),
+          Tag.new("state-mismatch", "State differs", "flags", 3, "A reactor in another state than its site",
+            { "Facility" => -> { conflicts.state_mismatch } }),
+          Tag.new("possible-duplicate", "Possible duplicate", "flags", 4, "Its name starts with another live company's, and no link says how they relate",
+            { "Organization" => -> { conflicts.possible_duplicate_companies } })
         ]
       end
 
@@ -157,12 +187,19 @@ module Directory::Checks
           # owned by its operator and has no owns link, so it would sit here for good.
           Tag.new("no-owner", "No owner", "gaps", nil, "An operating power plant with no live owner",
             { "Facility" => -> { without.call("owns").operating.where(parent_id: nil, facility_type: "power_reactor") } }),
-          Tag.new("no-capacity", "No capacity", "gaps", nil, "An operating reactor with no capacity",
-            { "Facility" => -> { Facility.operating.where.not(nrc_docket: nil).where(capacity_mw: nil) } }),
+          # Reactors only: a fuel plant has an NRC docket too, but no megawatts. A research reactor's size is its
+          # thermal power, never a capacity (DATA.md, section 4); NRC's page for one states no status, so a blank one counts.
+          Tag.new("no-capacity", "No capacity", "gaps", nil, "An operating reactor with no capacity, or a research reactor with no thermal power",
+            { "Facility" => lambda {
+              docketed = Facility.where.not(nrc_docket: nil)
+              docketed.where(facility_type: "power_reactor", status: "operating", capacity_mw: nil)
+                .or(docketed.where(facility_type: "research_reactor", status: [ "operating", nil ], thermal_power_kw: nil))
+            } }),
           Tag.new("no-location", "No location", "gaps", nil, "A plant or reactor with no coordinates or state",
             { "Facility" => -> { Facility.where(latitude: nil).or(Facility.where(longitude: nil)).or(Facility.where(state: nil)) } }),
-          Tag.new("no-site", "No site", "gaps", nil, "A docketed reactor not under a site",
-            { "Facility" => -> { Facility.where.not(nrc_docket: nil).where(parent_id: nil) } }),
+          # Power reactors only: a research reactor or a fuel plant is one record with its own docket, never a unit.
+          Tag.new("no-site", "No site", "gaps", nil, "A docketed power reactor not under a site",
+            { "Facility" => -> { Facility.where(facility_type: "power_reactor", parent_id: nil).where.not(nrc_docket: nil) } }),
           Tag.new("no-category", "No category", "gaps", nil, "A company with no live role",
             { "Organization" => -> { Organization.where.not(id: OrganizationRole.published.select(:organization_id)) } }),
           Tag.new("no-links", "No links", "gaps", nil, "A company with no live plant link or deal",
@@ -179,7 +216,7 @@ module Directory::Checks
         from_kinds = ->(kinds) { each_model { |model| model.where(id: evidence(model).joins(:source).where(sources: { source_kind: kinds }).select(:subject_id)) } }
         domains = ->(model) { evidence(model).joins(:source).group(:subject_id).having("COUNT(DISTINCT COALESCE(sources.domain, sources.url)) >= 2").select(:subject_id) }
         [
-          Tag.new("nrc", "NRC", "source", nil, "Quoted from NRC", from_kinds.call(%w[nrc_reactor_list nrc_power_status nrc_decommissioning nrc_uranium_recovery])),
+          Tag.new("nrc", "NRC", "source", nil, "Quoted from NRC", from_kinds.call(%w[nrc_reactor_list nrc_power_status nrc_decommissioning nrc_uranium_recovery nrc_vendor_inspections])),
           Tag.new("eia", "EIA", "source", nil, "Quoted from EIA-860M or EIA-860", from_kinds.call(%w[eia_generators eia_plants eia_owners])),
           Tag.new("doe", "USAspending", "source", nil, "Quoted from USAspending.gov", from_kinds.call(%w[usaspending_doe_awards])),
           Tag.new("web", "Web", "source", nil, "Quoted from a page the crawler found",

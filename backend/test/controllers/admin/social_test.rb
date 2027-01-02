@@ -315,6 +315,29 @@ class Admin::SocialTest < ActionDispatch::IntegrationTest
     assert_equal [ "posted", "https://x.com/NuclearDir/status/5" ], unknown.reload.values_at(:status, :permalink)
   end
 
+  test "a post cut off part-way through sending is settled by hand like an unknown one, but not while it is being sent" do
+    news = NewsItem.create!(url: "https://nanonuclearenergy.com/mou11", title: "Item", publisher: "NANO", published_on: Date.new(2026, 11, 19),
+      verification_status: "verified", verified_by: "human:tosin", verified_at: 1.day.ago)
+    sending = SocialPost.create!(platform: "x", status: "sending", subject: news, text: "Auto.")
+    get admin_social_path
+    assert_select "form#social-never-#{sending.id}", 0
+    post admin_social_reconcile_path(sending, outcome: "never")
+    assert_equal "sending", sending.reload.status
+
+    sending.update_columns(updated_at: 20.minutes.ago)
+    get admin_social_path
+    assert_select "form#social-never-#{sending.id}", 1
+
+    now = Time.current
+    SocialPost.insert_all!(Array.new(100) { |n| { platform: "x", status: "cancelled", subject_type: "NewsItem", subject_id: news.id, text: "Newer #{n}.", created_at: now + 1.minute, updated_at: now } })
+    get admin_social_path
+    assert_select "form#social-never-#{sending.id}", 1, "still there behind 100 newer posts, and only once"
+    assert_select "li[id^=social-post-]", 101
+
+    post admin_social_reconcile_path(sending, outcome: "never")
+    assert_equal "cancelled", sending.reload.status
+  end
+
   test "a draft the graders approved shows in Admin > Posts with Send this draft and its hash, and its reason isn't shown as an error (#896)" do
     draft = draft_for
     draft.update!(reason: "#{SocialPost::GRADED} GTM, Founder, DQ", approved_sha256: Digest::SHA256.hexdigest(draft.text))

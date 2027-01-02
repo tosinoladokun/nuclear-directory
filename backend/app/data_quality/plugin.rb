@@ -62,12 +62,27 @@ class DataQuality::Plugin
   # dropped check (Match#flag_dropped). Default: none.
   def earlier_editions(_source) = []
 
+  # Whether a claim already includes everything another page of this kind of
+  # source says about its link, so approving it replaces nothing that page
+  # says (Match.other_page_on, #390). Default: never, so the claim is held.
+  def includes_page?(_candidate, _page) = false
+
+  # Other pages of this kind whose facts a claim counts, cited on its link
+  # yet or not: each must still be included when it's matched and approved.
+  # Default: none.
+  def pages_counted(_candidate) = []
+
   # Whether an unplaced claim (no record, or not yet matched) makes a read
   # incomplete for the dropped check (Match#flag_dropped). Default: every
   # one does. A plug-in whose file always lists things the directory doesn't
   # have (EIA's owners of plants not listed yet) says no for those, as they
   # can't hide a dropped fact.
   def blocks_dropped_check?(_candidate) = true
+
+  # The kinds of claim the dropped check looks at (Match#flag_dropped), or nil
+  # for all. A plug-in that no longer proposes a kind it once did names the ones
+  # it still does: no later read can list the others, so each would look dropped.
+  def dropped_check_kinds = nil
 
   # The claims from earlier reads of a source that a new read may repeat
   # (#996), as a query, or nil when the plug-in never holds a claim back

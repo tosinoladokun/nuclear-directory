@@ -192,12 +192,12 @@
     <% if @plants.any? %>
       <section aria-labelledby="plants-heading">
         <h2 id="plants-heading" class="nd-label mb-1">Plants and sites</h2>
-        <%= render "directory/plant_lines", plants: @plants %>
+        <%= render "directory/plant_lines", plants: @plants, units: listing.matched_units(@plants) %>
       </section>
     <% end %>
   <% else %>
     <% if @companies.any? %><%= render "directory/company_lines", companies: @companies, short: @short %><% end %>
-    <% if @plants.any? %><%= render "directory/plant_lines", plants: @plants, columns: listing.plants_list? %><% end %>
+    <% if @plants.any? %><%= render "directory/plant_lines", plants: @plants, units: listing.matched_units(@plants), columns: listing.plants_list? %><% end %>
   <% end %>
   <% if more %>
     <p class="mt-6"><%= link_to "Show more", directory_url_for(category: listing.category, q: listing.query, tag: listing.tag&.key, technology: listing.technology,

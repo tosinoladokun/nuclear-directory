@@ -12,9 +12,10 @@ ROLES = [
   [ "conversion", "Conversion", "Converts uranium concentrate into UF6 for enrichment.", "fuel" ],
   [ "enrichment", "Enrichment", "Enriches uranium, including HALEU.", "fuel" ],
   [ "fabrication", "Fuel fabrication", "Makes finished fuel such as fuel assemblies or TRISO particles.", "fuel" ],
+  [ "fuel_recycling", "Fuel recycling", "Separates reusable material from used nuclear fuel to make new fuel, or develops plants that do.", "fuel" ],
   [ "reactor_vendor", "Reactor vendor", "Designs and sells reactors, from large light-water plants to SMRs and microreactors." ],
   [ "project_developer", "Project developer", "Develops, finances and will own or run new nuclear plants." ],
-  [ "components", "Components", "Makes equipment for nuclear or fusion plants: pumps, valves, forgings, magnets, instrumentation and control hardware." ],
+  [ "components", "Components", "Makes equipment for nuclear or fusion plants (pumps, valves, forgings, magnets, instrumentation and control hardware), or nuclear batteries." ],
   [ "isotopes", "Isotopes", "Produces medical or industrial isotopes." ],
   [ "waste_decommissioning", "Waste and decommissioning", "Stores, transports or disposes of spent fuel and waste, or decommissions plants." ],
   [ "reactor_services", "Reactor services", "Maintains, inspects, refuels or upgrades operating reactors." ],
@@ -39,7 +40,8 @@ ROLES = [
 TECHNOLOGIES = [
   [ "fission", "Fission", "Energy from splitting heavy atoms such as uranium." ],
   [ "fusion", "Fusion", "Energy from fusing light atoms such as hydrogen isotopes." ],
-  [ "smr", "Small modular reactor", "Fission reactor of roughly 300 MWe or less, built from factory-made modules.", "fission" ]
+  [ "smr", "Small modular reactor", "Fission reactor of more than 20 and up to about 300 MW electric, built from factory-made modules.", "fission" ],
+  [ "microreactor", "Microreactor", "Fission reactor of 20 MW electric or less.", "fission" ]
 ].freeze
 
 # Returns { created:, changed:, unchanged: } for the table.
@@ -68,6 +70,8 @@ unless Rails.env.test?
   end
   # Approved values the files disagree with (#947): kept, and listed so the files can be brought into line.
   loader.kept.each { |line| puts "Kept: #{line}" }
+  # Facts a person rejected, took off or merged away that a file still states: not written.
+  loader.left_alone.each { |line| puts "Left alone: #{line}" }
   # For bin/deploy-data (#301), which posts them for Data Quality to check.
   File.write(Rails.root.join("tmp/seed_counts.json"), JSON.pretty_generate(counts))
   puts JSON.generate(counts) if ENV["SEED_COUNTS_JSON"] == "1"

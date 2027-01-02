@@ -55,7 +55,8 @@ class DqPass::Research
       role_quote: a sentence copied exactly from a page given that says what the company does (its subject and
       verb, as in "X develops microreactors for…"), never a menu label, heading or product name.
       A utility, an operator, a lab or a university is what the page says it is. Engineering or maintenance services for nuclear plants are
-      reactor_services, not project_developer. A part or equipment maker is components. A fusion developer (it
+      reactor_services, not project_developer. A part or equipment maker is components, and so is a maker of radioisotope (nuclear) batteries. A
+      microreactor sold as a "nuclear battery" is still reactor_vendor. A fusion developer (it
       designs or builds a fusion machine or power plant) is reactor_vendor. Engineering, construction or EPC firms
       are reactor_services, even when they also do waste or decommissioning work.
     - out_of_scope: true only when the company's own page shows it does no nuclear work at all.

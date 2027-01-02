@@ -9,6 +9,12 @@
 #     priority: 2
 #     schedule: at 5am every day
 
+# Heavy jobs (#1053): everything here runs in the 512 MB web process, so two memory-hungry jobs at once can get it killed (1 Dec 2026:
+# the dataset draft and the link check started together at 6am Pacific). These must start at least 30 minutes apart, winter and summer:
+#   lead_find, daily_crawl, dq_checker, dq_pass, dataset_monthly_draft, link_check, data_audit
+# test/jobs/heavy_job_schedule_test.rb checks it over a whole year. A new heavy job goes on both lists. Mind the zones: Eastern and
+# Pacific change their clocks on the same days, but a time in UTC doesn't move with them.
+
 production:
   # The daily crawl (#53): the whole pipeline (crawl → extract → match →
   # verify) for NRC, then EIA, at a quiet hour in the US. One job runs them
@@ -52,6 +58,10 @@ production:
   social_queue_watch:
     class: SocialQueueWatchJob
     schedule: "0,45 9 * * 1-5 America/Los_Angeles"
+  # Opens the source pages of approved posts due in the next three weekdays, in time to replace one that doesn't open.
+  social_source_check:
+    class: SocialSourceCheckJob
+    schedule: "0 13 * * 1-5 America/Los_Angeles"
   # Takes back queued posts when switched off, and reads back the ones that went out (#769).
   social_sync:
     class: SocialSyncJob
@@ -61,9 +71,10 @@ production:
   # 1st and Data Quality is emailed to check it; Tosin publishes it from
   # Admin > Dataset releases. The watch saves each release's Zenodo DOI and
   # alerts when none appears, or when the month's release isn't out by the 7th.
+  # At 5:05am Pacific: long after the night's crawl, 55 minutes before the link check (heavy jobs, above).
   dataset_monthly_draft:
     class: DatasetMonthlyDraftJob
-    schedule: "0 6 1 * * America/Los_Angeles"
+    schedule: "5 5 1 * * America/Los_Angeles"
   dataset_release_watch:
     class: DatasetReleaseWatchJob
     schedule: every hour at minute 20
@@ -97,6 +108,17 @@ production:
   link_check:
     class: DataQuality::LinkCheckJob
     schedule: every day at 9am America/New_York
+
+  # Checks the whole directory for records that can't be right (#277): two of one company, owners over 100%, a fact
+  # with no quote. After the night's crawl, 30 minutes after the link check (heavy jobs, above). Changes nothing.
+  data_audit:
+    class: DataAuditJob
+    schedule: "30 6 * * * America/Los_Angeles"
+
+  # Says so when a job was killed with its process (out of memory, a hard restart): its own rescue never ran (#1052).
+  killed_jobs_watch:
+    class: KilledJobsWatchJob
+    schedule: every 10 minutes
 
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"

@@ -21,7 +21,8 @@ module Dataset
       "invests_in" => "Company to company. Takes equity",
       "funds" => "Company to company. Grants, awards or cost-shared programs",
       "offtake_with" => "Company to company. Has agreed to buy power from the company's fleet, not one plant",
-      "subsidiary_of" => "Company to company. Points from the child to its parent"
+      "subsidiary_of" => "Company to company. Points from the child to its parent",
+      "co_owns" => "Company to company. Holds part of a joint venture. Points from each owner to the venture"
     }.freeze
 
     # What each crawled source is, for the README's method (only those in the release).
@@ -37,6 +38,7 @@ module Dataset
       "nrc_research_reactors" => "NRC's list of research and test reactors",
       "nrc_fuel_cycle" => "NRC's fuel cycle facility pages",
       "nrc_uranium_recovery" => "NRC's uranium recovery sites",
+      "nrc_vendor_inspections" => "NRC's lists of the suppliers it has inspected",
       "federal_register_nrc" => "NRC notices in the Federal Register",
       "sec_form_d" => "SEC Form D filings",
       "doe_programs" => "DOE program pages",
@@ -68,7 +70,7 @@ module Dataset
       <<~MD
         # #{Export::TITLE}
 
-        In short: every published fact in [Nuclear Directory](#{Export::SITE}), the companies and facilities of the US nuclear industry and the links between them, with the public documents each fact comes from.
+        We release a new dataset every month. It has the companies and facilities in the US nuclear industry and how they all connect, with a public source for each fact. You can also look everything up on [Nuclear Directory](#{Export::SITE}).
 
         **Download:** #{download_line}
 
@@ -76,9 +78,9 @@ module Dataset
 
         ## Files
 
-        Each table is in CSV and JSON. In CSV, lists (aliases, buckets, roles, technologies) are joined with "#{Export::LIST_SEPARATOR}"; in JSON they're arrays. Every column is described in [DATA-DICTIONARY.md](DATA-DICTIONARY.md).
+        Every table comes as CSV and JSON. In CSV, lists (aliases, buckets, roles, technologies) are joined with "#{Export::LIST_SEPARATOR}"; in JSON they're arrays. The [data dictionary](DATA-DICTIONARY.md) explains every column.
 
-        | Table | Rows | Holds |
+        | Table | Rows | What it has |
         |---|---|---|
         #{@counts.map { |table, count| "| `#{table}` | #{count} | #{HOLDS.fetch(table)} |" }.join("\n")}
 
@@ -97,30 +99,30 @@ module Dataset
         ## How it's collected
 
         1. Crawlers read public records: #{@crawled.any? ? @crawled.to_sentence : "none in this release"}.
-        2. People research the rest from companies' own pages, press releases, SEC filings and agency pages.
-        3. AI models help: they read pages and propose facts, and a separate model checks each proposal against its quote. Neither publishes anything. #{Export::AUTHOR[:given]} #{Export::AUTHOR[:family]} is the editor of record.
+        2. We research the rest from companies' own pages, press releases, SEC filings and agency pages.
+        3. AI models read pages and suggest facts, and a second model checks each suggestion against the passage it came from. #{Export::AUTHOR[:given]} #{Export::AUTHOR[:family]} is the editor of record.
 
         ## How it's checked
 
-        - Every published fact has a public source and a quote that states it. A fact we can't source isn't published.
-        - A person approves every fact before it's published, and a person's decision is not overwritten by a crawler.
-        - Sources are official records first (NRC, EIA, DOE, SEC), then the company itself, then named reporting. Aggregators and directories are used as leads, not cited as sources. Power deals, investments and awards need an official record or the parties' own statement.
-        - Crawled sources are read again on a schedule; a fact whose source changes or drops it goes back to a person.
-        - The full rules are in the project's [data standard](https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/DATA.md).
+        - Every fact has a public source and a quote that says it. A fact without one isn't published.
+        - A person approves every fact before it's published, and a crawler never overwrites that decision.
+        - Official records come first (NRC, EIA, DOE, SEC), then the company itself, then named reporting. Other directories can give a lead, but they're never cited. Power deals, investments and awards need an official record or the parties' own statement.
+        - Crawlers read their sources again on a schedule. If a source changes a fact or drops it, the fact goes back to a person.
+        - The full rules are in the [data standard](https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/DATA.md).
 
         ## Limits
 
-        - US only, and not every company or facility in the industry yet.
-        - A blank value means no source states it. Nothing is guessed.
+        - The data covers the US nuclear industry only, including some companies based abroad. Some companies and facilities are still missing.
+        - If a value is blank, it isn't confirmed or it doesn't apply. Blanks are never filled with a guess.
         - Capacity is net summer capacity in MW, from EIA, for reactor units. A site's capacity is the sum of its operating units.
-        - Buckets are computed from each company's sourced categories and links, so a company can be in several. Count companies, not the sum of buckets.
-        - Quotes aren't in this dataset, because they're other publishers' text. Each fact's page on #{Export::SITE.delete_prefix("https://")} shows its quote, and the `sources` table links to every document.
-        - Slugs are stable keys, but a merged or renamed company can change slug. The website redirects the old one; this dataset doesn't list old slugs, so check the changelog when joining two releases.
-        - The data is as of the release date. The website changes daily.
+        - Buckets come from each company's sourced categories and links, so a company can be in several. Count companies, not the sum of buckets.
+        - Quotes aren't included, because they're other publishers' text. Each fact's page on #{Export::SITE.delete_prefix("https://")} shows its quote, and the `sources` table links to every document.
+        - Slugs are stable keys, but a merged or renamed company can change slug. The website redirects the old one; the dataset doesn't list old slugs, so check the changelog when joining two releases.
+        - The data is a snapshot from the release date. The website changes daily.
 
         ## How to cite
 
-        Cite the DOI that covers all versions, and say which version you used and when you downloaded it.
+        Cite the DOI that covers all versions. Say which version you used and when you downloaded it.
 
         **Reference list (APA style):**
 
@@ -134,7 +136,7 @@ module Dataset
 
         **In running text:** "#{Export::PUBLISHER} (#{Export::AUTHOR[:family]}, #{@released_on.year})", linking the DOI.
 
-        **One fact from the website:** name the company or plant page and the date you read it. Each page shows the source document behind every fact; citing that document directly is better than citing us for the fact.
+        **One fact from the website:** name the company or plant page and the date you read it. Each page shows the source document behind every fact. For a single fact, it's better to cite that document than to cite us.
 
         ## Licence
 
@@ -142,7 +144,7 @@ module Dataset
 
         ## Corrections
 
-        Report a wrong or missing fact from its page on #{Export::SITE.delete_prefix("https://")}, with a link to a public source.
+        Found something wrong or missing? Report it from the company or plant page on #{Export::SITE.delete_prefix("https://")}, with a link to a public source.
       MD
     end
 
@@ -154,7 +156,7 @@ module Dataset
       <<~MD
         # Data dictionary
 
-        Every column in every table of #{Export::TITLE}, version #{@version}. Dates are ISO 8601 (`2026-10-09`). Values follow the project's [data standard](https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/DATA.md).
+        This explains every column in #{Export::TITLE}, version #{@version}. Dates are ISO 8601 (`2026-10-09`). Values follow the [data standard](https://github.com/tosinoladokun/nuclear-directory/blob/main/docs/DATA.md).
 
         #{tables.join("\n")}
         ## Relationship types
@@ -208,8 +210,8 @@ module Dataset
       creator = { "name" => "#{Export::AUTHOR[:family]}, #{Export::AUTHOR[:given]}", "orcid" => orcid }.compact
       JSON.pretty_generate({
         "title" => Export::TITLE, "upload_type" => "dataset", "version" => @version, "publication_date" => @released_on.iso8601,
-        "description" => "Every published fact in Nuclear Directory (#{Export::SITE}): companies and facilities of the US nuclear " \
-          "industry and the links between them, with the public documents each fact comes from. #{Export::LICENSE_SCOPE}",
+        "description" => "We release a new dataset every month. It has the companies and facilities in the US nuclear industry and how they " \
+          "all connect, with a public source for each fact. You can also look everything up on #{Export::SITE}. #{Export::LICENSE_SCOPE}",
         "creators" => [ creator ], "license" => Export::LICENSE[:id].downcase, "access_right" => "open", "keywords" => KEYWORDS
       })
     end

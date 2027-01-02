@@ -9,7 +9,7 @@ class DirectoryHelperTest < ActionView::TestCase
 
   Unit = Struct.new(:status)
   # The description up to its closing line about the directory, which a short record ends in.
-  def facts(line) = line.sub(/ Free to read in Nuclear Directory.*\z/, "")
+  def facts(line) = line.sub(/ Read more in Nuclear Directory.*\z/, "")
   def units(*statuses) = statuses.map { |status| Unit.new(status) }
 
   def profile(**overrides)

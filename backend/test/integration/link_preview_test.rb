@@ -60,12 +60,14 @@ class LinkPreviewTest < ActionDispatch::IntegrationTest
     cite!(company("Kairos Power"))
     cite!(plant("Plant Vogtle"))
     [ root_path, companies_path, companies_path(category: "reactor-developers"), companies_path(tag: "fusion"),
-      company_path(slug: "kairos-power"), plant_path(slug: "plant-vogtle"), about_path, data_path, privacy_path, disclaimer_path,
+      company_path(slug: "kairos-power"), plant_path(slug: "plant-vogtle"), about_path, data_path, api_docs_path, privacy_path, disclaimer_path,
       bot_path, updates_path ].each do |path|
       get path
 
       meta = css_select("meta[name='description']").sole["content"]
       assert_includes 120..160, meta.length, "#{path}: #{meta}"
+      # Only the data page says "free", about the downloads (Tosin, 28 Dec).
+      assert_no_match(/\bfree\b/i, meta, path) unless path == data_path
       assert_select "meta[property='og:description'][content=?]", meta
     end
   end

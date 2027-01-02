@@ -68,6 +68,8 @@ class SourceCatalog
     "nrc_research_reactors_index" => { name: "NRC non-power reactor locations", note: "finds each reactor's page", daily: true },
     "nrc_fuel_cycle" => { name: "NRC fuel cycle facilities", daily: true },
     "nrc_fuel_cycle_index" => { name: "NRC fuel cycle locations", note: "finds each facility's page", daily: true },
+    "nrc_vendor_inspections" => { name: "NRC vendor inspections (suppliers)", daily: true },
+    "nrc_vendor_inspections_index" => { name: "NRC vendor inspection index", note: "finds each year's page", daily: true },
     # The annual plant file (#319): checked by the daily crawl, fetched only
     # when EIA publishes a new year.
     "eia_plants" => { name: "EIA-860 plants", daily: true },
@@ -75,6 +77,18 @@ class SourceCatalog
     "eia_860_index" => { name: "EIA-860 index", note: "finds the yearly file", daily: true },
     # Enrich (#479): read only when the admin asks, one company at a time.
     "company_pages" => { name: "Companies' own pages", note: "read on request (Enrich) and nightly gap fill", daily: true }
+  }.freeze
+  # Sources a crawler reads on the way to its own documents (#310): the run is recorded under the crawler, never
+  # under these, so its crawl is their last run. read: the run's stat with what reading this one gave.
+  HELPERS = {
+    "nrc_power_status" => { crawlers: %w[nrc_reactor_list], read: "status_file" },
+    "eia_860m_index" => { crawlers: %w[eia_generators], read: "index" },
+    "usaspending_api" => { crawlers: %w[usaspending_doe_awards], read: "api" },
+    "nrc_research_reactors_index" => { crawlers: %w[nrc_research_reactors], read: "list" },
+    "nrc_fuel_cycle_index" => { crawlers: %w[nrc_fuel_cycle], read: "list" },
+    "nrc_vendor_inspections_index" => { crawlers: %w[nrc_vendor_inspections], read: "index" },
+    "eia_860_index" => { crawlers: %w[eia_plants eia_owners], read: "index" },
+    "arpa_e_index" => { crawlers: %w[arpa_e_projects], read: "index" }
   }.freeze
   RESEARCH_KIND = "web_page"
   LIVE_TYPES = %w[Organization Facility Relationship FacilityRelationship].freeze
@@ -182,7 +196,23 @@ class SourceCatalog
 
     def runs(kind, limit: 10) = CrawlRun.where(source_kind: kind, stage: "match").where.not(status: "running").order(started_at: :desc).limit(limit)
 
+    # A helper's last finished crawls, newest first (HELPERS). A rerun the same day skips what was read, so it's left out.
+    def helper_runs(kind, limit: 10) = helper_scope(kind).order(started_at: :desc, id: :desc).limit(limit)
+
+    # Each helper's last crawl, in one query for all of them: { kind => CrawlRun }.
+    def helpers_last_run
+      latest = HELPERS.keys.map { |kind| helper_scope(kind) }.reduce(:or)
+        .select("DISTINCT ON (source_kind) *").order(:source_kind, started_at: :desc, id: :desc).index_by(&:source_kind)
+      HELPERS.transform_values { |helper| latest.values_at(*helper[:crawlers]).compact.max_by(&:started_at) }.compact
+    end
+
     private
+      def helper_scope(kind)
+        helper = HELPERS.fetch(kind)
+        CrawlRun.where(source_kind: helper[:crawlers], stage: "crawl").where.not(status: "running")
+          .where("crawl_runs.stats->>? IS DISTINCT FROM ?", helper[:read], Today::SKIPPED)
+      end
+
       def research_scope(key)
         return Source.none unless GROUPS.key?(key)
 

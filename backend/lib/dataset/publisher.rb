@@ -90,8 +90,9 @@ module Dataset
     def release_body
       counts = @release.ordered_counts.map { |table, count| "#{ActiveSupport::NumberHelper.number_to_delimited(count)} #{NOUNS.fetch(table, table)}" }
       compared = @release.previous_version ? " See CHANGELOG.md for what changed since #{@release.previous_version}." : ""
-      "Version #{@release.version} of the Nuclear Directory dataset: every published fact, with the public document each comes from. " \
-        "#{counts.to_sentence}, each table as CSV and JSON.#{compared} See README.md for the fields and how to cite it. Licence: CC BY 4.0."
+      "This is our #{Date.strptime(@release.version, "%Y.%m").strftime("%B %Y")} release (version #{@release.version}). It has the companies and facilities in the " \
+        "US nuclear industry and how they all connect, with a public source for each fact. This release has #{counts.to_sentence}, each table as CSV " \
+        "and JSON.#{compared} See README.md for the fields and how to cite it. Licence: CC BY 4.0."
     end
 
     NOUNS = { "companies" => "companies", "facilities" => "facilities (sites and reactor units)", "relationships" => "relationships",

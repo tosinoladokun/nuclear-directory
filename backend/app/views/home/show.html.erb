@@ -1,7 +1,7 @@
 <% content_for :title, "Nuclear Directory" %>
 <%# Drawn without a visitor (PageWarmJob builds the cards in the background), the page is A. %>
 <% home_variant = @home_variant || HomeVariant.new("A") %>
-<% description = "Search the US nuclear industry: who makes the fuel, builds the reactors, runs the plants, buys the power and funds it. Free to read and download." %>
+<% description = "A reference to the companies and facilities of the US nuclear industry: who makes the fuel, builds the reactors, runs the plants, buys the power and funds it." %>
 <% content_for :og_description, description %>
 <% content_for :head do %>
   <meta name="description" content="<%= description %>">
@@ -13,6 +13,7 @@
 <main class="nd-home">
   <div class="nd-home__band">
     <h1 class="nd-home__wordmark"><span class="sr-only">Nuclear Directory</span><%= render "shared/site_icon" %><%= render "shared/wordmark" %></h1>
+    <p class="nd-home__tagline type-search-lg">A reference to the companies and facilities of the US nuclear industry.</p>
 
     <div class="nd-home__search">
       <%# The empty field opens Browse: the ten categories with their counts (#909). %>
@@ -24,8 +25,8 @@
     <%= render "home/b", charts: @charts %>
   <% else %>
     <div class="nd-home__cats">
-      <%# Built once per data version (PM, 2 Nov: speed). %>
-      <% cache [ "home-cards/v2", DataVersion.current ] do %>
+      <%# Built once per data version (PM, 2 Nov: speed) and per day, when the companies change (#1143). %>
+      <% cache [ "home-cards/v3", HomeCategories.today, DataVersion.current ] do %>
         <%= render "shared/category_cards", cards: HomeCategories.cards %>
       <% end %>
     </div>

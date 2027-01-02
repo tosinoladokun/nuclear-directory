@@ -9,8 +9,9 @@ class CrawlRun < ApplicationRecord
 
   attribute :started_at, default: -> { Time.current }
 
-  def finish!(stats: {})
-    update!(status: "succeeded", stats: self.stats.merge(stats), finished_at: Time.current)
+  # error: why a stage that ran to its end still failed (a crawl that read nothing), its stats kept.
+  def finish!(stats: {}, error: nil)
+    update!(status: error ? "failed" : "succeeded", error:, stats: self.stats.merge(stats), finished_at: Time.current)
   end
 
   def fail!(error)

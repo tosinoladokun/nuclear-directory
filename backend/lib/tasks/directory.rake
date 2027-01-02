@@ -142,9 +142,11 @@ namespace :directory do
       if apply
         # Verification events are append-only (VerificationEvent#before_update).
         # This one-off adds a key to the context and changes nothing else, so
-        # it writes past the model on purpose, recording who did it.
+        # it writes past the model and the database's guard on purpose, recording who did it.
         added = { "merged_into" => { "type" => event.subject_type, "id" => into_id }, "merged_into_backfilled_by" => by }
-        VerificationEvent.where(id: event.id).update_all([ "context = context || ?::jsonb", added.to_json ])
+        VerificationEvent.correct_history do
+          VerificationEvent.where(id: event.id).update_all([ "context = context || ?::jsonb", added.to_json ])
+        end
       end
       line
     end

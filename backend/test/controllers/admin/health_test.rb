@@ -15,12 +15,51 @@ class Admin::HealthTest < ActionDispatch::IntegrationTest
     assert_select "#health-pending-without-role", PipelineHealth.new.counts["pending_without_role"].to_s
   end
 
+  test "the data check: not run yet, then what's serious by name and each check beside the time before (#277)" do
+    get admin_health_path
+    assert_select "#health-audit-none", /6:30 Pacific/
+
+    verified = { verification_status: "verified", verified_by: "human:tosin" }
+    owner = Organization.create!(name: "Whole Owner", **verified)
+    plant = Facility.create!(name: "Shared Plant", **verified)
+    first = Organization.create!(name: "Twin Fuel Inc", **verified)
+    travel_to(1.day.ago) { DataAudit.record! }
+    second = Organization.create!(name: "Twin Fuel Company LLC Group", **verified)
+    [ owner, first ].each { |company| FacilityRelationship.create!(organization: company, facility: plant, relationship_type: "owns", ownership_pct: 60, **verified) }
+    DataAudit.record!
+
+    get admin_health_path
+    assert_select "#health-audit-serious li", text: "Twin Fuel Company LLC Group (new)"
+    assert_select "#health-audit-serious li", text: "Shared Plant (new)"
+    assert_select "#health-audit-serious a[href*='/#{second.id}']", minimum: 1
+    assert_select "#health-audit-serious li", text: "Whole Owner owns Shared Plant (new)"
+    assert_select "#health-audit-duplicate-company", "2"
+    assert_select "#health-audit-duplicate-company + td", "0"
+    get css_select("#health-audit-serious a").find { |link| link.text == "Whole Owner owns Shared Plant" }["href"]
+    assert_response :success
+  end
+
   test "Data Quality's endpoint returns the same, with the token" do
     ENV["DQ_AGENT_TOKEN_DIGEST"] = Digest::SHA256.hexdigest(TOKEN)
     get api_dq_health_path, headers: { "Authorization" => "Bearer #{TOKEN}" }
     assert_response :success
     assert_equal PipelineHealth.new.counts["pending_without_role"], response.parsed_body.dig("counts", "pending_without_role")
     assert(response.parsed_body["problems"].any? { |problem| problem.include?("no role") })
+    assert_nil response.parsed_body.fetch("data_check"), "no check yet"
+
+    travel_to(1.day.ago) { DataAudit.record! }
+    twins = [ "Twin Fuel Inc", "Twin Fuel Holdings" ].map { |name| Organization.create!(name:, verification_status: "verified", verified_by: "human:tosin") }
+    DataAudit.record!
+    get api_dq_health_path, headers: { "Authorization" => "Bearer #{TOKEN}" }
+    check = response.parsed_body["data_check"]
+    assert_equal DataAudit.latest.updated_at.as_json, check["ran_at"]
+    assert_equal DataAudit::LEVELS.values.flatten, check["checks"].pluck("key")
+    twice = check["checks"].find { |row| row["key"] == "duplicate-company" }
+    assert_equal({ "level" => "high", "count" => 2, "before" => 0 }, twice.slice("level", "count", "before"))
+    assert_equal twins.map { |company| { "type" => "Organization", "id" => company.id, "name" => company.name, "new" => true } }, twice["records"]
+
+    get api_dq_health_path
+    assert_response :unauthorized
   ensure
     ENV.delete("DQ_AGENT_TOKEN_DIGEST")
   end

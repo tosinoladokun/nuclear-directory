@@ -9,7 +9,7 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
 
   # A short description ends in a line about the directory; these tests compare the facts before it (lengths are
   # checked in link_preview_test, directory_helper_test and seeds_test).
-  def facts(text) = text.sub(/ Free to read in Nuclear Directory.*\z/, "")
+  def facts(text) = text.sub(/ Read more in Nuclear Directory.*\z/, "")
 
   def meta_description = facts(css_select("meta[name='description']").first["content"])
   def og_description = facts(css_select("meta[property='og:description']").first["content"])
@@ -93,6 +93,16 @@ class SearchTitlesTest < ActionDispatch::IntegrationTest
     assert_equal "Alabama Power is a utility in Birmingham, AL, with 3 plants.", meta_description
     assert_equal meta_description, og_description
     assert_no_match(/Plants, sites and deals/, meta_description)
+  end
+
+  test "a company whose description is too long to fit names its city once" do
+    dominion = cite!(company("Dominion Energy", city: "Richmond", state: "VA", roles: [ role("operator") ],
+      description: "Regulated electricity and natural gas company that generates, transmits and distributes power in Virginia, " \
+        "North Carolina and South Carolina, and runs nuclear plants in three states."))
+    get company_path(slug: dominion.slug)
+    words = css_select("meta[name='description']").sole["content"]
+    assert_equal 1, words.scan("Richmond").size, words
+    assert_includes 120..160, words.length
   end
 
   test "a long description is cut at a word under 160 characters, and the legal name is added when it fits" do

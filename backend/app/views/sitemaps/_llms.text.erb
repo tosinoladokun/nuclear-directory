@@ -1,17 +1,17 @@
 # Nuclear Directory
 
-> A directory of the organizations and facilities in the US nuclear industry, and the agreements between them. Each fact links to the public document it came from.
+> A reference to the companies and facilities of the US nuclear industry, and how they connect. Each fact links to the public document it came from.
 
 ## What it covers
 
 - <%= number_with_delimiter(companies) %> companies: reactor developers, fuel and materials, components, waste and decommissioning, power plant owners and operators, power buyers, services, investors, and government and research.
 - <%= number_with_delimiter(plants) %> plants and sites: power plants, test reactors, fuel plants and mines, with their units, owners and operators.
-- Relationships between them, stated with fixed verbs: supplies, invests in, offtakes from, owns, operates, vendor for, subsidiary of.
+- Relationships between them, stated with fixed verbs: supplies, invests in, offtakes from, owns, co-owns, operates, vendor for, subsidiary of.
 
 ## How facts are sourced
 
 - Every fact on a page carries a numbered source link to the public document it came from, such as an NRC, DOE or EIA record, an SEC filing or a company release.
-- A fact with no public source is not published.
+- A fact without a public source isn't published.
 - Each page shows when it was last checked.
 
 ## Main pages
@@ -31,6 +31,7 @@
 - [Open dataset](<%= data_url %>): every published company, plant and link, with their sources, as CSV and JSON, under CC BY 4.0. Archived on Zenodo: https://doi.org/<%= StructuredDataHelper::DATASET_DOI %>
 - [What's new](<%= updates_feed_url %>): an Atom feed of newly approved facts, deals and news, each with its page and source.
 - [MCP server](<%= root_url.chomp("/") %>/mcp): ask the open dataset from an AI agent (Streamable HTTP, read-only, no key). Tools: <%= ReleaseData::Tools.all.map { |tool| tool::NAME }.to_sentence %>.
+- [API](<%= api_docs_url %>): the open dataset as JSON over HTTP (GET, read-only, no key): companies, plants and categories.
 - [Snapshot](<%= api_snapshot_url %>): a JSON summary of the directory's counts.
 - Company and plant pages carry schema.org JSON-LD (Organization, Place) with their sources.
 

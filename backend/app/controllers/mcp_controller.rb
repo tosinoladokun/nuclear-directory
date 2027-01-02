@@ -8,7 +8,7 @@ class McpController < ActionController::API
 
   # Kept by a hash of the IP, in this process's memory, like the snapshot's.
   rate_limit to: RATE_LIMIT, within: 1.minute, store: RATE_LIMIT_STORE,
-    by: -> { Digest::SHA256.hexdigest("#{request.remote_ip}:#{Rails.application.secret_key_base}") },
+    by: -> { PublicRateLimit.hashed_client_key(request.remote_ip) },
     with: -> { head :too_many_requests, "Retry-After" => "60" }
 
   def handle

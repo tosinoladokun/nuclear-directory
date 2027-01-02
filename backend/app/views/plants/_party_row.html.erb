@@ -1,6 +1,7 @@
 <%# One company on a plant page, on one line (#557): its category square, its name and what it does here, the units
     it covers, its share when a source states one (a bar and the percentage, never an estimate), a source mark and a
-    chevron. The row opens to the description, the quote and the source. Locals: party, profile. %>
+    chevron. The row opens to the description, the quote and the source. Locals: party, profile, verb, decimals, wide
+    (no row in the group lists units, so a long name shows in full where the column holds it, its short name elsewhere). %>
 <% organization = party.organization %>
 <% link = party.links.first %>
 <% type = link.relationship_type %>
@@ -12,13 +13,18 @@
 <% citations = profile.party_citations(party) %>
 <% evidence = party.links.flat_map(&:evidence).max_by { |e| e.confidence || 0 } %>
 <% detail_id = "party-#{type}-#{organization.id}" %>
-<% name_text, small = line_name(organization.name, organization.short_name) %>
+<% name_text, = line_name(organization.name, organization.short_name) %>
+<% small = name_text.length > DirectoryHelper::LINE_NAME_FULL %>
+<%# Both names, one shown by width: a long name's full form where a wide column holds it, or a middling name's short form on the narrowest phones. %>
+<% wide_name = local_assigns[:wide] && name_text != organization.name && organization.name.length <= DirectoryHelper::OWNER_NAME_FULL %>
+<% phone_name = name_text == organization.name && organization.short_name.present? && organization.name.length > DirectoryHelper::PHONE_NAME_FULL %>
+<% short_text = phone_name ? organization.short_name : name_text %>
 <li class="nd-crow" data-controller="row-open">
   <div class="nd-crow__top">
   <button type="button" class="nd-crow__line" aria-expanded="false" aria-controls="<%= detail_id %>" data-action="row-open#toggle" data-row-open-target="button">
     <%= company_square(organization, category: profile.party_category(organization)) %>
     <span class="nd-crow__who" title="<%= organization.name %><%= " #{plant_verb(type)}" if show_verb %>">
-      <b class="nd-crow__name" <%= 'data-fit=small'.html_safe if small %>><%= name_text %></b><% if show_verb %><span class="nd-crow__rest"> <%= plant_verb(type) %></span><% end %>
+      <b class="nd-crow__name<%= " nd-crow__name--phone" if phone_name %>" <%= 'data-fit=small'.html_safe if small %>><% if wide_name || phone_name %><span class="nd-crow__full"><%= organization.name %></span><span class="nd-crow__short"><%= short_text %></span><% else %><%= name_text %><% end %></b><% if show_verb %><span class="nd-crow__rest"> <%= plant_verb(type) %></span><% end %>
     </span>
     <% if covers %><span class="nd-crow__what"><%= covers %></span><% end %>
     <% if share %>

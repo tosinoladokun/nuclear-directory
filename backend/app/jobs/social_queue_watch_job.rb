@@ -21,6 +21,8 @@ class SocialQueueWatchJob < ApplicationJob
     /\Atoday's slot for this platform is already taken/,
     /\Athe same item was posted or tried within the last [\w ]+/,
     /\Aa post about the same company was posted or tried today/,
+    /\Aa post about the same company went out on this platform within the last [\w ]+, or may have/,
+    /\Athis platform already sent it/,
     /\Aits (?:item|news item|link|company|dataset release) is no longer published/,
     /\Aits source page no longer answers(?: \(\d{3}\))?/,
     /\Aits checks no longer pass/,
@@ -35,7 +37,7 @@ class SocialQueueWatchJob < ApplicationJob
     /\Ait is already being sent, or was sent/,
     /\Athis month's \d+ posts are done/,
     /\Athis month's cap of \$[\d.]+ is reached/,
-    /\Aalready sent once, or another post for this platform went out today/
+    /\Aalready sent once, or another post for this platform went out today(?:, or its company's pause isn't over)?/
   ].freeze
   GENERIC = "see Admin > Posts for why".freeze
 
@@ -72,6 +74,10 @@ class SocialQueueWatchJob < ApplicationJob
       end
       posts.where(sent_on: day, status: %w[failed unknown]).order(:id).each do |post|
         found << "Row #{post.id} (#{post.platform}, #{slug(post)}) is #{post.status}#{' (it may have gone out: check the account)' if post.status == 'unknown'}."
+      end
+      # Cut off part-way through a send, on any day: nothing else settles it.
+      posts.stuck(now).order(:id).each do |post|
+        found << "Row #{post.id} (#{post.platform}, #{slug(post)}) stopped part-way through sending (it may have gone out: check the account, then settle it in Admin > Posts)."
       end
       posts.where(status: "queued", posted_at: ..(now - QUEUED_LATE)).order(:id).each do |post|
         found << "Row #{post.id} (#{post.platform}, #{slug(post)}) is still queued #{((now - post.posted_at) / 60).round} minutes after its Buffer due time."

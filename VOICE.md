@@ -13,14 +13,42 @@ Where those skills and this guide disagree, this guide wins. The overrides are l
 
 Investors, startup business development teams, analysts, journalists, policy staff and students. They know the industry or are learning it on purpose. They come to look something up, check it and leave. They do not need to be persuaded; they need to trust what they read.
 
-## The register
+## How we sound
 
-Write like a reference work: Wikipedia, a good trade publication's data desk, an NRC fact sheet written by someone who cares about readers. The site states facts and shows where they came from. It does not sell.
+**Say who does what, in words you'd use out loud.** We want to sound like the people who maintain this, explaining it to someone in the industry. Tosin set the rule with this rewrite of the data page (31 Dec 2026):
+
+| Don't | Do |
+|---|---|
+| The dataset holds every published fact: companies, facilities and the links between them, with the public source of each fact. It covers the US nuclear industry. A new release comes out each month. | We release a new dataset every month. It has the companies and facilities in the US nuclear industry and how they all connect, with a public source for each fact. |
+
+The first version has no sales words and no dashes. It still sounds machine-written, because nobody is in it.
+
+### When we talk about our own work
+
+This covers About, the data page, the README, release notes and messages to a reader.
+
+- Write "we" when we do something: we release, check, approve, correct, leave out. Say it at most once in a passage, and only when it matters who did it. Then talk about the thing ("We release… It has…"). Tosin, 31 Dec: "reduce the we".
+- Keep "we" true. Never mention a team, staff, reviewers or a review step that doesn't exist. About says who runs the site.
+- Where we explain how facts are collected, say that AI models help find them and a person approves each one.
+- The crawler is "it". Social posts have their own rule: official, with no "we".
+
+### Join sentences that belong together
+
+- Start with whoever does the thing, not with "the dataset", "the directory" or "a fact".
+- Three short definitions in a row read like the label on a box. Join them.
+- Use a list for things people look up and sentences for things people read.
+- Say what is, not what isn't. Put the word that matters at the end of the sentence.
+- Use the everyday word: "has", not "holds" or "comprises"; "says", not "states"; "how they connect", not "the links between them". This is for our own prose. Terms with an exact meaning stay ("holds the NRC operating license", "holds an ownership share"), and so do column names.
+- Read it aloud. If you wouldn't say it to someone in the industry, rewrite it.
+
+## Facts and company descriptions
+
+Write these like a reference work: Wikipedia, a good trade publication's data desk, an NRC fact sheet written by someone who cares about readers. State the fact and show where it came from. Don't sell.
 
 - Say what a thing is. "Kairos Power develops fluoride salt-cooled reactors." Not "Kairos Power is pioneering the future of clean energy."
 - Use the industry's own words exactly: HALEU, SMR, offtake agreement, construction permit, docket number. Don't explain them inline; the glossary does that.
 - Prefer numbers with units and dates to adjectives. "1,117 MWe, in service since 2024" beats "a major new unit".
-- Third person for organizations and facilities. Second person ("you") only in instructions, forms and errors.
+- Third person for organizations and facilities, always. Never paste a company's own "we" or "our" into its description: on our page it reads as if we do the work. "You" is for the reader.
 - Sentence case everywhere. Uppercase only where the design system sets it (Anton display type, `label` style).
 - No exclamation marks, no emoji.
 
@@ -31,10 +59,9 @@ The database says "organization", "facility" and "role". Visitors don't. On scre
 | In the data | On screen |
 |---|---|
 | organization | company (or the specific kind: fuel supplier, power buyer) |
-| facility | power plant, or plant and site when it includes test reactors and fuel plants |
+| facility | power plant, or plant and site when it includes test reactors and fuel plants. The one line that says what the site is, on Home and About, says "facilities" (Tosin, 28 Dec) |
 | reactor_vendor | reactor designer (the role label and chip; prose may say "reactor developer" where a claim's wording needs it, e.g. "is the reactor developer for") |
 | project_developer | project developer (builds and develops plants; with reactor_vendor it makes the Reactor developers category, a company with both shows both) |
-| project_developer | project developer |
 | reactor_services | repair and services |
 | components | component maker |
 | isotopes | isotope producer |
@@ -61,13 +88,15 @@ A heading tells the reader what the section holds. It is never a slogan.
 
 Say what the page is and what it covers. No tagline above the title, no promise below it.
 
-> A directory of the organizations and facilities in the US nuclear industry, and the agreements between them. Each fact links to the public document it came from.
+> A reference to the companies and facilities of the US nuclear industry.
+
+That line is settled for Home and About (Tosin, 28 Dec). Don't reword it.
 
 ## Prose has structure
 
 Pages of running text (privacy, the crawler page, the disclaimer) are read in pieces, so they have a visible skeleton. Tosin's words: "the main thing, the text, the subtext, the reasons."
 
-1. **An optional one-line summary** under the page title, starting "In short:".
+1. **An optional one-line summary** under the page title. Just say it, with no "In short:".
 2. **Topic headings that name the section:** "Analytics", "Cookies", "Corrections". Headings name the topic; they don't make claims.
 3. **A short lead sentence** that says what the section is about.
 4. **Details as a list.** One fact per item. Number the top-level list of what a page covers ("1. Analytics, 2. Corrections, 3. Error reports") and any steps; use bullets for details.

@@ -32,6 +32,18 @@ class NoWrapTest < ApplicationSystemTestCase
   PAGES = ->(test) { [ "/", "/companies", "/companies?category=reactor-developers", "/companies?category=reactor-developers&role=project_developer", "/companies?category=services", "/companies?category=plants",
     "/companies/#{test.instance_variable_get(:@allied).slug}", "/plants/#{test.instance_variable_get(:@plant).slug}" ] }
 
+  test "the crawler page's one-word heading fits narrow phones (#271)" do
+    [ 320, 360, 390, 1440 ].each do |width|
+      resize_viewport(width, 800)
+      visit bot_path
+      assert page.evaluate_script("document.fonts.ready.then(() => document.documentElement.scrollWidth <= window.innerWidth)"), "no sideways scroll at #{width}"
+      # Against the window, not the text column: this browser's 15px scrollbar takes room a phone's doesn't.
+      right = page.evaluate_script("(() => { const text = document.createRange(); text.selectNodeContents(document.querySelector('h1')); return text.getBoundingClientRect().right })()")
+      assert_operator right, :<=, width - 16, "the heading ends inside the page's margin at #{width}"
+    end
+    assert_equal "54px", page.evaluate_script("getComputedStyle(document.querySelector('h1')).fontSize"), "full size on desktop"
+  end
+
   test "the footer's one-line text and the crawler page's Glance stay one line each from 760px up and on a phone (Design, #660)" do
     [ [ 760, 900 ], [ 1024, 800 ], [ 1440, 800 ], [ 390, 844 ] ].each do |width, height|
       resize_viewport(width, height)
@@ -52,7 +64,7 @@ class NoWrapTest < ApplicationSystemTestCase
   test "every glance fact and note on the info pages stays inside its card, whole, from 320 up" do
     [ [ 320, 800 ], [ 375, 812 ], [ 390, 844 ], [ 1440, 900 ] ].each do |width, height|
       resize_viewport(width, height)
-      [ about_path, data_path, privacy_path, disclaimer_path, bot_path ].each do |path|
+      [ about_path, data_path, api_docs_path, privacy_path, disclaimer_path, bot_path ].each do |path|
         visit path
         page.evaluate_async_script("document.fonts.ready.then(() => arguments[0](true))")
         outside = page.evaluate_script(<<~JS)
@@ -68,8 +80,29 @@ class NoWrapTest < ApplicationSystemTestCase
       visit about_path
       assert_selector ".nd-glance__note", text: "DOI 10.5281/zenodo.23703377"
       # Design (#993): the pairs fill their rows on a phone, and the fact with a note closes the card.
-      assert_equal [ "Covers", "Sources", "Price", "Data licence", "Code licence", "Dataset" ], all(".nd-glance dt").map { |dt| dt.text.sub(/DOI.*/, "").strip }
+      assert_equal [ "Covers", "Sources", "Data licence", "Code licence", "Dataset" ], all(".nd-glance dt").map { |dt| dt.text.sub(/DOI.*/, "").strip }
     end
+  end
+
+  # #1111: where the full name doesn't fit the row, the record's short name shows, so no owner's name is cut.
+  test "an owner with a short name is never cut on a plant page, with a share bar or without" do
+    utility = Role.find_by!(key: "utility")
+    site = cite!(plant("Zephyr Point", facility_type: "power_reactor", status: "operating", city: "Somewhere", state: "TX"))
+    { "Massachusetts Municipal Wholesale Electric" => "MMWEC", "Los Angeles Department of Water & Power" => "LADWP", "Old Dominion Electric Coop Inc" => "ODEC", "Tennessee Valley Authority" => "TVA" }.each do |name, short|
+      owner = cite!(company(name, roles: [ utility ], short_name: short))
+      cite!(link(owner, "owns", site)).update!(ownership_pct: 25)
+    end
+    names = -> { page.evaluate_script("[...document.querySelectorAll('.nd-partygroup .nd-crow__name')].map((name) => [ name.innerText, name.scrollWidth > name.clientWidth ])") }
+    [ 320, 360, 374, 375, 390, 640, 768, 1023, 1024, 1144, 1200, 1279, 1280, 1440 ].each do |width|
+      resize_viewport(width, 900)
+      visit plant_path(slug: site.slug)
+      page.evaluate_async_script("document.fonts.ready.then(() => arguments[0](true))")
+      assert_equal 4, names.call.size
+      assert_empty names.call.select(&:last), "at #{width}"
+      assert_includes names.call.map(&:first), (width < 375 ? "TVA" : "Tennessee Valley Authority"), "at #{width}"
+      assert_includes names.call.map(&:first), (width.in?(768..1023) || width >= 1280 ? "Los Angeles Department of Water & Power" : "LADWP"), "at #{width}"
+    end
+    assert_selector ".nd-crow__share", count: 4
   end
 
   test "on a touch phone the footer links are 44px tall and their tap areas never overlap (the credit moved to About, #660)" do

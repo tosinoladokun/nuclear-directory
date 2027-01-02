@@ -42,6 +42,8 @@ class DataQuality::Plugins::EiaGenerators < DataQuality::Plugin
     end
     # Reported, so a failed fetch that falls back on yesterday's copy still shows on Today.
     index_read = DataQuality::Snapshot.take(index, fetcher: @fetcher).to_s
+    # Kept on the run even if it fails further on (SourceCatalog::HELPERS).
+    run.update!(stats: run.stats.merge("index" => index_read))
     unless index.crawl_ok? && index.content_text.present?
       raise "EIA 860M page: #{index.status_reason || index.crawl_status}"
     end
@@ -106,6 +108,11 @@ class DataQuality::Plugins::EiaGenerators < DataQuality::Plugin
     Source.where(source_kind:).where.not(id: source.id)
       .filter_map { |other| (month = month_number(other.url)) && month < current ? [ month, other.id ] : nil }.sort.map(&:last)
   end
+
+  # Only plants and units (#242): files read before #227 also proposed operators,
+  # which no later file does. Counted, the published ones were over a quarter of
+  # what EIA supported, so every monthly check was skipped as a broken page.
+  def dropped_check_kinds = %w[facility]
 
   # "september_generator2026.xlsx" as a month count, or nil.
   def month_number(url)

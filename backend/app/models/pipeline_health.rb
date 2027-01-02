@@ -18,6 +18,8 @@ class PipelineHealth
   UNCONFIRMED_SHARE = 0.5
   BUDGET_SHARE = 0.8
   SOURCE_SILENT_AFTER = 72.hours
+  # Two nights in a row, so one bad night at a source's end isn't an alert.
+  FAILED_NIGHTS = 2
   # Run by their own schedules, not the daily crawl (config/recurring.yml).
   RECURRING_SOURCES = %w[wire_press lead_forwards].freeze
 
@@ -82,6 +84,9 @@ class PipelineHealth
       "indexnow-refused" => ("IndexNow refused the last two batches (check INDEXNOW_KEY and its key file)" if IndexNowSubmission.refused_twice?),
       "search-limit" => search_limit,
       "sources-silent" => sources_silent,
+      "sources-failing" => sources_failing,
+      RestartWatch::KEY => restart_watch.restarted,
+      "restart-unseen" => restart_watch.blind,
       DqPass::STALLED => DqPass.stalled(now: @now)
     }
   end
@@ -94,6 +99,8 @@ class PipelineHealth
   end
 
   private
+    def restart_watch = @restart_watch ||= RestartWatch.new(now: @now)
+
     # The Creates Today actually shows (its own selection, roles, checks and daily limit; Copilot).
     def creates_shown = OwnerInbox.new.then { |inbox| inbox.sections["new_record"].size + inbox.records.size }
 
@@ -157,6 +164,20 @@ class PipelineHealth
       last = CrawlRun.where(stage: "crawl", source_kind: kinds).group(:source_kind).maximum(:started_at)
       silent = kinds.select { |kind| last[kind].nil? || last[kind] < @now - SOURCE_SILENT_AFTER }
       "#{silent.size} sources haven't run in three days: #{silent.sort.join(', ')}" if silent.any?
+    end
+
+    # Nightly sources not read on their last two nights (the crawl's own dates, Eastern): a night counts by its last
+    # run that tried to read something, so a rerun that read it clears the night and one that only skipped doesn't.
+    # company_pages has its own check.
+    def sources_failing
+      runs = CrawlRun.where(stage: "crawl", source_kind: DataQuality::DailyCrawlJob::SOURCE_KINDS - %w[company_pages], started_at: (@now - SOURCE_SILENT_AFTER)..@now)
+        .where.not(status: "running").order(started_at: :desc, id: :desc)
+        .reject { |run| run.status == "succeeded" && DataQuality::CrawlOutcome.of(run.stats) == :skipped }
+      failing = runs.group_by(&:source_kind).select do |_, crawls|
+        nights = crawls.uniq { |run| run.started_at.in_time_zone("America/New_York").to_date }.first(FAILED_NIGHTS)
+        nights.size == FAILED_NIGHTS && nights.all? { |run| run.status == "failed" }
+      end.keys.sort
+      "#{failing.size} #{failing.one? ? "source hasn't" : "sources haven't"} been read two nights in a row: #{failing.join(', ')}" if failing.any?
     end
 
     # Brave refused every search for a day (its monthly limit or the key; Infra): leads wait instead of being found.

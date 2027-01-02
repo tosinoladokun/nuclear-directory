@@ -99,6 +99,17 @@ class PlantPageTest < ActionDispatch::IntegrationTest
     assert_select ".nd-company__head", text: /unknown/i, count: 0
   end
 
+  test "a long company name shows in full or short by width when its group lists no units, else short" do
+    long = "Los Angeles Department of Water & Power"
+    @southern.update!(name: long, short_name: "LADWP")
+    @georgia.update!(name: "Massachusetts Municipal Wholesale Electric", short_name: "MMWEC")
+    get plant_path(slug: "plant-vogtle")
+    assert_select ".nd-crow__who[title='#{long}'] .nd-crow__full", long, "the operator covers the whole site, so its row has room"
+    assert_select ".nd-crow__who[title='#{long}'] .nd-crow__short", "LADWP"
+    assert_select ".nd-crow__who[title='Massachusetts Municipal Wholesale Electric'] .nd-crow__name", "MMWEC", "the owner's row says which unit"
+    assert_select ".nd-crow__full", 1
+  end
+
   test "a company name that ends in a period doesn't give the owner sentence two" do
     @southern.update!(name: "Arizona Public Service Co.")
     get plant_path(slug: "plant-vogtle")
@@ -315,6 +326,14 @@ class PlantPageTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to plant_path(slug: "plant-vogtle", anchor: "unit-unit-3")
     assert_response :moved_permanently
+  end
+
+  test "a plant with no key facts has no empty panel" do
+    bare = Facility.create!(name: "Bare Station", slug: "bare-station", verification_status: "verified", verified_by: "human:tosin")
+    get plant_path(slug: bare.slug)
+    assert_response :success
+    assert_select "h1", "Bare Station"
+    assert_select ".nd-glance, .nd-company__glance", count: 0
   end
 
   test "key facts: value first, status with its units, capacity with its basis, no checked date or verified badge" do

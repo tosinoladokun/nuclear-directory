@@ -39,6 +39,21 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select ".nd-panel", /Reading acmefission\.com now/
   end
 
+  test "a description that doesn't say its nuclear work isn't a finding here; one that does is (Tosin, 27 Dec)" do
+    held, said = [ "Makes software for crews.", "Makes fuel for reactors." ].map do |description|
+      Candidate.create!(source: @page, crawl_run: @agreed.crawl_run, kind: "organization", payload: { "name" => "Acme Fission", "description" => description },
+        quote: "Acme Fission is headquartered in Austin.", status: "matched", subject_type: "Organization", subject_id: @company.id)
+    end
+    says_nuclear_work(said)
+    get enrich_path
+    assert_select "#finding-#{said.id}", 1
+    assert_select "#finding-#{held.id}", 0
+    assert_no_match "software for crews", response.body
+
+    post admin_record_enrich_decide_path(type: "Organization", id: @company.id, candidate_id: held.id, decision: "approve")
+    assert held.reload.status_matched?
+  end
+
   test "its findings, each with its quote, source and Joy's verdict, approved or rejected here" do
     get enrich_path
     assert_select "#finding-#{@agreed.id} .type-body-strong", "Headquarters city: Austin"
@@ -80,7 +95,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
     assert_select "button", text: /Approve all Joy agrees with/, count: 0 # the company was decided by a person: one at a time
 
     @company.update_columns(verification_status: "pending", verified_by: nil)
-    VerificationEvent.where(subject: @company).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).delete_all }
     get enrich_path
     assert_select "button", /Approve all Joy agrees with \(1\)/
 
@@ -429,7 +444,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "Approve all leaves out a fact Data Quality said no to on any page, also when Joy or Data Quality changed since the page loaded (DQ, Copilot)" do
     @company.update_columns(verification_status: "pending", verified_by: nil)
-    VerificationEvent.where(subject: @company).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).delete_all }
     copy = copy_of(@agreed, "https://www.acmefission.com/news")
     ids = [ @agreed.id, copy.id ].sort
     [ { dq_recommendation: "reject" }, { ai_recommendation: "needs_review", status: "needs_review" } ].each do |change|
@@ -463,7 +478,7 @@ class Admin::RecordEnrichTest < ActionDispatch::IntegrationTest
 
   test "Approve all counts a fact once and settles its copies; a copy Joy questions keeps the fact out of it" do
     @company.update_columns(verification_status: "pending", verified_by: nil)
-    VerificationEvent.where(subject: @company).delete_all
+    VerificationEvent.correct_history { VerificationEvent.where(subject: @company).delete_all }
     copy = copy_of(@agreed, "https://www.acmefission.com/news")
     ids = [ @agreed.id, copy.id ].sort
     get enrich_path

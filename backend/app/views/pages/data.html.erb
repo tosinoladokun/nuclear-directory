@@ -1,18 +1,18 @@
 <%
-  description = "Every published fact in Nuclear Directory as open data: US nuclear companies and facilities, the links between them and the public documents each fact comes from. Free to download as CSV or JSON, licensed CC BY 4.0."
+  description = "We release a new dataset every month. It has the companies and facilities in the US nuclear industry and how they all connect, with a public source for each fact. Free to download as CSV or JSON, licensed CC BY 4.0."
   repo = "https://github.com/#{Dataset::Export::DATA_REPO}"
   # The published release's tag, not main: the files always match the release named here (Copilot).
   raw = "https://raw.githubusercontent.com/#{Dataset::Export::DATA_REPO}/v#{published_dataset[:version]}"
 %>
 <% content_for :title, "Open data: the US nuclear supply chain dataset | Nuclear Directory" %>
 <%# Search results cut at 160 characters; the dataset's JSON-LD keeps the full description. %>
-<% meta_description = "Every published fact in Nuclear Directory as open data: US nuclear companies, plants and the links between them. Free as CSV or JSON, licensed CC BY 4.0." %>
+<% meta_description = "We release a new dataset every month: the companies and facilities in the US nuclear industry and how they all connect. Free as CSV or JSON, CC BY 4.0." %>
 <% content_for :og_description, meta_description %>
 <% content_for :head do %>
   <link rel="canonical" href="<%= data_url %>">
   <meta name="description" content="<%= meta_description %>">
 <% end %>
-<% summary = "Every fact in the directory is free to download as CSV or JSON, with the documents it comes from. Reuse it with credit." %>
+<% summary = "You can download the data for free as CSV or JSON. Reuse it for anything, with credit." %>
 <%= json_ld_tag(dataset_json_ld(page_url: data_url, description:)) %>
 <%= render layout: "pages/frame", locals: { current: :data, title: "Our data", updated: published_dataset[:updated], summary:,
       facts: [ { label: "Release", value: "v#{published_dataset[:version]}" }, { label: "Formats", value: "CSV and JSON" },
@@ -20,8 +20,8 @@
                { label: "DOI", value: StructuredDataHelper::DATASET_DOI, wide: true } ] } do %>
   <section class="nd-info__sec" aria-labelledby="what">
     <h2 id="what" class="nd-info__h">What it is</h2>
-    <p>The dataset holds every published fact: companies, facilities and the links between them, with the public source of each fact. It covers the US nuclear industry. A new release comes out each month.</p>
-    <p>It leaves out our internal review notes and other publishers' quote text. Each fact points to its source document instead.</p>
+    <p>We release a new dataset every month. It has the companies and facilities in the US nuclear industry and how they all connect, with a public source for each fact.</p>
+    <p>Review notes and quotes from sources aren't in the dataset. Each fact points to its source document, so you can read the original.</p>
   </section>
 
   <section class="nd-info__sec" aria-labelledby="download">
@@ -30,6 +30,7 @@
       <% published_dataset[:tables].each do |table| %>
         <li><%= table.tr("_", " ").upcase_first %>: <%= link_to "CSV", "#{raw}/#{table}.csv", class: "nd-link", rel: "noopener noreferrer" %> · <%= link_to "JSON", "#{raw}/#{table}.json", class: "nd-link", rel: "noopener noreferrer" %></li>
       <% end %>
+      <li>To look up one company or plant instead of downloading a table, use <%= link_to "the API", api_docs_path, class: "nd-link" %>.</li>
       <li>Every release, with its README, data dictionary and changelog: <%= link_to "the data repository", repo, class: "nd-link", rel: "noopener noreferrer" %>.</li>
       <li>Archived with a DOI on <%= link_to "Zenodo", "https://doi.org/#{StructuredDataHelper::DATASET_DOI}", class: "nd-link", rel: "noopener noreferrer" %>.</li>
     </ul>

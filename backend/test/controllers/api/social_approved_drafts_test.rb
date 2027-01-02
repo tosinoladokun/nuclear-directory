@@ -119,6 +119,84 @@ class Api::SocialApprovedDraftsTest < ActionDispatch::IntegrationTest
     assert_equal 1, SocialPost.count
   end
 
+  OTHER_TEXT = "Meet Vistra Corporation. Based in Irving, TX, it generates and sells electricity.".freeze
+
+  test "a company can be posted about again eight weeks after its last post went out, in new words (#895)" do
+    travel_to(FRIDAY) do
+      sent = SocialPost.create!(platform: "x", status: "posted", subject: @company, text: TEXT, sent_on: "2026-11-16", created_at: 3.months.ago)
+      load_row(platform: "x", send_on: "2027-01-08", text: OTHER_TEXT)
+      assert_equal [ "already_sent" ], response.parsed_body["codes"]
+      assert_match "it can have another from 2027-01-11", response.parsed_body["errors"].join
+
+      load_row(platform: "x", send_on: "2027-01-11")
+      assert_equal [ "already_sent" ], response.parsed_body["codes"]
+      assert_match "exact text", response.parsed_body["errors"].join, "a file loaded a second time never goes out again"
+
+      sent.update!(status: "unknown")
+      load_row(platform: "x", send_on: "2027-01-11", text: OTHER_TEXT)
+      assert_match "is unknown: it must be settled first", response.parsed_body["errors"].join
+
+      sent.update!(status: "posted")
+      load_row(platform: "x", send_on: "2027-01-11", text: OTHER_TEXT)
+      assert_response :created, response.parsed_body.inspect
+
+      load_row(platform: "x", send_on: "2027-02-16", text: "#{OTHER_TEXT} It runs nuclear plants.")
+      assert_equal [ "cooldown" ], response.parsed_body["codes"], "two approved rows keep the pause between them too"
+
+      load_row(platform: "x", send_on: "2027-03-09", text: OTHER_TEXT)
+      assert_equal [ "text_taken" ], response.parsed_body["codes"], "eight weeks apart, but the first one's words"
+    end
+  end
+
+  test "a row that missed its day holds its company for 14 days, not eight weeks (#895)" do
+    travel_to(FRIDAY) do
+      SocialPost.create!(platform: "x", status: "drafted", subject: @company, text: TEXT, send_on: "2026-11-02", approved_sha256: "a" * 64, created_at: 1.month.ago)
+      load_row(platform: "x", send_on: "2026-11-23", text: OTHER_TEXT)
+      assert_response :created, response.parsed_body.inspect
+    end
+  end
+
+  test "at send: the eight weeks, an uncertain earlier send and a repeated text are refused with their reason, and a repeat after them goes out once (#895)" do
+    ENV["SOCIAL_POSTING_ENABLED"] = "on"
+    SocialChannel.for("x").update!(mode: "drafts")
+    sent = []
+    SocialAgent.senders["x"] = ->(text, _link, **) { sent << text; { id: "9", permalink: "https://x.com/i/web/status/9" } }
+    monday = Time.find_zone(SocialAgent::ZONE).local(2026, 11, 23, 8, 30)
+    travel_to(monday - 3.days) { load_row(platform: "x", send_on: "2026-11-23") }
+    row = SocialPost.last
+    earlier = SocialPost.create!(platform: "x", status: "posted", subject: @company, text: OTHER_TEXT, sent_on: monday.to_date - 55, created_at: monday - 3.months)
+    travel_to(monday) do
+      refused = -> { SocialAgent.send_draft(row.reload, now: monday).last }
+      assert_equal SocialAgent::COMPANY_PAUSED, refused.call
+      earlier.update!(status: "unknown", sent_on: monday.to_date - 200)
+      assert_equal SocialAgent::COMPANY_PAUSED, refused.call
+      earlier.update!(status: "posted", text: TEXT)
+      assert_equal SocialAgent::ALREADY_SENT, refused.call
+      [ SocialAgent::COMPANY_PAUSED, SocialAgent::ALREADY_SENT ].each { |why| assert_equal why, SocialQueueWatchJob.safe(why) }
+      assert_empty sent
+
+      # Past the app's own checks (two sends at once), the database refuses with the same reasons, and nothing is sent.
+      checks = SocialAgent.method(:draft_refusal)
+      begin
+        SocialAgent.define_singleton_method(:draft_refusal) { |*| nil }
+        assert_equal SocialAgent::ALREADY_SENT, refused.call
+        earlier.update!(text: OTHER_TEXT, sent_on: monday.to_date - 55)
+        assert_equal SocialAgent::COMPANY_PAUSED, refused.call
+      ensure
+        SocialAgent.define_singleton_method(:draft_refusal, checks)
+      end
+      assert_equal [ "drafted", [] ], [ row.reload.status, sent ]
+
+      earlier.update!(sent_on: monday.to_date - 56)
+      assert_nil refused.call
+      assert_match "only a draft", refused.call
+      assert_equal [ TEXT ], sent
+    end
+  ensure
+    ENV.delete("SOCIAL_POSTING_ENABLED")
+    SocialAgent.senders.delete("x")
+  end
+
   test "what the company page's words don't carry is a warning, not a refusal (hand-approved text, primary sources)" do
     approve
     assert_response :created

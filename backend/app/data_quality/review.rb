@@ -43,7 +43,7 @@ module DataQuality::Review
   # The verbs a link added by hand may use (#202 part 2b), in the admin's
   # words: company to company, and company to plant.
   COMPANY_LINK_VERBS = { "supplies" => "supplies", "invests_in" => "invests in", "funds" => "funds",
-    "offtake_with" => "buys power from", "subsidiary_of" => "is a subsidiary of" }.freeze
+    "offtake_with" => "buys power from", "subsidiary_of" => "is a subsidiary of", "co_owns" => "co-owns" }.freeze
   PLANT_LINK_VERBS = { "owns" => "owns", "operates" => "operates", "vendor_for" => "is the reactor developer for",
     "offtakes_from" => "buys power from" }.freeze
   # A link added by hand, as the preview says it: "Meta funds TerraPower".
@@ -70,6 +70,8 @@ module DataQuality::Review
     def initialize(dq_recommendation: nil, dq_reason: nil, **) = super
   end
   Source = Data.define(:id, :url, :title, :source_kind)
+  # How the note of a copy closed with the claim it repeats begins (settle_copies).
+  COPY_NOTE = "Same as candidate #"
   EvidenceItem = Data.define(:source, :quote, :found_by, :confidence)
   PendingFact = Data.define(:type, :id, :kind, :attributes, :evidence, :created_at, :last_event)
   # One directory fact as the admin shows it. values: its stored values;
@@ -120,6 +122,8 @@ module DataQuality::Review
   # Data Quality's operator change (#930): ending a plant's operator and adding the new one are Tosin's, one at a time,
   # never in a bulk Yes, whatever Data Quality says and whoever verified the old link.
   OPERATOR_CHANGE = "it changes a plant's operator; decide it on its own".freeze
+  # Its new share for an owner is Tosin's on its own too, also where no share was stated before.
+  SHARE_CHANGE = "it changes an owner's share; decide it on its own".freeze
   # The holds a person's Accept of Data Quality's reviewed list lifts.
   REVIEWED_HOLDS = [ FIRST_BATCH, BY_A_PERSON ].freeze
   # A trade-press item (#127): a pointer for Data Quality to the primary
@@ -130,6 +134,7 @@ module DataQuality::Review
   # One of the two claims of Data Quality's operator change (#930).
   def self.operator_change?(candidate) =
     candidate.kind == "facility_relationship" && DqAction.where(candidate_id: candidate.id, action: "propose_link", target_type: "Facility").exists?
+  def self.share_change?(candidate) = DataQuality::Matching.share_proposal_link(candidate).present?
   # A decision that collided with a merge of the same records (#325).
   BUSY = "someone was merging this just then; try again".freeze
 
@@ -222,6 +227,10 @@ module DataQuality::Review
       return LEAD if lead?(candidate)
       return "it isn't attached to a record yet" unless candidate.subject_id
       return OPERATOR_CHANGE if operator_change?(candidate)
+      return SHARE_CHANGE if share_change?(candidate)
+
+      nuclear_work = DataQuality::NuclearWork.held_reason(candidate)
+      return nuclear_work if nuclear_work
 
       if decided.nil?
         record = directory.attached_record(candidate) if record == :lookup
@@ -255,6 +264,8 @@ module DataQuality::Review
     def inbox_kind(candidate, directory: DataQuality::DirectoryClient.new, firsts: first_batches, actions: nil)
       live = actions ? actions.fetch(candidate.id, Set.new) : live_actions([ candidate.id ]).fetch(candidate.id, Set.new)
       return "dq" if lead?(candidate) || candidate.subject_id.nil? || open_company_ends(candidate).any?
+      # A description that doesn't say the company's nuclear work never reaches him (Tosin, 27 Dec).
+      return "dq" if DataQuality::NuclearWork.held?(candidate)
       # A source's own hold and its first batch are Data Quality's to read;
       # once it has approved the claim (still current), it's Tosin's to
       # decide, and his Yes (Data Quality's Accept) lifts the hold.
@@ -348,10 +359,16 @@ module DataQuality::Review
       candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at }
     end
 
-    # How one claim was decided, for its page's result line: { status:, by:, at: }, or nil.
+    # How one claim was decided, for its page (#538): { status:, by:, at:, note: },
+    # or nil while it's open. status "confirmed" is a claim closed because the
+    # site already said it; by and at are nil when no one person decided it.
     def decision_of(candidate_id)
-      candidate = Candidate.where(id: candidate_id, status: %w[merged rejected]).where.not(reviewed_at: nil).first
-      candidate && { status: candidate.status, by: candidate.reviewed_by, at: candidate.reviewed_at }
+      candidate = Candidate.find_by(id: candidate_id, status: %w[merged rejected confirmed])
+      return unless candidate
+
+      # A copy names who approved the other page's claim; nobody closed the copy itself.
+      copy = candidate.status_confirmed? && candidate.notes.to_s.start_with?(COPY_NOTE)
+      { status: candidate.status, by: (candidate.reviewed_by unless copy), at: candidate.reviewed_at, note: candidate.notes }
     end
 
     # Whether a fact has any source, so it can be approved.
@@ -369,14 +386,14 @@ module DataQuality::Review
 
     def check_ids(category: "all", source_kind: nil) = category_scope(category, source_kind:).order(:id).pluck(:id)
 
-    # The claims a Checks filter lists, in its order, as [type, id] of the
-    # fact each is attached to (nil for a claim not attached yet): for Prev
-    # and Next on a fact page opened from Checks.
+    # The rows a Checks filter lists, oldest first, before Checks groups them
+    # (CheckOrder does): for Previous and Next on an item's page. A claim not
+    # attached to a fact yet has no type and id.
     # Pending facts with no open claim follow, kind by kind, as Checks lists
     # them (All and Facts, without a source filter).
     def check_subjects(category: "all", source_kind: nil, directory: DataQuality::DirectoryClient.new)
       # [type, id, claim id] per claim row (one fact can have several), then [type, id, nil] per pending fact.
-      claims = category_scope(category, source_kind:).where.not(subject_id: nil).order(:id).pluck(:subject_type, :subject_id, :id)
+      claims = category_scope(category, source_kind:).order(:id).pluck(:subject_type, :subject_id, :id)
       return claims if source_kind || !%w[all facts].include?(category)
 
       open = Candidate.where(status: %w[new matched needs_review]).where.not(subject_id: nil).pluck(:subject_type, :subject_id).to_set
@@ -457,7 +474,7 @@ module DataQuality::Review
           next unless copy.subject_id.nil? || [ copy.subject_type, copy.subject_id ] == [ approved.subject_type, approved.subject_id ]
 
           copy.update!(status: "confirmed", subject_type: approved.subject_type, subject_id: approved.subject_id,
-            notes: "Same as candidate ##{approved.id}, approved from another page", reviewed_by: by, reviewed_at: Time.current)
+            notes: "#{COPY_NOTE}#{approved.id}, approved from another page", reviewed_by: by, reviewed_at: Time.current)
           copy.id
         end
       end
@@ -482,9 +499,10 @@ module DataQuality::Review
       Candidate.transaction do
         lock_for_decision(candidate) # before the edit, in the same order as everywhere else
         edited = attributes.any? { |name, value| candidate.payload[name] != value }
+        held_description = held_description(candidate, candidate.payload.merge(attributes))
         candidate.update!(payload: candidate.payload.merge(attributes))
         # The verifier checked the claim as found, not as edited: no confidence carries over.
-        result = approve_one(candidate, by:, reason:, directory:, edited:)
+        result = approve_one(candidate, by:, reason:, directory:, edited:, held_description:)
         raise ActiveRecord::Rollback unless result.ok? # keep the original values if publishing failed
       end
       result
@@ -499,8 +517,9 @@ module DataQuality::Review
       result = nil
       Candidate.transaction(requires_new: true) do
         lock_for_decision(candidate)
+        held_description = held_description(candidate, candidate.payload.except(*keys))
         candidate.update!(payload: candidate.payload.except(*keys))
-        result = approve_one(candidate, by:, reason:, directory:, edited: true)
+        result = approve_one(candidate, by:, reason:, directory:, edited: true, held_description:)
         raise ActiveRecord::Rollback unless result.ok?
       end
       result
@@ -1156,12 +1175,21 @@ module DataQuality::Review
       def contradicted?(candidate) = candidate.ai_reason.to_s.start_with?(DataQuality::Verifiers::Agent::CONTRADICTS)
       public :contradicted?
 
+      # Why the description may not be written once the claim's payload becomes this one: nil when the person changed the
+      # description or took it out (what he writes is his). Asked before the edit, since Data Quality's word is on the
+      # claim as it was.
+      def held_description(candidate, payload)
+        DataQuality::NuclearWork.held_reason(candidate) if payload["description"] == candidate.payload["description"]
+      end
+
       def approve_one(candidate, by:, reason:, directory:, edited: false, only_recommended: false, firsts: nil, data_quality_reviewed: false,
-        safe_check: nil, source_held: false, first_hand: false)
+        safe_check: nil, source_held: false, first_hand: false, held_description: :ask)
         Candidate.transaction do
           lock_for_decision(candidate)
           next Result.new(candidate_id: candidate.id, ref: nil, errors: [ already(candidate) ]) unless open?(candidate)
           next Result.new(candidate_id: candidate.id, ref: nil, errors: [ LEAD ]) if lead?(candidate)
+          held_description = DataQuality::NuclearWork.held_reason(candidate) if held_description == :ask
+          next Result.new(candidate_id: candidate.id, ref: nil, errors: [ held_description ]) if held_description
           # A field claim (#760) is written only once checked against its own page, rechecked here under its lock.
           if candidate.payload["field_of"].present? && !DataQuality::FieldEvidence.ready?(candidate, candidate.subject_id)
             next Result.new(candidate_id: candidate.id, ref: nil, errors: [ "a field isn't checked against its own page yet" ])

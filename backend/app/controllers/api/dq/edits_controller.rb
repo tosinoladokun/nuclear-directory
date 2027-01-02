@@ -33,7 +33,9 @@ class Api::Dq::EditsController < ActionController::API
       return render(json: { error: "edit one news item per request" }, status: :unprocessable_content)
     end
 
-    render json: { results: rows.map { |row| apply(row) } }
+    # Counted once per request, then one more for each row that goes through (#873).
+    done = done_today
+    render json: { results: rows.map { |row| apply(row, done:).tap { |result| done += 1 if result[:ok] } } }
   end
 
   # The source supporting the restored text is required too, like any edit (Copilot).
@@ -79,9 +81,9 @@ class Api::Dq::EditsController < ActionController::API
         TakeoffProposal.where(proposed_by: BY, created_at: Time.current.all_day).count
     end
 
-    def apply(row)
+    def apply(row, done:)
       id = row["id"].to_i
-      return { id:, ok: false, error: "today's limit of #{PER_DAY} edits and proposals is reached" } if done_today >= PER_DAY
+      return { id:, ok: false, error: "today's limit of #{PER_DAY} edits and proposals is reached" } if done >= PER_DAY
 
       return { id:, ok: false, error: "action must be one of #{ACTIONS.join(', ')}" } unless ACTIONS.include?(row["action"])
 

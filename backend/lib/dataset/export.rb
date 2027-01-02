@@ -36,7 +36,7 @@ module Dataset
         "legal_name" => "Registered legal name, when a source states it",
         "aliases" => "Other names sources use for it: legal entities, abbreviations, other spellings",
         "website" => "The company's own website",
-        "description" => "One or two sentences on what the company does, written by Nuclear Directory from its sources",
+        "description" => "One or two sentences on what the company does, from its sources",
         "hq_city" => "Headquarters city, when a source states it",
         "hq_state" => "Headquarters state, as a two-letter USPS code",
         "country_code" => "Country it's based in, ISO 3166 alpha-2, only when a source states it",
@@ -88,7 +88,7 @@ module Dataset
         "publisher" => "Who publishes it. When it isn't known, its web domain",
         "document_type" => "What kind of document it is (see Document types)",
         "published_on" => "Date the document was published, when known",
-        "accessed_on" => "Date Nuclear Directory last read it"
+        "accessed_on" => "Date it was last read"
       },
       "deal_terms" => {
         "id" => "The term's key: term-<n>",
@@ -150,7 +150,7 @@ module Dataset
     KIND_TYPES = { "eia_generators" => "government_dataset", "eia_plants" => "government_dataset", "eia_owners" => "government_dataset", "nrc_reactor_list" => "regulator_list",
       "nrc_power_status" => "regulator_list", "nrc_decommissioning" => "regulator_list", "usaspending_doe_awards" => "award_record",
       "nrc_reactor_vendors" => "regulator_list", "nrc_research_reactors" => "regulator_list", "nrc_fuel_cycle" => "government_page",
-      "nrc_uranium_recovery" => "regulator_list", "federal_register_nrc" => "federal_register", "sec_form_d" => "sec_filing",
+      "nrc_uranium_recovery" => "regulator_list", "nrc_vendor_inspections" => "regulator_list", "federal_register_nrc" => "federal_register", "sec_form_d" => "sec_filing",
       "doe_programs" => "government_page", "doe_isotope_sites" => "government_page" }.freeze
     PUBLICATION_HOSTS = %w[federalregister.gov govinfo.gov].freeze
 

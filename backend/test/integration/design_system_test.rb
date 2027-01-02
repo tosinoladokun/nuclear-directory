@@ -46,6 +46,22 @@ class DesignSystemTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # #161. Drawn open but still: no controller, so nothing here can open, close or submit.
+  test "it shows the filter row, the Filters button and both sheets, open and without scripts" do
+    get design_system_path
+
+    assert_select "#sheets" do
+      assert_select "[data-controller], [data-action], form", 0
+      assert_select "div.nd-filters > label.nd-select", minimum: 4
+      assert_select "button.nd-filterwrap__open", 2
+      assert_select "button.nd-filterwrap__open", text: /Filters\s+\(2\)/, count: 1
+      assert_select "dialog.nd-filtersheet[open] .nd-filters [type=submit]", "Show 12 results"
+      assert_select ".nd-sheet .nd-sheet__source a", 2
+      assert_select ".nd-sheet .nd-sheet__source a", text: "https://www.energy.gov/node/4845535", count: 1
+      assert_select ".nd-sheet__body > p:last-child", "Checked 2026-10-09"
+    end
+  end
+
   test "it shows the 25 Oct system's components (#558)" do
     get design_system_path
 

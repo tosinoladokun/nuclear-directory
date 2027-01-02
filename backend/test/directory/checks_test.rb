@@ -10,9 +10,10 @@ class Directory::ChecksTest < ActiveSupport::TestCase
   def source(url, kind: "web_page", domain: URI(url).host) = Source.create!(url:, source_kind: kind, domain:)
 
   test "every tag has a key, a label and a group; flags are ordered by severity" do
+    assert_equal Directory::Checks.all.map(&:key).uniq, Directory::Checks.all.map(&:key), "a key names one tag, whatever its group"
     assert Directory::Checks.all.all? { |tag| tag.key.present? && tag.label.present? && Directory::Checks::GROUPS.key?(tag.group) }
-    assert_equal %w[no-quote source-disagrees dropped-by-source stale single-source in-review low-confidence
-      unquoted-docket-place unquoted-hq unquoted-legal-name], Directory::Checks.in_group("flags").map(&:key)
+    assert_equal %w[no-quote ineligible-source source-disagrees dropped-by-source idle-all-year ownership-over-100 duplicate-site
+      duplicate-company state-mismatch stale possible-duplicate single-source in-review low-confidence unquoted-docket-place unquoted-hq unquoted-legal-name quote-on-role-only], Directory::Checks.in_group("flags").map(&:key)
   end
 
   test "flags: a docket, place, headquarters or legal name no own quote states" do
@@ -109,6 +110,26 @@ class Directory::ChecksTest < ActiveSupport::TestCase
     assert_not_includes ids("no-links", Organization), company.id
     assert_equal [ shareless.id ], ids("no-share", FacilityRelationship) & [ shareless.id ]
     assert_not Directory::Checks.find("no-operator").applies_to?(Organization)
+  end
+
+  test "gaps: capacity and site are asked of reactors, never of a fuel plant" do
+    docket = 5_000_900
+    make = lambda do |name, type, status: "operating", **more|
+      Facility.create!(name:, facility_type: type, status:, nrc_docket: "0#{docket += 1}", **more, **VERIFIED)
+    end
+    site = Facility.create!(name: "Gap Site", facility_type: "power_reactor", status: "operating", **VERIFIED)
+    fuel = make.call("Gap Fuel Plant", "fuel_facility")
+    enrichment = make.call("Gap Enrichment Plant", "enrichment")
+    bare = make.call("Gap Reactor", "power_reactor")
+    unit = make.call("Gap Site 1", "power_reactor", parent: site, capacity_mw: 900)
+    test_reactor = make.call("Gap Test Reactor", "research_reactor")
+    sized = make.call("Gap Sized Test Reactor", "research_reactor", thermal_power_kw: 250)
+    unstated = make.call("Gap Unstated Test Reactor", "research_reactor", status: nil)
+    closed = make.call("Gap Closed Test Reactor", "research_reactor", status: "decommissioning")
+    made = [ site, fuel, enrichment, bare, unit, test_reactor, sized, unstated, closed ].map(&:id)
+
+    assert_equal [ bare.id, test_reactor.id, unstated.id ].sort, (ids("no-capacity", Facility) & made).sort
+    assert_equal [ bare.id ], ids("no-site", Facility) & made
   end
 
   test "gaps count only links in effect today: an ended operator leaves the gap, successive owners aren't co-owners" do

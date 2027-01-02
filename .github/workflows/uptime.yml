@@ -3,7 +3,7 @@ name: uptime
 # Looks at the live site from outside Render, as a visitor would: the home page, the companies list and one
 # company page, not /up (which stayed 200 during the 18 Nov 502s). Every 5 minutes (not on push: Render deploys
 # only after the commit's checks pass, so a check on push would wait for, and could block, the deploy it watches).
-# A failure opens one "outage" issue (GitHub emails its watchers); the first good check after that comments and
+# A failure opens one "outage" issue, assigned to the owner so GitHub tells them; the first good check after that comments and
 # closes it. The run itself always ends green, so it can never hold back a deploy that fixes an outage.
 # No secrets, no accounts.
 
@@ -69,7 +69,7 @@ jobs:
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           if [ -n "$FAILURES" ]; then
             if [ -z "$open" ]; then
-              gh issue create --repo "$GITHUB_REPOSITORY" --label outage --title "Site check failed: $(date -u +'%d %b %H:%M UTC')" \
+              gh issue create --repo "$GITHUB_REPOSITORY" --label outage --assignee "$GITHUB_REPOSITORY_OWNER" --title "Site check failed: $(date -u +'%d %b %H:%M UTC')" \
                 --body "$(printf 'The live site failed the outside check (3 tries, 20 s apart):\n\n%s\nRun: %s\n\nInfrastructure restarts the service if the app is healthy but Render routing is broken (18 Nov).' "$FAILURES" "$run_url")"
             fi
             echo "Site check failed (reported in the outage issue; this run stays green on purpose)"
