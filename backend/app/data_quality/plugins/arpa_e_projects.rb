@@ -13,7 +13,8 @@
 #
 # Extract proposes each organization and an "ARPA-E funds <organization>"
 # link whose description states the award as ARPA-E does. A cancelled
-# project proposes nothing. No model is asked; a person approves.
+# project proposes nothing, nor does one whose organization a person refused
+# or took off. No model is asked; a person approves.
 # New project pages are read at most NEW_PER_NIGHT a night (#541's cap).
 class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
   API_URL = "https://arpa-e.energy.gov/JSONAPI/custom/index/project"
@@ -72,6 +73,8 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
 
     quote = source.content_text
     recipient = organization(facts["Organization"])
+    return [] if refused?(recipient)
+
     link = { "from_organization" => { "name" => FUNDER }, "to_organization" => { "name" => recipient["name"] }, "relationship_type" => "funds" }
     # One link per recipient, worded the same from every project page, so
     # two projects for one lab agree; each project is its own award term.
@@ -118,7 +121,9 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
       # An organization's place and website are left out once it has them, so a claim that also gave them says it too.
       said = claim.payload.to_h
       said = said.except(*(FILLS - attrs[:payload].keys)) if claim.kind == "organization"
-      said == attrs[:payload].to_h
+      # A refused award isn't a new one because ARPA-E's dates for it changed.
+      ignored = claim.status_rejected? && claim.kind == "deal_term" ? %w[starts_on ends_on] : []
+      said.except(*ignored) == attrs[:payload].to_h.except(*ignored)
     end
   end
 
@@ -166,7 +171,14 @@ class DataQuality::Plugins::ArpaEProjects < DataQuality::Plugin
       stored = @directory.fact(type: "Organization", id:)&.values.to_h
       return true if stored.values_at("hq_city", "hq_state").any?(&:present?)
 
-      @directory.verification_history(type: "Organization", id:).any? { |event| event.by.to_s.start_with?("human:") && event.changed_values.to_h.key?("hq_city") }
+      @directory.verification_history(type: "Organization", id:).any? { |event| event.by.to_s.start_with?("human:") && event.changed_values.to_h.keys.intersect?(%w[hq_city hq_state]) }
+    end
+
+    # A company or lab a person said no to: its projects aren't asked about again (Data Quality, 1 Jan 2027: a change
+    # to the stored lines had brought back awards to three Tosin had refused).
+    def refused?(recipient)
+      company = [ recipient["name"], *recipient["aliases"] ].lazy.filter_map { |name| @directory.organization(name:) }.first
+      company.present? && company.closed? && company.verified_by.to_s.start_with?("human:")
     end
 
     # The company as match will find it: name, an alias (an acronym), else a unique brand match.

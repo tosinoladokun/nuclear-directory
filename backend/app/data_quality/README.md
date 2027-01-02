@@ -474,7 +474,8 @@ An award starts and ends on the project's own dates or, when ARPA-E gives no sta
 with neither date, or with no amount, no award is proposed. An end that isn't after the start is ignored. An award
 whose amount or dates ARPA-E later blanks isn't raised as "no longer listed".
 An organization's place is proposed only when it has none and no person cleared it: ARPA-E gives the place at the time of the award.
-Cancelled projects propose nothing. At most 5 new project pages are read a night.
+Cancelled projects propose nothing, nor do projects of an organization a person refused or took off. An award a person
+refused isn't asked about again when only its dates change. At most 5 new project pages are read a night.
 
 ## DOE loans
 
