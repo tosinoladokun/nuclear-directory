@@ -1025,14 +1025,17 @@ class DataQuality::Stages::Match < DataQuality::Stage
 
     # Data Quality proposing again what its own undo closed: that fact goes back
     # to pending with the new quote, as this claim's proposal, so a rejection
-    # or another undo closes it again. False when anyone else closed it.
+    # or another undo closes it again. False when anyone else closed it. True
+    # too, with nothing written, when the claim was decided since it was read:
+    # match stops there, so that decision stands.
     def propose_again(candidate, record)
-      return false unless DqAction.where(candidate:, action: DataQuality::Matching::PROPOSALS, undone_at: nil).exists?
-
-      done = false
+      done = decided = false
       Candidate.transaction(requires_new: true) do
-        # The source first, as a decision locks them.
+        # The source, the claim, then the fact, as a decision locks them.
         ::Source.lock("FOR KEY SHARE").find(candidate.source_id)
+        candidate.lock!
+        next decided = true unless candidate.status_new?
+        next unless DqAction.where(candidate:, action: DataQuality::Matching::PROPOSALS, undone_at: nil).exists?
         next unless directory.reopen_undone(type: record.type, id: record.id, reason: "Data Quality proposed it again (claim ##{candidate.id})")
 
         result = directory.write_pending(candidate.kind, { id: record.id }, candidate:, crawl_run: @run)
@@ -1043,7 +1046,7 @@ class DataQuality::Stages::Match < DataQuality::Stage
         done = true
       end
       @stats["proposed"] += 1 if done
-      done
+      done || decided
     end
 
     # A record or link a human rejected or unpublished: the same claim again
