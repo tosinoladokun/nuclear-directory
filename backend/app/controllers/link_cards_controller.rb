@@ -1,7 +1,7 @@
 # A page's link-preview image (#245). The address carries the card's digest
-# (a hash of everything drawn), so it's cached for a year by browsers,
-# Cloudflare and link previewers, and a page whose facts change gets a new
-# address. An old digest answers with the current card itself, not a redirect:
+# (a hash of everything drawn), so browsers and link previewers may cache it
+# for a year, and a page whose facts change gets a new address. (Cloudflare
+# doesn't keep these, so each request comes here.) An old digest answers with the current card itself, not a redirect:
 # an approved LinkedIn post carries the address its card had when it was graded,
 # and Buffer may not follow one. A hidden or unknown page is "Not found", as its
 # page is. Drawn once per digest, then cached.

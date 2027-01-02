@@ -26,7 +26,7 @@ class LinkCard
   NAME_SIZES = [ 168, 140, 118, 100, 82 ].freeze
   TAGLINE = "Who's behind the Nuclear Supply Chain" # Tosin's wording (#216), capitals included
   # Bumped when the layout changes, so every card is drawn again.
-  VERSION = 2
+  VERSION = 3
 
   # line: the words over the name; icon: an icons/nd name and icon_color its
   # colour, drawn beside the line and never without it; name: in the display
@@ -120,10 +120,10 @@ class LinkCard
     LINE_HEIGHT = 60 # the icon's
     ICON_SIZE, ICON_GAP = 60, 20
     NAME = { font: :display, tracking: -0.018 }.freeze
-    NAME_LEADING = 1.02
+    NAME_LEADING = 1.12 # a g's or y's tail clears an h or a slash on the line below
     NAME_OUTDENT = 4 # the display font's capitals start a little inside their box
     NAME_LIFT = 6 # with no line over it, the name sits this much above the middle
-    NAME_MARGIN = 24 # at least, above and below the name
+    NAME_MARGIN = 22 # at least, above and below the name
     WORDMARK_WIDTH = 420
     TOP = BAND_HEIGHT + PAD_TOP
     BOTTOM = HEIGHT - PAD_BOTTOM

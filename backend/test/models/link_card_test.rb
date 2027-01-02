@@ -28,9 +28,23 @@ class LinkCardTest < ActiveSupport::TestCase
     assert_equal [ "Florida Power", "& Light Co." ], name_lines("Florida Power & Light Co.").last
   end
 
-  test "two lines keep 24px clear above and below, so under a line they never take the largest step" do
+  test "two lines keep 22px clear above and below, so under a line they never take the largest step" do
     assert_equal [ 140, [ "Centrus Energy" ] ], name_lines("Centrus Energy"), "two lines at 168 would crowd the line above"
     assert_equal [ 140, [ "Florida Power", "& Light Co." ] ], name_lines("Florida Power & Light Co.")
+  end
+
+  test "a tail on the first line clears a tall letter under it" do
+    require "vips"
+    [ "Energy Northwest", "Susquehanna Nuclear, LLC", "University of Missouri/Columbia", "University of Illinois, Urbana-Champaign" ].each do |name|
+      svg = LinkCard.new(name:).svg
+      first, second = svg.scan(%r{<g fill.*?</g>}).map do |line|
+        Vips.block("VipsForeignLoadSvgBuffer", false)
+        Vips::Image.svgload_buffer(%(<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">#{line}</svg>)).extract_band(3) > 0
+      end
+      # The first line's ink grown by 2px on each side still misses the second's.
+      near = first.dilate(Vips::Image.new_from_array(Array.new(5) { Array.new(5, 255) }))
+      assert_equal 0, (near & second).max, name
+    end
   end
 
   test "a name too long for two lines at the smallest step gets a third, and is cut with '…' only past that" do
